@@ -9,6 +9,8 @@ import { spawnSync } from 'node:child_process'
 import { analyze, impact } from '../src/analyze.mjs'
 import { enforce, safe, appDir, lockFile } from '../src/guard.mjs'
 
+import { existsSync } from 'node:fs'
+import { prepareLoading } from '../src/loading.mjs'
 import { serve, build } from '../src/server.mjs'
 
 const root = process.cwd()
@@ -53,8 +55,11 @@ async function main() {
     throw Error('Invalid arguments. See intent --help')
   if (v.scope !== undefined || v.base !== undefined)
     enforce(root, v.base, v.scope)
-  const config = loadProject(root)
-  const app = safe(root, appDir)
+  const setup =
+    !existsSync(safe(root, 'intent.md')) &&
+    ['studio', 'dev', 'generate'].includes(cmd)
+  const config = setup ? { settings: {} } : loadProject(root)
+  let app = safe(root, appDir)
   if (['studio', 'dev', 'generate'].includes(cmd)) {
     const server = await studio(
       root,
@@ -94,7 +99,9 @@ async function main() {
     if (proc.status !== 0) throw Error(key + ' failed')
   }
   const report = analyze(root, config)
+  if (report.existing) app = root
   if (cmd === 'preview') {
+    const source = report.existing ? undefined : prepareLoading(root, report)
     if (report.errors.length) throw Error(report.errors.join('\n'))
     const port = Number(v.port ?? config.port ?? 3000)
     if (!Number.isInteger(port) || port < 0 || port > 65535)
@@ -104,7 +111,7 @@ async function main() {
         'dev',
         v.port || config.port !== undefined ? ['--port', String(port)] : [],
       )
-    const server = await serve(app, port)
+    const server = await serve(app, port, source, report.existing)
     console.log('http://127.0.0.1:' + server.address().port)
     return
   }
@@ -120,8 +127,14 @@ async function main() {
   const { nodes, errors, drift } = report
   const ok = !errors.length && !drift.length && !report.pending.length
   if (ok && ['verify', 'build'].includes(cmd)) {
+    if (report.existing) {
+      if (cmd === 'build')
+        throw Error('Use the original project build command.')
+      return console.log('verify OK')
+    }
+    const source = prepareLoading(root, report)
     if (!vanilla || config.verify) run('verify')
-    if (cmd === 'build') vanilla ? build(app) : run('build')
+    if (cmd === 'build') vanilla ? build(app, source) : run('build')
   }
   if (v.json)
     console.log(

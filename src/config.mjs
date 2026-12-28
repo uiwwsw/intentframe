@@ -22,6 +22,7 @@ const limits = [
 ]
 const permissions = ['deny', 'ask', 'allow']
 const page = {
+  loading: choice('auto', 'skeleton', 'spinner', 'previous'),
   retry: integer(0, 10),
   agent: name,
   model: name,
@@ -74,6 +75,7 @@ const repeated = [
   'reference',
   'policy',
   'acceptance',
+  'scenario',
   'dependencies',
   'requirements',
 ]
@@ -86,6 +88,7 @@ const fields = [
   'access',
 ]
 export const defaults = {
+  loading: 'auto',
   framework: 'vanilla',
   agent: 'codex',
   model: 'default',
@@ -106,6 +109,21 @@ export function readDocument(text, file, base) {
     if (!value) {
       error('Missing value')
       continue
+    }
+    if (key === 'scenario') {
+      const pieces = value.split('→')
+      if (
+        !base ||
+        pieces.length < 2 ||
+        pieces.length > 3 ||
+        pieces.some((s) => !s.trim()) ||
+        (data.scenario?.length ?? 0) >= 10
+      ) {
+        error(
+          'Use a page scenario: button → visible text → optional return text (up to ten)',
+        )
+        continue
+      }
     }
     if (!repeated.includes(key) && seen.has(key)) {
       error('Conflict: duplicate setting')

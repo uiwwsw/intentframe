@@ -7,6 +7,7 @@ export const reactFiles = {
   <meta name="description" content="Build from a page brief." />
   <meta name="robots" content="index" />
   <title>IntentFrame</title>
+  <script src="/intentframe-loading.js"></script>
   <script type="module" src="/src/main.tsx"></script>
 </head>
 <body>

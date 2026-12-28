@@ -1,3 +1,4 @@
+import { planSteps, testPolicy } from './final-tests.mjs'
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import {
@@ -13,7 +14,9 @@ import { hash, safe, lockFile } from './guard.mjs'
 import { patch, readDocument } from './config.mjs'
 import { progress, saveQA, capture } from './qa.mjs'
 import { usage, runAgent } from './agent.mjs'
-import { workflow } from './flow.mjs'
+import { archive, brief, event, history, evidence } from './history.mjs'
+import { workflow, execute } from './flow.mjs'
+import { setupPlan, setup, welcome } from './projects.mjs'
 import { html } from './ui.mjs'
 
 const types = {
@@ -62,6 +65,7 @@ function state(root) {
       text,
       rev: hash(text),
       designs,
+      existing: report.existing,
       qa,
       variants,
     }
@@ -76,29 +80,156 @@ function state(root) {
     revision: hash(JSON.stringify(report.lock)),
   }
 }
+
+async function snapshotPage(root, current, node, variant, request) {
+  const qa = variant ? node.variants[node.designs.indexOf(variant)] : node.qa
+  if (!qa?.checks[1].pass) throw Error('구현 파일을 먼저 생성하세요.')
+  const policy = qa.policy
+  const plan = policy.plan
+    ? planSteps(root, [...current.nodes[0].resources, ...node.resources])
+    : { scenarios: [] }
+  const proof = {
+    policy,
+    plan,
+    scenarios: [
+      ...new Set([...(node.fields.scenario || []), ...plan.scenarios]),
+    ],
+  }
+  let design
+  if (variant) {
+    const path = safe(root, variant)
+    if (statSync(path).size > 20 * 1024 * 1024) throw Error('이미지 최대 20 MB')
+    const bytes = readFileSync(path)
+    design = archive(root, node.id, bytes)
+    proof.url =
+      'data:' +
+      types[extname(variant).toLowerCase()] +
+      ';base64,' +
+      bytes.toString('base64')
+    proof.density = Number(variant.match(/@([234])x[.]\w+$/i)?.[1] || 1)
+  }
+  let image
+  try {
+    image = await capture(
+      root,
+      current.nodes[0].settings.framework,
+      node.fields.path[0],
+      1280,
+      800,
+      proof,
+    )
+  } catch (e) {
+    event(root, node.id, {
+      type: 'captureFailure',
+      variant,
+      request,
+      lifecycle: proof.lifecycle,
+      reason: e.message.slice(0, 500),
+    })
+    if (state(root).revision === current.revision)
+      saveQA(root, qa, { checked: [], capture: null })
+    throw e
+  }
+  if (state(root).revision !== current.revision)
+    throw Error('캡처 중 파일 변경')
+  const { width, height, score, lifecycle } = proof
+  const returnImage = archive(root, node.id, proof.returnImage)
+  for (const { index, image } of proof.interactions)
+    lifecycle.steps[index].image = archive(root, node.id, image)
+  const record = event(root, node.id, {
+    type: 'capture',
+    request,
+    variant,
+    revision: current.revision,
+    ...brief(root, current.nodes[0], node),
+    design,
+    width,
+    height,
+    score,
+    lifecycle,
+    returnImage,
+    actual: archive(root, node.id, image),
+    pair: proof.pair ? archive(root, node.id, proof.pair) : undefined,
+  })
+  saveQA(
+    root,
+    qa,
+    {
+      checked: [],
+      capture: {
+        width,
+        height,
+        score,
+        lifecycle,
+        at: record.at,
+        record: record.key,
+        actual: record.actual,
+      },
+    },
+    image,
+  )
+  return record
+}
+
+async function implement(root, id, revision, feedback) {
+  const result = await execute(root, id, revision, feedback)
+  if (result.problem) return result
+  const latest = state(root)
+  if (latest.revision !== result.revision) throw Error('작업 중 파일 변경')
+  const page = latest.nodes.find((n) => n.id === id)
+  const failures = []
+  for (const variant of page.designs.length ? page.designs : ['']) {
+    try {
+      const record = await snapshotPage(
+        root,
+        latest,
+        page,
+        variant,
+        feedback?.key,
+      )
+      if (!record.lifecycle.pass)
+        failures.push((variant || page.id) + ' · 렌더링 검사 확인 필요')
+    } catch (e) {
+      failures.push(e.message)
+    }
+  }
+  return { ...result, failures }
+}
 export function studio(root, port, compose = false) {
-  const flow = workflow(root, () => state(root))
   const nonce = randomBytes(24).toString('hex')
-  let busy = false
+  let flow = null
+  const context = { busy: false }
   const server = createServer(async (req, res) => {
     const host = '127.0.0.1:' + server.address().port
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
+    if (
+      req.headers.host !== host ||
+      (req.headers.origin && req.headers.origin !== 'http://' + host)
+    )
+      return res.writeHead(403).end()
     res.setHeader(
       'Content-Security-Policy',
       "default-src 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'; script-src 'nonce-" +
         nonce +
         "'; connect-src 'self'; img-src 'self' data: blob:",
     )
-    if (
-      req.headers.host !== host ||
-      (req.headers.origin && req.headers.origin !== 'http://' + host)
-    )
-      return res.writeHead(403).end()
-    if (req.method === 'GET' && req.url === '/')
-      return res
-        .writeHead(200, { 'Content-Type': 'text/html;charset=utf-8' })
-        .end(html(nonce, compose))
+    if (req.method === 'GET' && ['/', '/?edit'].includes(req.url)) {
+      try {
+        const plan = setupPlan(root)
+        return res
+          .writeHead(200, { 'Content-Type': 'text/html;charset=utf-8' })
+          .end(
+            plan
+              ? welcome(plan, nonce)
+              : html(nonce, compose || req.url === '/?edit'),
+          )
+      } catch (e) {
+        return res
+          .writeHead(400, { 'Content-Type': 'text/plain;charset=utf-8' })
+          .end(e.message)
+      }
+    }
     if (
       req.method !== 'POST' ||
       req.url !== '/api' ||
@@ -117,6 +248,11 @@ export function studio(root, port, compose = false) {
         if (data.length > 30000000) throw Error('문서가 너무 큽니다.')
       }
       const b = JSON.parse(data)
+      if (b.action === 'setup') {
+        setup(root, b.signature)
+        return send({ ok: true })
+      }
+      flow ??= workflow(root, () => state(root), implement)
       const current = flow.snapshot()
       if (b.action === 'state') return send(current)
       if (b.action === 'pause') {
@@ -125,7 +261,11 @@ export function studio(root, port, compose = false) {
       }
       if (flow.busy && b.action !== 'picture')
         throw Error('구현 중입니다. 현재 페이지가 끝날 때까지 기다려 주세요.')
-      if (busy) throw Error('캡처 진행 중입니다.')
+      if (
+        context.busy &&
+        !['history', 'evidence', 'picture'].includes(b.action)
+      )
+        throw Error('실행이 끝날 때까지 기다려 주세요.')
       if (b.action === 'start') {
         if (b.execute !== true) throw Error('실행 동의가 필요합니다.')
         flow.start(b.revision).catch(() => {})
@@ -146,6 +286,11 @@ export function studio(root, port, compose = false) {
       const n = current.nodes.find((n) => n.id === b.id)
       if (!n || n.rev !== b.rev || b.revision !== current.revision)
         throw Error('파일이 변경됐습니다. 새로고침 후 다시 시도하세요.')
+      if (b.action === 'history') return send(history(root, n.id))
+      if (b.action === 'evidence')
+        return send({
+          content: evidence(root, n.id, b.digest).toString('base64'),
+        })
       if (b.action === 'attach') {
         if (
           !['design', 'plan', 'references'].includes(b.kind) ||
@@ -197,7 +342,22 @@ export function studio(root, port, compose = false) {
         const dest = safe(root, n.file)
         const tmp = dest + '.' + randomBytes(8).toString('hex')
         writeFileSync(tmp, text, { flag: 'wx' })
+        if (text !== n.text)
+          event(root, n.id, {
+            type: 'original',
+            ...brief(root, current.nodes[0], n),
+            revision: current.revision,
+          })
         renameSync(tmp, dest)
+        if (text !== n.text) {
+          const next = state(root)
+          const saved = next.nodes.find((p) => p.id === n.id)
+          event(root, n.id, {
+            type: 'saved',
+            ...brief(root, next.nodes[0], saved),
+            revision: next.revision,
+          })
+        }
         return send(flow.snapshot())
       }
       if (b.action === 'accept') {
@@ -211,20 +371,109 @@ export function studio(root, port, compose = false) {
         return send(flow.snapshot())
       }
       if (!n.qa) throw Error('페이지를 선택하세요.')
-      if (b.action === 'run')
-        return send(runAgent(root, n.id, { execute: b.execute === true }))
-      if (n.designs.length) {
-        const variant = n.variants[n.designs.indexOf(b.variant)]
-        if (!variant) throw Error('디자인을 선택하세요.')
-        n.qa = variant
+      if (b.action === 'run') {
+        if (!b.execute) return send(runAgent(root, n.id))
+        context.busy = true
+        try {
+          const result = await implement(root, n.id, current.revision)
+          return send({
+            question: result.problem || result.failures?.join(' · '),
+          })
+        } finally {
+          context.busy = false
+        }
+      }
+      const variant = b.variant || ''
+      if (n.designs.length ? !n.designs.includes(variant) : variant !== '')
+        throw Error('디자인을 선택하세요.')
+      const selected = variant ? n.variants[n.designs.indexOf(variant)] : n.qa
+      if (b.action === 'feedback') {
+        const message = b.message
+        if (
+          typeof message !== 'string' ||
+          !message.trim() ||
+          message.length > 4000
+        )
+          throw Error('수정 내용을 1~4000자로 적어 주세요.')
+        const shot = selected.capture
+        if (!shot?.record || shot.record !== b.record)
+          throw Error('최신 화면을 다시 캡처하세요.')
+        const point = b.point ? { x: b.point.x, y: b.point.y } : null
+        if (
+          point &&
+          (!Number.isInteger(point.x) ||
+            !Number.isInteger(point.y) ||
+            point.x < 0 ||
+            point.y < 0 ||
+            point.x >= shot.width ||
+            point.y >= shot.height)
+        )
+          throw Error('화면 위치를 확인하세요.')
+        const before = evidence(root, n.id, shot.actual)
+        if (
+          hash(before) !==
+          hash(
+            readFileSync(
+              safe(root, '.intentframe/qa/' + selected.key + '.png'),
+            ),
+          )
+        )
+          throw Error('화면이 변경됐습니다.')
+        const request = event(root, n.id, {
+          type: 'feedback',
+          message,
+          point,
+          variant,
+          before: shot.actual,
+          capture: shot.record,
+          width: shot.width,
+          height: shot.height,
+          revision: current.revision,
+          ...brief(root, current.nodes[0], n),
+          execute: b.execute === true,
+        })
+        if (b.execute !== true) return send({ state: current })
+        context.busy = true
+        try {
+          const { key, width, height } = request
+          const result = await implement(root, n.id, current.revision, {
+            key,
+            width,
+            height,
+            message,
+            point,
+            variant,
+            before: shot.actual,
+          })
+          if (result.problem) throw Error(result.problem)
+          event(root, n.id, {
+            type: 'result',
+            request: key,
+            revision: result.revision,
+            failures: result.failures,
+          })
+          return send({
+            state: flow.snapshot(),
+            warning: result.failures.join(' · '),
+          })
+        } catch (e) {
+          event(root, n.id, {
+            type: 'failure',
+            request: request.key,
+            reason: e.message,
+          })
+          return send({ state: flow.snapshot(), warning: e.message })
+        } finally {
+          context.busy = false
+        }
       }
       if (b.action === 'picture') {
         const file = b.design
           ? n.designs.find((f) => f === b.design)
-          : n.qa.capture && '.intentframe/qa/' + n.qa.key + '.png'
+          : selected.capture && '.intentframe/qa/' + selected.key + '.png'
         if (!file) throw Error('이미지가 없습니다.')
         const path = safe(root, file)
-        if (statSync(path).size > 20 * 1024 * 1024)
+        if (statSync(path).size > (b.design ? 20 : 64) * 1024 * 1024)
           throw Error('이미지 최대 20 MB')
         return send({
           url:
@@ -235,46 +484,40 @@ export function studio(root, port, compose = false) {
         })
       }
       if (b.action === 'capture') {
-        if (!n.qa.checks[1].pass) throw Error('구현 파일을 먼저 생성하세요.')
-        const path = n.fields.path[0]
-        busy = true
+        context.busy = true
         try {
-          const image = await capture(
+          if (b.policy) testPolicy(root, n.id, variant, b.policy)
+          const fresh = state(root)
+          if (fresh.revision !== current.revision)
+            throw Error('파일이 변경됐습니다.')
+          await snapshotPage(
             root,
-            current.nodes[0].settings.framework,
-            path,
-            b.width,
-            b.height,
-          )
-          if (state(root).revision !== current.revision)
-            throw Error('캡처 중 파일 변경')
-          saveQA(
-            root,
-            n.qa,
-            {
-              checked: [],
-              capture: {
-                width: b.width,
-                height: b.height,
-                at: new Date().toISOString(),
-              },
-            },
-            image,
+            fresh,
+            fresh.nodes.find((x) => x.id === n.id),
+            variant,
           )
         } finally {
-          busy = false
+          context.busy = false
         }
       } else if (b.action === 'review') {
         if (
-          !n.qa.capture ||
+          !selected.capture ||
+          selected.capture.record !== b.record ||
           !Number.isInteger(b.index) ||
-          !n.qa.checks.some((c) => c.index === b.index)
+          !selected.checks.some((c) => c.index === b.index)
         )
           throw Error('먼저 캡처하세요.')
-        const checked = new Set(n.qa.checked)
+        const checked = new Set(selected.checked)
         if (b.pass === true) checked.add(b.index)
         else checked.delete(b.index)
-        saveQA(root, n.qa, { checked: [...checked] })
+        saveQA(root, selected, { checked: [...checked] })
+        event(root, n.id, {
+          type: 'review',
+          variant,
+          capture: selected.capture.record,
+          criterion: selected.checks.find((c) => c.index === b.index).name,
+          pass: b.pass === true,
+        })
       } else throw Error('Unknown action')
       return send(flow.snapshot())
     } catch (e) {

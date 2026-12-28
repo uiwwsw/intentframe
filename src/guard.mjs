@@ -82,6 +82,12 @@ export function expected(id, framework) {
   return []
 }
 
+export function existingFile(file) {
+  return /^(?:index\.html|src\/App\.(?:js|jsx|tsx)|(?:src\/)?app\/(?:[\p{L}\p{N}-]+\/)*page\.(?:jsx?|tsx?))$/u.test(
+    file,
+  )
+}
+
 export function enforce(root, base, scope) {
   if (!base || !scope) throw Error('Supply both --base and --scope')
   const { paths, read } = changes(root, base)
@@ -101,6 +107,10 @@ export function enforce(root, base, scope) {
       : shared
         ? []
         : expected(id, manifest.framework)) {
+      if (manifest.existing && existingFile(f)) {
+        allowed.add(f)
+        continue
+      }
       safe(safe(root, appDir), f)
       allowed.add(appDir + '/' + f)
     }

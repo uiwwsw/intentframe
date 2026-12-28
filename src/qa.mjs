@@ -1,9 +1,13 @@
+import { monkey, testPolicy } from './final-tests.mjs'
 import { createServer } from 'node:net'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { appDir, safe, hash, manifestFile } from './guard.mjs'
+import { comparePixels } from './compare.mjs'
+import { analyze } from './analyze.mjs'
+import { prepareLoading } from './loading.mjs'
 import { serve } from './server.mjs'
 
 const require = createRequire(import.meta.url)
@@ -49,16 +53,31 @@ export function progress(root, report, node, design = '') {
       name: '변경 검토 및 동기화',
       pass: valid && ready && !report.drift.some((f) => inputs.includes(f)),
     },
-    { name: '브라우저 렌더링', pass: !!qa.capture },
+    {
+      name: '진입 · 렌더링 · 이탈 · 재진입',
+      pass: qa.capture?.lifecycle?.pass === true,
+    },
     ...criteria.map((name, index) => ({
       name,
       index,
       pass: qa.checked.includes(index),
     })),
   ]
+  const policy = testPolicy(root, node.id, design)
+  const life = qa.capture?.lifecycle
+  if (policy.pixels)
+    checks.push({
+      name: '원본 픽셀 차이 0개',
+      pass: !!(life?.policy?.pixels && qa.capture.score?.exact),
+    })
+  if (policy.monkey)
+    checks.push({ name: '몽키 테스트 50회', pass: !!life?.monkey?.pass })
+  if (policy.plan)
+    checks.push({ name: '기획서 시나리오', pass: !!life?.planPass })
   const count = checks.filter((c) => c.pass).length
   return {
     key,
+    policy,
     checks,
     count,
     percent: Math.floor((count * 100) / checks.length),
@@ -68,9 +87,11 @@ export function progress(root, report, node, design = '') {
 }
 
 async function preview(root, framework) {
-  const app = safe(root, appDir)
+  const report = analyze(root)
+  const app = report.existing ? root : safe(root, appDir)
+  const source = report.existing ? undefined : prepareLoading(root, report)
   if (framework === 'vanilla') {
-    const server = await serve(app, 0)
+    const server = await serve(app, 0, source, report.existing)
     return { port: server.address().port, close: () => server.close() }
   }
   if (framework === 'react') {
@@ -82,7 +103,20 @@ async function preview(root, framework) {
         host: '127.0.0.1',
         port: 0,
         hmr: false,
-        fs: { allow: [app, safe(root, 'node_modules')] },
+        fs: {
+          deny: [
+            '.env',
+            '.env.*',
+            '*.{crt,pem}',
+            '**/.git/**',
+            '**/.intentframe/qa/**',
+            '**/intent.md',
+            '**/routes/**',
+            '**/resources/**',
+            '**/.intentframe/*.{json,jsonl}',
+          ],
+          allow: [app, safe(root, 'node_modules')],
+        },
       },
     })
     await server.listen()
@@ -130,7 +164,65 @@ async function preview(root, framework) {
   throw Error('Next.js 시작 실패')
 }
 
-export async function capture(root, framework, path, width, height) {
+// Decode the reference in a separate browser context, never in the generated app.
+async function prepare(browser, proof) {
+  const canvas = await browser.newPage({ javaScriptEnabled: true })
+  await canvas.route('**/*', (route) => route.abort())
+  const size = await canvas.evaluate(
+    async ({ url, density }) => {
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      const { naturalWidth: w, naturalHeight: h } = image
+      const scale = Math.max(
+        density,
+        w / 12000,
+        h / 12000,
+        Math.sqrt((w * h) / 12000000),
+      )
+      document.body.append(image)
+      return {
+        native:
+          scale === density &&
+          w % density === 0 &&
+          h % density === 0 &&
+          w * h <= 12000000 &&
+          w <= 12000 &&
+          h <= 12000,
+        width: Math.max(1, Math.floor(w / scale)),
+        height: Math.max(1, Math.floor(h / scale)),
+      }
+    },
+    { url: proof.url, density: proof.density },
+  )
+  return { canvas, ...size }
+}
+async function paired(canvas, bytes, width, height) {
+  await canvas.addScriptTag({
+    content: 'window.comparePixels = ' + comparePixels.toString(),
+  })
+  return canvas.evaluate(
+    async ({ url, width, height }) => {
+      const displayed = new Image()
+      displayed.src = url
+      await displayed.decode()
+      const sheet = document.createElement('canvas')
+      sheet.width = width * 2
+      sheet.height = height
+      const ctx = sheet.getContext('2d')
+      ctx.drawImage(document.images[0], 0, 0, width, height)
+      ctx.drawImage(displayed, width, 0, width, height)
+      const score = window.comparePixels(
+        ctx.getImageData(0, 0, width, height).data,
+        ctx.getImageData(width, 0, width, height).data,
+      )
+      return { score, png: sheet.toDataURL('image/png').split(',')[1] }
+    },
+    { url: 'data:image/png;base64,' + bytes.toString('base64'), width, height },
+  )
+}
+
+export async function capture(root, framework, path, width, height, proof) {
   if (
     ![width, height].every(
       (n) => Number.isInteger(n) && n >= 1 && n <= 12000,
@@ -145,43 +237,232 @@ export async function capture(root, framework, path, width, height) {
   let browser
   try {
     browser = await chromium.launch({ channel: 'chrome', headless: true })
+    let canvas
+    let ratio = 1
+    if (proof?.url) {
+      const prepared = await prepare(browser, proof)
+      ;({ canvas, width, height } = prepared)
+      if (proof.policy?.pixels) {
+        if (!prepared.native)
+          throw Error('원본 픽셀 검사를 위해 시안 크기와 배율을 확인하세요.')
+        ratio = proof.density
+      }
+    }
+    if (proof) Object.assign(proof, { width, height })
     const page = await browser.newPage({
       viewport: { width, height },
-      deviceScaleFactor: 1,
+      deviceScaleFactor: ratio,
       serviceWorkers: 'block',
       reducedMotion: 'reduce',
     })
     const origin = 'http://127.0.0.1:' + server.port
-    await page.route('**/*', (route) =>
-      new URL(route.request().url()).origin === origin
-        ? route.continue()
-        : route.abort(),
-    )
+    await page.context().routeWebSocket('**/*', (socket) => socket.close())
+    await page
+      .context()
+      .route('**/*', (route) =>
+        new URL(route.request().url()).origin === origin &&
+        ['GET', 'HEAD'].includes(route.request().method())
+          ? route.continue()
+          : route.abort(),
+      )
     const errors = []
-    page.on('pageerror', (err) => errors.push(err.message))
-    const response = await page.goto(origin + path, {
-      waitUntil: 'load',
+    page.on(
+      'pageerror',
+      (err) => errors.length < 5 && errors.push(err.message.slice(0, 300)),
+    )
+    const lifecycle = { pass: false, errors, stage: '진입' }
+    if (proof) proof.lifecycle = lifecycle
+    const start = Date.now()
+    const target = origin + path
+    const response = await page.goto(target, {
+      waitUntil: 'domcontentloaded',
       timeout: 45000,
     })
-    if (
-      !response?.ok() ||
-      new URL(page.url()).pathname !== new URL(origin + path).pathname
-    )
-      throw Error('해당 경로를 렌더링하지 못했습니다.')
-    await page.evaluate(() => document.fonts.ready)
-    await page.waitForFunction(
-      () =>
-        document.body.innerText.trim() ||
-        document.querySelector('img,canvas,svg,video'),
-      null,
-      { timeout: 5000 },
-    )
-    if (errors.length) throw Error('브라우저 오류 · ' + errors[0])
-    return await page.screenshot({
+    lifecycle.domMs = Date.now() - start
+    if (!response?.ok()) throw Error('진입 실패 · HTTP ' + response?.status())
+    async function visible() {
+      if (
+        new URL(page.url()).pathname !== new URL(target).pathname ||
+        new URL(page.url()).origin !== origin
+      )
+        throw Error('요청한 페이지와 실제 경로가 다릅니다.')
+      await page.waitForFunction(
+        () => {
+          if (!document.body) return false
+          const nodes = document.querySelectorAll(
+            'body *:not(script,style,link,meta,noscript,template)',
+          )
+          const shown = (e) => {
+            const r = e.getBoundingClientRect()
+            return (
+              r.width > 0 &&
+              r.height > 0 &&
+              r.bottom > 0 &&
+              r.right > 0 &&
+              r.top < innerHeight &&
+              r.left < innerWidth &&
+              e.checkVisibility({
+                opacityProperty: true,
+                visibilityProperty: true,
+              })
+            )
+          }
+          if (
+            document.querySelector('[data-intent-loading],[aria-busy="true"]')
+          )
+            return false
+          return [document.body, ...nodes].some(
+            (e) =>
+              shown(e) &&
+              ([...e.childNodes].some(
+                (c) => c.nodeType === 3 && c.textContent.trim(),
+              ) ||
+                e.matches('canvas,svg,video,input,textarea,button') ||
+                (e.matches('img') && e.naturalWidth > 0)),
+          )
+        },
+        null,
+        { timeout: 5000 },
+      )
+      await page.waitForLoadState('load', { timeout: 15000 })
+      await page.evaluate(async () => {
+        await document.fonts.ready
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        )
+      })
+      return page.evaluate(() => ({
+        overflow: Math.max(
+          0,
+          document.documentElement.scrollWidth - innerWidth,
+        ),
+        brokenImages: [...document.images].filter(
+          (img) => img.complete && img.currentSrc && !img.naturalWidth,
+        ).length,
+        controls: document.querySelectorAll(
+          'a[href],button,input,textarea,select',
+        ).length,
+        fcp:
+          Math.round(
+            performance.getEntriesByName('first-contentful-paint')[0]
+              ?.startTime || 0,
+          ) || null,
+      }))
+    }
+    lifecycle.stage = '렌더링'
+    lifecycle.entry = await visible()
+    lifecycle.readyMs = Date.now() - start
+    const bytes = await page.screenshot({
       animations: 'disabled',
       type: 'png',
       style: 'nextjs-portal{display:none!important}',
     })
+    lifecycle.steps = []
+    const screenshot = () =>
+      page.screenshot({
+        animations: 'disabled',
+        type: 'png',
+        style: 'nextjs-portal{display:none!important}',
+      })
+    const scenarios = proof?.scenarios || []
+    if (proof) proof.interactions = []
+    const checkVisible = async (text) => {
+      const shown = page
+        .getByText(text, { exact: true })
+        .filter({ visible: true })
+      await shown.first().waitFor({ state: 'visible', timeout: 3000 })
+    }
+    for (const scenario of scenarios) {
+      const [button, shows, onReturn] = scenario.split('→').map((s) => s.trim())
+      const step = { button, shows, onReturn, pass: false }
+      lifecycle.steps.push(step)
+      try {
+        if (lifecycle.steps.length > 1) {
+          await page.goto(target, { waitUntil: 'load', timeout: 15000 })
+          await visible()
+        }
+        const result = page
+          .getByText(shows, { exact: true })
+          .filter({ visible: true })
+        if (await result.count())
+          throw Error('클릭 전부터 기대 문구가 표시됩니다.')
+        await page
+          .getByRole('button', { name: button, exact: true })
+          .click({ timeout: 3000 })
+        await checkVisible(shows)
+        step.shown = true
+        proof.interactions.push({
+          index: lifecycle.steps.length - 1,
+          image: await screenshot(),
+        })
+        if (page.url() !== target)
+          await page.goto(target, { waitUntil: 'load', timeout: 15000 })
+        if (onReturn) {
+          await page.goto('about:blank')
+          await page.goBack({ waitUntil: 'load', timeout: 15000 })
+          await checkVisible(onReturn)
+          step.returned = true
+        }
+        step.pass = true
+      } catch (e) {
+        step.reason = e.message.split('\n')[0].slice(0, 160)
+      }
+    }
+    if (page.url() !== target)
+      await page.goto(target, { waitUntil: 'load', timeout: 15000 })
+    lifecycle.stage = '이탈'
+    await page.keyboard.press('Tab')
+    lifecycle.focused = await page.evaluate(
+      () => document.activeElement?.tagName || '',
+    )
+    const away = origin + '/__intentframe_leave__'
+    await page.route(away, (r) =>
+      r.fulfill({
+        contentType: 'text/html',
+        body: '<title>Exit</title><main>Exit</main>',
+      }),
+    )
+    await page.goto(away, { waitUntil: 'load', timeout: 10000 })
+    lifecycle.left = page.url() === away
+    lifecycle.stage = '재진입'
+    const back = Date.now()
+    const returned = await page.goBack({
+      waitUntil: 'domcontentloaded',
+      timeout: 15000,
+    })
+    if (returned && !returned.ok())
+      throw Error('재진입 실패 · HTTP ' + returned.status())
+    lifecycle.returned = await visible()
+    lifecycle.returnMs = Date.now() - back
+    if (proof) proof.returnImage = await screenshot()
+    lifecycle.policy = proof?.policy
+    if (proof?.policy?.plan) {
+      lifecycle.planIssues = proof.plan.issues
+      lifecycle.planPass =
+        !proof.plan.issues.length &&
+        proof.plan.scenarios.length > 0 &&
+        proof.plan.scenarios.every(
+          (s) => lifecycle.steps[scenarios.indexOf(s)]?.pass,
+        )
+    }
+    if (proof?.policy?.monkey) {
+      lifecycle.monkey = await monkey(page, Date.now() >>> 0)
+      if (errors.length) lifecycle.monkey.pass = false
+    }
+    lifecycle.stage = '완료'
+    lifecycle.pass =
+      lifecycle.steps.every((s) => s.pass) &&
+      lifecycle.left &&
+      !errors.length &&
+      [lifecycle.entry, lifecycle.returned].every(
+        (v) => !v.overflow && !v.brokenImages,
+      )
+    if (canvas) {
+      const result = await paired(canvas, bytes, width * ratio, height * ratio)
+      proof.pair = Buffer.from(result.png, 'base64')
+      proof.score = result.score
+    }
+    return bytes
   } finally {
     try {
       await browser?.close()

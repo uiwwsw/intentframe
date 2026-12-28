@@ -42,9 +42,28 @@ export function document(text) {
   }
 
   let inFencedBlock = false
+  let inIntentframeRequestBlock = false
+  let intentframeRequestKey = null
+
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i]
     const line = raw.trim()
+
+    // intentframe:request block 처리
+    if (!inFencedBlock && line === '<!-- intentframe:request -->') {
+      inIntentframeRequestBlock = true
+      intentframeRequestKey = currentKey || 'requirements'
+      continue
+    }
+    if (inIntentframeRequestBlock && line === '<!-- /intentframe:request -->') {
+      inIntentframeRequestBlock = false
+      continue
+    }
+    if (inIntentframeRequestBlock) {
+      if (!line) continue
+      ;(fields[intentframeRequestKey] ??= []).push(raw)
+      continue
+    }
 
     // fenced code block 처리
     if (line.startsWith('```')) {

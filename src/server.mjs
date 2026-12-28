@@ -27,7 +27,19 @@ const mime = {
   txt: 'text/plain',
 }
 
-export async function serve(root, port) {
+function content(file, source) {
+  if (source && extname(file) === '.html') {
+    const html = readFileSync(file, 'utf8')
+    const tag = '<script>' + source + '</script>'
+    return Buffer.from(
+      /<head[^>]*>/i.test(html)
+        ? html.replace(/<head[^>]*>/i, (m) => m + tag)
+        : tag + html,
+    )
+  }
+  return readFileSync(file)
+}
+export async function serve(root, port, source, existing = false) {
   const server = createServer((req, res) => {
     if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end()
     try {
@@ -35,11 +47,36 @@ export async function serve(root, port) {
         /^\/|\/$/g,
         '',
       )
-      let file = safe(root, 'src' + (name ? '/' + name : ''))
-      if (statSync(file).isDirectory())
+      if (
+        existing &&
+        /^(?:routes|resources|\.intentframe|node_modules)(?:\x2f|$)/.test(name)
+      )
+        throw Error()
+      if (existing && !name) name = 'index.html'
+      if (
+        existing &&
+        ![
+          '.html',
+          '.js',
+          '.mjs',
+          '.css',
+          '.png',
+          '.jpg',
+          '.jpeg',
+          '.svg',
+          '.webp',
+          '.woff2',
+          '.ico',
+        ].includes(extname(name))
+      )
+        throw Error()
+      let file = existing
+        ? safe(root, name)
+        : safe(root, 'src' + (name ? '/' + name : ''))
+      if (!existing && statSync(file).isDirectory())
         file = safe(root, 'src/' + (name ? name + '/' : '') + 'index.html')
       if (!statSync(file).isFile()) throw Error()
-      const data = readFileSync(file)
+      const data = content(file, source)
       res.writeHead(200, {
         'Content-Type':
           mime[extname(file).slice(1)] ?? 'application/octet-stream',
@@ -57,7 +94,7 @@ export async function serve(root, port) {
   )
 }
 
-export function build(root) {
+export function build(root, source) {
   const list = files(root, 'src')
   if (!list.length) throw Error('Empty src')
   const dist = safe(root, 'dist')
@@ -77,6 +114,8 @@ export function build(root) {
   for (const file of list) {
     const target = join(dist, file.slice(4))
     mkdirSync(join(target, '..'), { recursive: true })
-    copyFileSync(safe(root, file), target)
+    if (source && extname(file) === '.html')
+      writeFileSync(target, content(safe(root, file), source))
+    else copyFileSync(safe(root, file), target)
   }
 }
