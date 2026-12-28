@@ -1,1 +1,1 @@
-{"schema":1,"id":"intentframe","visibility":"private","name":"IntentFrame","summary":"Markdown으로 페이지를 정의하고 실제 구현 화면을 디자인과 비교하는 개발 도구","features":["프로젝트와 페이지별 AI 설정","검사 항목별 구현 진행률","Chrome 캡처와 디자인 겹쳐 보기"]}
+{"schema":1,"id":"intentframe","visibility":"private","name":"IntentFrame","summary":"페이지별 요구사항과 자료를 모아 AI로 구현하고 디자인별로 실제 화면을 검수하는 로컬 스튜디오","features":["Markdown 편집기와 디자인·기획 자료 첨부","페이지별 구현 현황과 중단 후 이어서 구현","시안 크기 자동 인식과 캡처 겹쳐 보기"]}

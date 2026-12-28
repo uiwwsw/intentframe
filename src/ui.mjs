@@ -1,9 +1,10 @@
 import { theme } from './theme.mjs'
-function client(token) {
+function client(token, compose) {
   const $ = (id) => document.getElementById(id)
   const bind = (id, fn) => ($(id).onclick = () => task(fn))
   let data,
     n,
+    home = !compose,
     mode = false,
     dirty = false,
     busy = false
@@ -106,7 +107,7 @@ function client(token) {
     n = data.nodes.find((x) => x.id === id) ?? data.nodes[0]
     if (!n.qa) mode = false
     if (prev?.id !== n.id) {
-      $('upload').value = ''
+      $('design').replaceChildren()
       image('designImage', null)
       compare(false)
     }
@@ -114,7 +115,7 @@ function client(token) {
     const count = pages.reduce((s, x) => s + x.qa.count, 0),
       total = pages.reduce((s, x) => s + x.qa.checks.length, 0)
     $('total').textContent = total
-      ? '전체 ' +
+      ? '검사 전체 ' +
         Math.floor((count * 100) / total) +
         '% (' +
         count +
@@ -122,18 +123,22 @@ function client(token) {
         total +
         ')'
       : ''
+    $('total').hidden = home
     $('tree').replaceChildren()
     for (const item of data.nodes) {
       const button = el('button', '', $('tree'))
       button.classList.toggle('selected', item.id === n.id)
       const row = el('div', item.file, button)
-      if (item.qa) {
-        el('b', item.qa.percent + '%', row)
+      if (item.qa && !home) {
+        el('b', '검사 ' + item.qa.percent + '%', row)
         meter(button, item.qa.count, item.qa.checks.length)
       }
       button.onclick = () =>
         task(async () => {
-          if (discard()) await render(await api('state'), item.id)
+          if (discard()) {
+            home = false
+            await render(await api('state'), item.id)
+          }
         })
     }
     text.value = n.text
@@ -141,13 +146,22 @@ function client(token) {
     numbers()
     $('file').textContent = n.file
     $('qaFile').textContent = n.file
-    $('editor').hidden = $('inspector').hidden = mode
+    $('overview').hidden = !home
+    $('homeTab').classList.toggle('active', home)
+    $('editor').hidden = $('inspector').hidden = mode || home
+    $('add').disabled = data.flow.phase === 'running'
+    if (home) dashboard(pages)
+    $('tree').querySelector('.selected')?.classList.toggle('selected', !home)
     $('qa').hidden = !mode
     $('qaTab').classList.toggle('active', mode)
-    $('editTab').classList.toggle('active', !mode)
-    $('actions').hidden = mode
+    $('editTab').classList.toggle('active', !mode && !home)
+    $('actions').hidden = mode || home
     $('run').hidden = !n.qa
-    $('accept').hidden = !data.drift.length
+    $('accept').hidden =
+      !data.drift.length ||
+      home ||
+      !!data.errors.length ||
+      !!data.pending.length
     form(n.settings)
     const rows = data.usage.filter((r) => !n.qa || r.id === n.id).reverse()
     $('history').textContent = rows.length ? '' : '실행 기록이 없습니다.'
@@ -183,8 +197,222 @@ function client(token) {
             : '명세 검증 완료'),
       !!data.errors.length,
     )
+    if (home && !data.flow.issues.length)
+      status(
+        data.flow.phase === 'running'
+          ? '구현 중 · ' + data.flow.current
+          : data.drift.length
+            ? '변경 검토 대기 · ' + data.drift.length + '개 파일'
+            : '명세 검증 완료',
+      )
     if (mode) await showQA()
   }
+
+  function criteria(p) {
+    return p.qa.checks.filter((c) => c.index !== undefined)
+  }
+  function dashboard(pages) {
+    const f = data.flow
+    const all = pages.flatMap(criteria)
+    const entries = [
+      [
+        '구현된 페이지',
+        pages.filter((p) => p.implemented).length,
+        pages.length,
+      ],
+      ['직접 확인한 완료 조건', all.filter((c) => c.pass).length, all.length],
+    ]
+    $('metrics').replaceChildren()
+    for (const [name, count, total] of entries) {
+      const box = el('article', '', $('metrics'))
+      el('small', name, box)
+      el(
+        'strong',
+        (total ? Math.floor((100 * count) / total) : 0) +
+          '%  ·  ' +
+          count +
+          ' / ' +
+          total,
+        box,
+      )
+      meter(box, count, total)
+    }
+    const [title, description, action] = {
+      blocked: [
+        '요구사항을 확인해 주세요',
+        f.issues.join(' · '),
+        pages.length ? '명세 수정' : '페이지 추가',
+      ],
+      ready: [
+        '구현할 준비가 됐습니다',
+        f.queue.length + '개 페이지의 요구사항과 연결 자료를 확인했습니다.',
+        '구현하기',
+      ],
+      running: [
+        '페이지를 구현하고 있습니다',
+        (f.current || '') +
+          ' · ' +
+          (f.pausing
+            ? '현재 페이지를 저장한 뒤 멈춥니다.'
+            : '다음 페이지는 순서대로 처리합니다.'),
+        f.pausing ? '정지 대기 중' : '일시정지',
+      ],
+      paused: [
+        '구현이 중단됐습니다',
+        (f.last || '') +
+          ' · ' +
+          f.reason +
+          ' 남은 페이지 ' +
+          f.queue.length +
+          '개',
+        '이어서 구현',
+      ],
+      qa: [
+        '구현 결과를 확인해 주세요',
+        '실제 화면을 캡처하고 요구사항별로 동작을 확인하세요.',
+        'QA 시작',
+      ],
+      done: [
+        '검수가 끝났습니다',
+        '모든 페이지의 완료 조건을 확인했습니다.',
+        'QA 다시 보기',
+      ],
+    }[f.phase]
+    $('project').textContent =
+      (data.nodes[0].fields.heading?.[0] || '프로젝트') +
+      '  /  ' +
+      data.nodes[0].settings.framework
+    $('headline').textContent = title
+    $('summary').textContent = description
+    $('next').textContent = action
+    $('next').disabled = f.pausing
+    $('routes').replaceChildren()
+    for (const p of pages) {
+      const row = el('button', '', $('routes'))
+      row.className = 'route'
+      const name = el('span', p.fields.title?.[0] || p.id, row)
+      name.className = 'name'
+      el('small', p.fields.path[0], name)
+      const checks = criteria(p)
+      el(
+        'small',
+        p.id === f.current
+          ? '구현 중'
+          : p.qa.percent === 100
+            ? '검수 완료'
+            : p.implemented
+              ? 'QA 대기'
+              : p.id === f.last
+                ? '중단'
+                : '구현 대기',
+        row,
+      ).className = 'status'
+      el(
+        'b',
+        checks.filter((c) => c.pass).length + ' / ' + checks.length + ' 확인',
+        row,
+      ).className = 'percent'
+      row.onclick = () => task(() => openPage(p, p.implemented))
+    }
+  }
+  async function openPage(page, qa) {
+    home = false
+    mode = qa
+    await render(await api('state'), page.id)
+  }
+  async function advance() {
+    const f = data.flow,
+      pages = data.nodes.filter((p) => p.qa)
+    if (f.phase === 'running') return render(await api('pause'))
+    if (f.phase === 'blocked') {
+      if (!pages.length) {
+        const name = prompt('페이지 경로 (예: login)')
+        if (name) {
+          home = false
+          await render(await api('create', { name }), 'routes/' + name)
+        }
+        return
+      }
+      return openPage(
+        data.nodes.find(
+          (p) =>
+            f.issues[0].startsWith(p.file) ||
+            f.issues[0].startsWith(p.id + ' '),
+        ) || data.nodes[0],
+        false,
+      )
+    }
+    if (['qa', 'done'].includes(f.phase)) {
+      const page =
+        pages.find((p) => criteria(p).some((c) => !c.pass)) ||
+        pages.find((p) => p.qa.percent !== 100) ||
+        pages[0]
+      await openPage(page, true)
+      const index = n.variants.findIndex((v) =>
+        v.checks.some((c) => c.index !== undefined && !c.pass),
+      )
+      if (index >= 0) {
+        $('design').selectedIndex = index
+        await showQA()
+      }
+      return
+    }
+    const plan = f.queue.map((id) => {
+      const p = pages.find((x) => x.id === id)
+      return p.file + ' · ' + p.settings.agent + ' / ' + p.settings.model
+    })
+    if (
+      confirm(
+        plan.join('\n') +
+          '\n\n명세, 연결된 텍스트 자료, 디자인 이미지(Codex)와 페이지 소스를 각 제공자에게 전송합니다. 비용이 발생할 수 있습니다. 구현을 시작할까요?',
+      )
+    )
+      await render(await api('start', { execute: true }))
+  }
+  bind('next', advance)
+  bind('homeTab', async () => {
+    if (!discard()) return
+    mode = false
+    home = true
+    await render(await api('state'))
+  })
+  bind('begin', async () => {
+    const saved = dirty
+      ? await api('save', { text: text.value })
+      : await api('state')
+    home = true
+    mode = false
+    await render(saved)
+    if (['ready', 'paused'].includes(data.flow.phase)) await advance()
+  })
+  setInterval(() => {
+    if (home && !busy && data)
+      task(async () => {
+        const fresh = await api('state')
+        if (JSON.stringify(fresh) !== JSON.stringify(data)) await render(fresh)
+      })
+  }, 1800)
+  $('attachments').onchange = () =>
+    task(async () => {
+      const files = Array.from($('attachments').files)
+      const kind = $('kind').value
+      $('attachments').value = ''
+      for (const file of files) {
+        if (file.size > 20 * 1024 * 1024 || !file.size)
+          throw Error('파일당 1바이트~20MB까지 첨부할 수 있습니다.')
+        const content = await new Promise((ok, fail) => {
+          const reader = new FileReader()
+          reader.onload = () => ok(reader.result.split(',')[1])
+          reader.onerror = () => fail(reader.error)
+          reader.readAsDataURL(file)
+        })
+        const { ref } = await api('attach', { kind, name: file.name, content })
+        text.value = text.value.trimEnd() + '\n' + kind + ' = ' + ref + '\n'
+        text.oninput()
+        text.scrollTop = text.scrollHeight
+      }
+      status('파일을 복사했습니다. 저장하면 명세에 연결됩니다.')
+    })
   bind('save', async () => {
     await render(await api('save', { text: text.value }))
     if (!data.errors.length)
@@ -217,6 +445,7 @@ function client(token) {
     if (!discard()) return
     const name = prompt('페이지 경로 (예: login 또는 shop/cart)')
     if (name) {
+      home = false
       mode = false
       await render(await api('create', { name }), 'routes/' + name)
     }
@@ -230,7 +459,7 @@ function client(token) {
         req.agent +
           ' ' +
           req.args.join(' ') +
-          '\n명세, 연결된 텍스트 자료와 해당 페이지 소스를 위 제공자에 전송합니다. 비용이 발생할 수 있습니다. 실행할까요?',
+          '\n명세, 연결된 텍스트 자료, 디자인 이미지(Codex)와 해당 페이지 소스를 위 제공자에 전송합니다. 비용이 발생할 수 있습니다. 실행할까요?',
       )
     )
       return
@@ -241,6 +470,7 @@ function client(token) {
   })
   bind('editTab', async () => {
     if (discard()) {
+      home = false
       mode = false
       await render(await api('state'))
     }
@@ -249,6 +479,7 @@ function client(token) {
     if (dirty) throw Error('먼저 저장하세요.')
     const page = n.qa ? n : data.nodes.find((x) => x.qa)
     if (!page) throw Error('페이지를 추가하세요.')
+    home = false
     mode = true
     await render(await api('state'), page.id)
   })
@@ -260,7 +491,26 @@ function client(token) {
     img.nextElementSibling.hidden = !!url
   }
   async function showQA() {
-    const q = n.qa
+    const select = $('design')
+    const previous = select.value
+    select.replaceChildren()
+    for (const [i, f] of n.designs.entries()) {
+      const opt = el(
+        'option',
+        (n.variants[i].capture ? '✓ ' : '') +
+          f
+            .split('/')
+            .pop()
+            .replace(/^[a-f0-9]{8}-/, ''),
+        select,
+      )
+      opt.value = f
+    }
+    select.hidden = !n.designs.length
+    $('designHint').hidden = !!n.designs.length
+    if (n.designs.includes(previous)) select.value = previous
+    const variant = select.value
+    const q = n.variants[select.selectedIndex] || n.qa
     $('checks').replaceChildren()
     for (const c of q.checks) {
       const label = el('label', '', $('checks')),
@@ -273,7 +523,11 @@ function client(token) {
         task(async () => {
           try {
             await render(
-              await api('review', { index: c.index, pass: box.checked }),
+              await api('review', {
+                variant,
+                index: c.index,
+                pass: box.checked,
+              }),
             )
           } catch (e) {
             box.checked = !box.checked
@@ -285,54 +539,60 @@ function client(token) {
       q.percent + '% (' + q.count + '/' + q.checks.length + ')'
     $('bar').replaceChildren()
     meter($('bar'), q.count, q.checks.length)
-    const select = $('design'),
-      previous = select.value
-    select.replaceChildren()
-    for (const f of n.designs) el('option', f, select)
-    select.hidden = !n.designs.length
-    if (n.designs.includes(previous)) select.value = previous
-    if (!$('upload').files.length)
+    image('actual', null)
+    image('designImage', null)
+    if (variant)
       image(
         'designImage',
-        select.value
-          ? (await api('picture', { design: select.value })).url
-          : null,
+        (await api('picture', { variant, design: variant })).url,
       )
-    image('actual', q.capture ? (await api('picture')).url : null)
-    if ($('actual').hidden || $('designImage').hidden) compare(false)
+    if (q.capture) image('actual', (await api('picture', { variant })).url)
+    if (!q.capture || !variant) compare(false)
     $('size').textContent = q.capture
       ? q.capture.width + ' × ' + q.capture.height
       : ''
-    if (q.capture) {
-      $('w').value = q.capture.width
-      $('h').value = q.capture.height
-    }
+    $('capture').textContent = q.capture ? '다시 캡처' : '캡처'
+    $('captureAll').hidden = n.designs.length < 2
+    $('overlay').disabled = !q.capture || !variant
   }
-  $('design').onchange = () =>
-    task(async () => {
-      $('upload').value = ''
-      image(
-        'designImage',
-        (await api('picture', { design: $('design').value })).url,
+  $('design').onchange = () => task(showQA)
+  async function snap(variant) {
+    let width = 1280,
+      height = 800
+    if (variant) {
+      const img = new Image()
+      img.src = (await api('picture', { variant, design: variant })).url
+      await img.decode()
+      const density = Number(variant.match(/@([234])x[.]\w+$/i)?.[1] || 1)
+      const scale = Math.max(
+        density,
+        img.naturalWidth / 12000,
+        img.naturalHeight / 12000,
+        Math.sqrt((img.naturalWidth * img.naturalHeight) / 12000000),
       )
-    })
-  $('upload').onchange = () => {
-    const file = $('upload').files[0]
-    if (file) {
-      const url = URL.createObjectURL(file)
-      image('designImage', url)
-      $('designImage').onload = () => URL.revokeObjectURL(url)
+      width = Math.max(1, Math.floor(img.naturalWidth / scale))
+      height = Math.max(1, Math.floor(img.naturalHeight / scale))
     }
+    return api('capture', { variant, width, height })
   }
   bind('capture', async () => {
     status('Chrome에서 화면을 캡처하고 있습니다…')
-    await render(
-      await api('capture', {
-        width: Number($('w').value),
-        height: Number($('h').value),
-      }),
-    )
+    await render(await snap($('design').value))
     status('캡처 완료 · ' + n.fields.path[0])
+  })
+  bind('captureAll', async () => {
+    if (
+      n.variants.some((v) => v.checked.length) &&
+      !confirm(
+        '전체 캡처를 갱신하면 이 페이지의 완료 조건을 다시 확인해야 합니다. 계속할까요?',
+      )
+    )
+      return
+    for (const [i, variant] of n.designs.entries()) {
+      status('디자인 캡처 중 · ' + (i + 1) + ' / ' + n.designs.length)
+      await render(await snap(variant))
+    }
+    status('모든 디자인 캡처 완료')
   })
   function compare(overlay) {
     if (overlay && ($('actual').hidden || $('designImage').hidden))
@@ -354,11 +614,17 @@ function client(token) {
       if (!mode) $('save').click()
     }
   })
-  task(async () => render(await api('state')))
+  task(async () => {
+    const initial = await api('state')
+    await render(
+      initial,
+      compose ? initial.nodes.find((p) => p.qa)?.id : undefined,
+    )
+  })
 }
-export function html(nonce) {
+export function html(nonce, compose = false) {
   return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IntentFrame Studio</title><style>${theme}
-[hidden]{display:none!important}button,input,select{font:inherit}button{font-size:14px;border-radius:6px}button.primary:hover{color:white}button:not(.primary):hover,button.active{background:#eeedff;color:#3630be;border-color:#8781e9}
+[hidden]{display:none!important}button,input,select{font:inherit}button{transition:none;font-size:14px;border-radius:6px}button.primary:hover{color:white}button:not(.primary):hover,button.active{background:#eeedff;color:#3630be;border-color:#8781e9}
 header{gap:14px}header strong{font-weight:700;margin:0 auto 0 0;letter-spacing:-.5px;font-size:19px}strong span{color:#3933cf;font:bold 22px monospace}header>button{border:none}
 h2{font-size:18px;margin-bottom:20px}main>*{min-width:0}nav .file-buttons button{border:0;width:100%;overflow-wrap:anywhere;padding:10px}nav .file-buttons button.selected{background:#ecebff;color:#3630be}
 #tree div,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -372,14 +638,18 @@ figcaption{padding:12px 16px;font-weight:600;border-bottom:1px solid #dddde5;hei
 #frames.overlay{display:grid;grid-template-columns:1fr}#frames.overlay figure{grid-area:1/1}#frames.overlay figure+figure{background:transparent;opacity:var(--alpha,.5)}.overlay figure+figure div,.overlay figure+figure figcaption{background:transparent;color:transparent}.overlay figure+figure small{display:none}
 .review{margin-top:18px;background:white;padding:18px;display:grid;grid-template-columns:1fr 1fr;gap:20px}.review h3{font-size:16px;margin-bottom:14px}#checks label{display:block;margin:9px 0;font-size:14px}input{accent-color:#4136cc}
 @media(max-width:768px){body{overflow:auto;display:block}header{flex-wrap:wrap;padding:12px;gap:6px}main{display:block;height:auto}#editor{height:420px}#qa{padding:12px}#frames:not(.overlay),.review{grid-template-columns:1fr}footer{position:sticky;bottom:0;min-height:48px}nav{max-height:220px}.editor pre{padding:12px 6px}}
-</style><body><header><strong><span>[ ]</span> IntentFrame Studio</strong><button id="editTab" class="active">편집기</button><button id="qaTab">QA</button><div class="buttons" id="actions"><button id="run" hidden>AI 실행</button><button id="check">검증</button><button class="primary" id="save">저장</button></div></header>
-<main><nav><div class="row"><b>명세</b><button id="add" aria-label="페이지 추가">＋</button></div><small id="total"></small><div class="file-buttons" id="tree"></div></nav>
-<section id="editor"><h2 id="file">intent.md</h2><div class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" id="text" aria-label="Markdown" spellcheck="false"></textarea></div></section>
+#overview .wrap{width:100%;padding:clamp(16px,4vw,52px) clamp(12px,3vw,36px)}#overview .hero,#overview article,#overview .pages{border:1px solid #e0e0eb;border-radius:14px;padding:24px}main.grid-main>#overview{background:#f7f8fc;display:block}#overview .hero{padding:32px;overflow-wrap:anywhere}#overview .hero h1{font-size:27px;letter-spacing:-1px}#overview .hero p{line-height:1.7;margin:10px 0 22px}#overview .hero button{padding:12px 26px;font-weight:600}#overview .metrics article small,#overview .pages .route small.status{color:#58586c;font-size:14px}#overview .metrics article strong{font-size:22px;margin:12px 0}#overview .pages button.route{border:0;border-radius:0;border-top:1px solid #e9e9ef;padding:16px 6px;text-align:left;gap:20px;overflow-wrap:anywhere}#overview .name{font-weight:600}#overview .name small{display:block;font-weight:400;margin-top:6px}#overview .percent{color:#3933bf}.attachments{border-top:1px solid #dddde5;padding:14px}.attachments input{max-width:100%;min-width:0;flex:1 1 150px;font-size:13px}.attachments small{display:block;margin-top:10px}.attachments select{padding:6px;border:1px solid #dddde5;border-radius:6px}button:disabled{opacity:.6;cursor:wait}
+@media(max-width:1050px){header{flex-wrap:wrap;gap:4px;padding:10px}header button{padding:8px}body{grid-template-rows:auto minmax(0,1fr) 45px}}
+@media(max-width:768px){main.grid-main{display:flex;flex-direction:column;height:auto}main.grid-main:has(#overview:not([hidden])) nav{order:2}#overview .hero,#overview article,#overview .pages{padding:16px}#overview .hero h1{font-size:21px}#overview .pages button.route{grid-template-columns:1fr auto auto;gap:8px}header strong{width:100%;padding:6px}#editor{height:510px}}
+</style><body><header><strong><span>[ ]</span> IntentFrame Studio</strong><button id="homeTab">진행 상황</button><button id="editTab" class="active">편집기</button><button id="qaTab">QA</button><div class="buttons" id="actions"><button id="run" hidden>이 페이지만 실행</button><button id="check">검증</button><button id="save">저장</button></div></header>
+<main class="grid-main"><nav><div class="row"><b>명세</b><button id="add" aria-label="페이지 추가">＋</button></div><small id="total"></small><div class="file-buttons" id="tree"></div></nav>
+<section hidden id="overview"><div class="wrap"><div class="hero"><div class="eyebrow" id="project"></div><h1 id="headline"></h1><p id="summary"></p><button id="next" class="primary"></button></div><div class="metrics" id="metrics"></div><div class="pages"><h2>페이지별 진행 상황</h2><div id="routes"></div></div></div></section>
+<section id="editor"><h2 id="file">intent.md</h2><div class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div class="attachments"><div class="row"><select id="kind" aria-label="자료 종류"><option value="design">디자인</option><option value="plan">기획</option><option value="references">참고</option></select><input id="attachments" aria-label="자료 첨부" type="file" multiple><button id="begin" class="primary">저장 후 시작</button></div><small>파일당 최대 20MB · AI에 텍스트 자료와 디자인 이미지(Codex)를 전달합니다.</small></div></section>
 <aside id="inspector"><h2>적용 설정</h2><div id="form" class="inspector"></div><div id="limits"></div><h2>실행 기록</h2><div id="history"></div></aside>
 <section hidden id="qa"><div class="row"><h2 id="qaFile"></h2><button id="side" class="active">나란히</button><button id="overlay">겹쳐 보기</button><button id="capture" class="primary">캡처</button></div>
-<div class="row tools"><b>디자인</b><select id="design" aria-label="디자인"></select><input type="file" id="upload" accept="image/png,image/jpeg,image/webp" aria-label="비교 이미지"><b>뷰포트</b><input id="w" aria-label="너비" type="number" value="1280">×<input id="h" aria-label="높이" type="number" value="800"><label id="opacity" hidden>실제 화면 비율 <input id="alpha" aria-label="투명도" type="range" value="50"><span id="value">50%</span></label></div>
+<div class="row tools"><b>디자인</b><select id="design" aria-label="디자인"></select><button id="captureAll" hidden>전체 캡처</button><small id="designHint">디자인이 없으면 편집기에서 첨부하세요.</small><label id="opacity" hidden>실제 화면 비율 <input id="alpha" aria-label="투명도" type="range" value="50"><span id="value">50%</span></label></div>
 <div id="frames"><figure><figcaption>디자인</figcaption><div><img id="designImage" hidden alt="원본 디자인"><p>비교할 이미지를 선택하세요.</p></div></figure><figure><figcaption>실제 화면 <small id="size"></small></figcaption><div><img id="actual" hidden alt="실제 앱 캡처"><p>캡처를 눌러 화면을 확인하세요.</p></div></figure></div>
-<div class="review"><div><h3>완료 조건</h3><div id="checks"></div></div><div><div class="row"><b>구현 진행률</b><b id="percent"></b></div><div id="bar"></div></div></div></section>
+<div class="review"><div><h3>완료 조건</h3><div id="checks"></div></div><div><div class="row"><b>검사 통과율</b><b id="percent"></b></div><div id="bar"></div></div></div></section>
 </main><footer id="footer"><span class="status"></span><span id="message" role="status">불러오는 중…</span><button id="accept" hidden>변경 승인</button></footer>
-<script nonce="${nonce}">(${client.toString()})('${nonce}')</script></body></html>`
+<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose})</script></body></html>`
 }
