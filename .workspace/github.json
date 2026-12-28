@@ -1,1 +1,4 @@
-{"description": "One local workspace for AI web development. Preview your app, request changes with briefs, and review each version with optional QA captures.", "homepage": ""}
+{
+  "description": "Build web apps with AI in a local studio. Try the result, attach a brief and compare changes across versions.",
+  "homepage": ""
+}

@@ -1,1 +1,29 @@
-{"schema": 1, "id": "intentframe", "visibility": "private", "name": "IntentFrame", "summary": "한 화면에서 AI에 웹 기능을 요청하고 실행 결과와 버전별 변경 이력을 확인하는 로컬 스튜디오", "features": ["새 프로젝트와 기존 앱 연결, 브라우저에서 결과 바로 열기", "버전별 변경 요청과 기획 자료 보관", "기능별 캡처 켜기·끄기와 클릭 결과, 재진입, 실패 화면 검토", "원본 픽셀 검사와 반복 수정, 몽키 테스트 50회와 기획서 시나리오 검증"]}
+{
+  "schema": 1,
+  "id": "intentframe",
+  "visibility": "public",
+  "name": "IntentFrame",
+  "category": "개발 도구",
+  "symbol": "[]",
+  "color": "#91b8ff",
+  "description": "웹 화면을 보면서 글이나 기획서로 AI에 수정을 요청하세요. 바뀐 화면과 요청 내용을 버전별로 확인할 수 있습니다.",
+  "summary": "한 화면에서 AI에 웹 기능을 요청하고 실행 결과와 버전별 변경 이력을 확인하는 로컬 스튜디오",
+  "features": [
+    "새 프로젝트와 기존 앱 연결, 브라우저에서 결과 바로 열기",
+    "버전별 변경 요청과 기획 자료 보관",
+    "기능별 캡처 켜기·끄기와 클릭 결과, 재진입, 실패 화면 검토",
+    "원본 픽셀 검사와 반복 수정, 몽키 테스트 50회와 기획서 시나리오 검증"
+  ],
+  "status": "ready",
+  "en": "IntentFrame", "page": {"applicationCategory": "DeveloperApplication", "motion": "brief", "problem": "어떤 요청으로 화면이 바뀌었는지 찾기 어렵다"},
+  "links": [
+    {
+      "platform": "source",
+      "url": "https://github.com/uiwwsw/intentframe"
+    }
+  ],
+  "evidence": {
+    "verifiedAt": "2026-12-28",
+    "note": "Studio 3044fed verified locally in Chrome with a mock agent and 59 unit tests. npm release pending."
+  }
+}
