@@ -1,4 +1,4 @@
 {
-  "description": "Track requirements across AI sessions. Verify individual changes in Chrome, review evidence and keep a versioned record of what still needs work.",
+  "description": "Map requirements to screen elements, verify changes in Chrome and keep evidence and approvals across AI coding sessions.",
   "homepage": "https://intentframe-studio.vercel.app/"
 }

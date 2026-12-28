@@ -10,6 +10,14 @@ IntentFrame is a local workspace for recording each requirement, its implementat
 
 ![IntentFrame Studio showing a working app beside a change request](docs/studio.webp)
 
+## Review requirements on the service map
+
+Run `npm run dev` and choose a page. The map shows project policy and each screen’s passed and total checks. Arrows connect observed local page links. Dashed lines show declared dependencies. Drag the background to pan or drag a title to move a screen. Double-click to focus. The focused map also supports arrow keys and +/−.
+
+Select a control to inspect its requirements, run a check, open evidence or draft feedback. Capture the page in QA to measure up to 100 visible elements per design. Switch between the wireframe, actual screenshot and design. Before capture, the layout is inferred from source labels or requirement text.
+
+Review automatic matches and bind ambiguous controls manually. Studio stores positions and bindings by design and requirement version in local `.intentframe/qa/map.json`. Rearranging resets positions only. Layout changes preserve checks and approvals. The list below the map includes nonvisual requirements.
+
 ## Turn a brief into reviewable requirements
 
 Save the original request and any attached plan from the page editor or the QA form. Review each line as written, adopt an edited statement with an observable outcome, or keep a description as reference only. Local rules flag some ambiguous statements. An optional proposal sends up to 20 selected lines with project context and attachments to the configured CLI and may incur charges.

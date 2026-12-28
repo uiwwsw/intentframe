@@ -225,6 +225,24 @@ try {
       on.lifecycle.steps[0].returnedImage,
   )
   assert.ok(records(root, 'routes').some((r) => r.key === off.key))
+  assert.ok(
+    on.lifecycle.elements.some((e) => e.label === 'Show Next Steps' && e.w > 0),
+  )
+  const atlas = page.locator('#atlas')
+  await atlas.getByText('실제 화면', { exact: true }).click()
+  await atlas.locator('svg image').waitFor()
+  await atlas.getByText('와이어', { exact: true }).click()
+  await atlas
+    .locator('[data-element]')
+    .filter({ hasText: 'Show Next Steps' })
+    .first()
+    .click()
+  await atlas.getByText('수정 요청', { exact: true }).click()
+  assert.match(
+    await page.locator('#requestText').inputValue(),
+    /Show Next Steps/,
+  )
+  await page.locator('#requestText').fill('')
   await page.locator('#proof summary').click()
   await page.getByText('기능별 캡처 꺼짐 · 검사 결과만 기록').first().waitFor()
   await page
@@ -657,6 +675,22 @@ try {
       .filter({ hasText: '검수 기록을 저장' })
       .waitFor()
     assert.equal(scoped('report').approved, 1)
+    const handle = atlas.locator('[data-handle]').first()
+    await handle.scrollIntoViewIfNeeded()
+    const box = await handle.boundingBox()
+    await page.mouse.move(box.x + 36, box.y + 21)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 6, box.y + 51, { steps: 4 })
+    await page.mouse.up()
+    await atlas.getByText('배치를 저장했습니다.').waitFor()
+    const map = JSON.parse(
+      readFileSync(join(sample, '.intentframe/qa/map.json')),
+    )
+    assert.ok(map.positions.routes.x < 0)
+    const connection = atlas.locator('.im-item select').first()
+    await connection.selectOption({ index: 1 })
+    await atlas.getByText('요구사항 연결을 저장했습니다.').waitFor()
+    assert.equal(scoped('report').approved, 1)
     const other = page
       .locator('.reqItem')
       .filter({ hasText: second.text })
@@ -717,13 +751,11 @@ try {
     )
     await page.reload()
     await page.locator('#requestText').fill('잔여 좌석을 보여줘')
-    await page
-      .locator('#newPlan')
-      .setInputFiles({
-        name: 'plan.md',
-        mimeType: 'text/markdown',
-        buffer: Buffer.from('# 현재 화면\n- 예매 버튼은 날짜 위에 있다'),
-      })
+    await page.locator('#newPlan').setInputFiles({
+      name: 'plan.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from('# 현재 화면\n- 예매 버튼은 날짜 위에 있다'),
+    })
     await page.locator('#organize').click()
     const draft = page
       .locator('#drafts article')
@@ -734,10 +766,13 @@ try {
       '잔여 좌석을 표시한다.',
     )
     await draft.locator('input[type=checkbox]').check()
-    await page.getByText('선택 문장 AI 제안', {exact:true}).click()
+    await page.getByText('선택 문장 AI 제안', { exact: true }).click()
     await draft.getByText(/AI 제안 ·/).waitFor()
-    assert.equal(await draft.getByLabel('완료 조건').inputValue(),'구매 전 좌석 수 표시')
-    assert.equal(await draft.getByLabel('사용 방식').inputValue(),'raw')
+    assert.equal(
+      await draft.getByLabel('완료 조건').inputValue(),
+      '구매 전 좌석 수 표시',
+    )
+    assert.equal(await draft.getByLabel('사용 방식').inputValue(), 'raw')
     await draft.getByLabel('완료 조건').fill('좌석 수가 보인다')
     const observation = page
       .locator('#drafts article')

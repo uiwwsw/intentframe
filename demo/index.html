@@ -8,6 +8,7 @@
 <link rel="canonical" href="https://intentframe-studio.vercel.app/">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/map.css">
 <meta property="og:title" content="IntentFrame Studio · 요구사항부터 검수까지">
 <meta property="og:description" content="예매 화면에 수정 요청을 적용하고 브라우저 검증 결과와 버전별 변경 기록을 확인해 보세요.">
 <meta property="og:url" content="https://intentframe-studio.vercel.app/">
@@ -17,7 +18,7 @@
 <header><strong><img src="/icon.svg" width="30" height="30" alt="">IntentFrame <em>Studio</em></strong><nav><a href="https://github.com/uiwwsw/intentframe">GitHub ↗</a><a class="start" href="#install">설치 방법</a></nav></header>
 <main>
 <h1>AI가 만든 서비스, <br>어디까지 확인했나요?</h1>
-<p>요구사항마다 구현 상태와 검증 근거를 남기세요. 다음 작업자는 실패한 항목과 변경 기록을 보고 이어서 작업할 수 있습니다.</p>
+<p>지도에서 예매 버튼을 눌러 보세요. 버튼에 연결된 요구사항을 검증하고, 수정 전후의 결과를 기록할 수 있습니다.</p>
 <details id="draftDemo"><summary>기획서나 짧은 요청을 요구사항으로 정리해 보기</summary>
 <p>한 줄에 한 가지씩 적어 보세요. 원문과 정리 제안을 비교해 문장을 다듬을 수 있습니다. 이 연습은 예매 화면의 검증 점수에 영향을 주지 않습니다.</p>
 <textarea id="rawText" aria-label="요청 또는 기획서" rows="4" maxlength="3500">예매 버튼을 날짜 위로 옮겨줘
@@ -25,6 +26,7 @@
 예매 버튼은 날짜 아래에 있다
 이 버튼 이렇게 해줘</textarea><div id="draftRows"></div><button id="specPreview">요구서 미리보기</button>
 <pre id="specDoc" hidden></pre></details>
+<div id="atlas" aria-label="예매 서비스 지도"></div>
 <div class="work">
 <section class="preview" aria-label="예매 페이지 미리보기">
 <div class="bar"><i></i>/tickets <span id="current" role="status">v1</span></div>

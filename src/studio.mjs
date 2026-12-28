@@ -1,3 +1,4 @@
+import { scene, updateLayout } from './scene.mjs'
 import { saveIntake, markdown } from './intake.mjs'
 import { track, decide, timeline } from './tracking.mjs'
 import { doctor } from './local-cli.mjs'
@@ -146,6 +147,7 @@ export function state(root, remember = false) {
   })
   return {
     nodes,
+    scene: scene(root, nodes),
     recordFeatures: recording(root),
     errors: report.errors,
     mismatches: report.mismatches,
@@ -171,6 +173,7 @@ export async function snapshotPage(
     ? planSteps(root, [...current.nodes[0].resources, ...node.resources])
     : { scenarios: [] }
   const proof = {
+    mapScreen: node.settings.capture !== false,
     recordFeatures:
       current.recordFeatures &&
       node.settings.captureInteractions &&
@@ -675,6 +678,7 @@ export function studio(root, port, compose = false) {
       const n = current.nodes.find((n) => n.id === b.id)
       if (!n || n.rev !== b.rev || b.revision !== current.revision)
         throw Error('파일이 변경됐습니다. 새로고침 후 다시 시도하세요.')
+      if (b.action === 'layout') return send(updateLayout(root, current, b))
       if (b.action === 'reverse' && n.existing && n.qa) {
         const file = n.fields.owns[0]
         const path = safe(root, file)

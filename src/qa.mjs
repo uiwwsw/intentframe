@@ -1,3 +1,4 @@
+import { inspectScreen } from './scene.mjs'
 import { projectInputs } from './config.mjs'
 import { deliveryAssets, inspectDelivery } from './delivery.mjs'
 import { checkSteps } from './test-runner.mjs'
@@ -405,6 +406,8 @@ export async function capture(root, framework, path, width, height, proof) {
       lifecycle.entry,
     )
     lifecycle.readyMs = Date.now() - start
+    if (proof?.mapScreen)
+      lifecycle.elements = await page.evaluate(inspectScreen)
     const bytes = await page.screenshot({
       animations: 'disabled',
       type: 'png',

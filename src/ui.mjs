@@ -1,3 +1,8 @@
+import { mountMap } from './map-ui.mjs'
+import { zoomAt, fit } from './geometry.mjs'
+import { mapInput } from './map-input.mjs'
+import { readFileSync } from 'node:fs'
+const mapCSS = readFileSync(new URL('./map.css', import.meta.url), 'utf8')
 import { registerUI, registerStyle } from './register-ui.mjs'
 import { goalFields, goalStyle } from './projects.mjs'
 import { requestStatus } from './request-status.mjs'
@@ -13,6 +18,10 @@ function client(
   makeIndicator,
   requestStatus,
   setupRegister,
+  makeMap,
+  zoomAt,
+  fit,
+  mapInput,
 ) {
   const $ = (id) => document.getElementById(id)
   const bind = (id, fn) => ($(id).onclick = () => task(fn))
@@ -437,6 +446,92 @@ function client(
     status,
     discard,
   })
+  const atlas = makeMap($('atlas'), {
+    zoomAt,
+    fit,
+    mapInput,
+    save: (change) => api('layout', change),
+    picture: async (page, v, design) => {
+      const node = data.nodes.find((x) => x.id === page.id)
+      return (
+        await api('picture', {
+          id: node.id,
+          rev: node.rev,
+          variant: v.variant,
+          design: design ? v.variant : undefined,
+        })
+      ).url
+    },
+    act: (action, page, v, item, element) =>
+      task(async () => {
+        if (page.id !== n.id) {
+          if (!discard()) return
+          await render(await api('state'), page.id)
+          if (n.id !== page.id) throw Error('화면이 변경되었습니다.')
+        }
+        if (
+          item &&
+          !n.verification.items.some(
+            (i) => i.id === item.id && i.version === item.version,
+          )
+        )
+          throw Error('요구사항이 변경되었습니다.')
+        if (action === 'verify') {
+          status('선택한 요구사항을 검증하고 있습니다…')
+          await render(
+            await api('selection', {
+              mode: 'verify',
+              ids: [item.id],
+              execute: true,
+            }),
+          )
+          status('검증 결과를 기록했습니다.')
+        } else if (action === 'proof') {
+          drawRegister(data, n, false, true)
+          $('requirementsProgress').open = true
+          const row = Array.from(document.querySelectorAll('.reqItem')).find(
+            (e) => e.dataset.item === item.id,
+          )
+          if (row) {
+            row.querySelector('details').open = true
+            row.scrollIntoView({ block: 'center' })
+          }
+        } else {
+          if (page.ready && $('design').value !== v.variant) {
+            $('design').value = v.variant
+            await showQA()
+          }
+          if (action === 'request') {
+            if (!page.ready) {
+              $('brief').open = true
+              advanced = false
+              controls()
+            }
+            const target = page.ready ? $('requestText') : request
+            const prefix =
+              '[' +
+              page.path +
+              (element ? ' · ' + (element.label || element.tag) : '') +
+              '] '
+            if (!target.value.endsWith(prefix)) {
+              target.value =
+                (target.value.trimEnd() ? target.value.trimEnd() + '\n' : '') +
+                prefix
+              target.oninput()
+            }
+            target.focus()
+            target.scrollIntoView({ block: 'center' })
+          } else if (page.ready) {
+            if (!v.record) $('qaTools').open = true
+            $('qa').scrollIntoView({ block: 'start' })
+          } else {
+            $('brief').open = true
+            $('brief').scrollIntoView()
+            status('아직 구현 결과가 없습니다. 요구사항을 확인하세요.')
+          }
+        }
+      }),
+  })
   async function render(state, id = n?.id) {
     data = state
     const prev = n
@@ -560,6 +655,8 @@ function client(
       '결과 있음 ' + done + ' / ' + pages.length + ' 페이지'
     $('progressBar').replaceChildren()
     if (pages.length) meter($('progressBar'), done, pages.length)
+    $('atlas').hidden = !n.qa || (compose && !ready)
+    if (!$('atlas').hidden) atlas.update(data.scene, n.id)
     drawRegister(data, n, changed)
     $('headline').textContent = {
       ready: '구현 준비 완료',
@@ -1074,14 +1171,14 @@ function client(
   })
 }
 export function html(nonce, compose = false, root) {
-  return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IntentFrame Studio</title><style>${theme}${historyTheme}${studioTheme}${goalStyle}#goal[hidden]{display:none}#prototype{color:#82410e;background:#fff2da;padding:12px;border-radius:8px;line-height:1.6}</style><body>
+  return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IntentFrame Studio</title><style>${theme}${historyTheme}${studioTheme}${mapCSS}${goalStyle}#goal[hidden]{display:none}#prototype{color:#82410e;background:#fff2da;padding:12px;border-radius:8px;line-height:1.6}</style><body>
 <header><strong><span aria-hidden="true">[ ]</span>IntentFrame Studio</strong><b id="project"></b><small id="framework"></small><span id="headline" role="status"></span><button class="primary" id="next" hidden></button></header>
 <main>
 <nav><div class="row"><b>페이지</b><button id="add" aria-label="페이지 추가">＋</button></div><div id="tree"></div>
 <section id="stats"><b id="progressLabel"></b><div id="progressBar"></div><small id="reqTotal" style="display:block"></small><small id="total"></small></section></nav>
 <div id="work"><div class="wrap">
 <div class="row toolbar"><h1 id="qaFile"></h1><small id="urlPath"></small><button id="tryApp" hidden>직접 사용</button><button id="browserOpen" hidden>브라우저에서 열기 ↗</button><a id="external" target="_blank" rel="noopener" hidden>결과 열기 ↗</a></div>
-<section id="register" aria-label="프로젝트 요구사항"></section><p id="summary" hidden></p>
+<div id="atlas" aria-label="서비스 지도" hidden></div><section id="register" aria-label="프로젝트 요구사항"></section><p id="summary" hidden></p>
 <p id="prototype" hidden></p><details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
 <details id="brief"><summary id="file">요구사항</summary>
 <fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields(root)}<div class="row"><label for="request">어떤 기능이 필요한가요?</label><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></div><textarea id="request" placeholder="예: 이메일로 로그인하고 원래 보던 페이지로 돌아가게 해 주세요."></textarea></div><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div class="attachments"><div id="linked"></div><div class="row"><select id="kind" aria-label="자료 종류"><option value="design">디자인</option><option value="plan">기획</option><option value="references">참고</option></select><input id="attachments" aria-label="자료 첨부" type="file" multiple></div><small>파일당 최대 20MB · 구현 시 텍스트와 디자인 이미지(Codex)가 AI에 전달됩니다.</small><small>요구사항과 첨부는 Git에 커밋하면 공유됩니다. 저장 이력과 QA 기록은 로컬에 남습니다.</small></div></section>
@@ -1097,5 +1194,5 @@ ${registerStyle}</style><details id="intake" hidden><summary>요구사항 정리
 <iframe hidden title="실행 중인 앱" id="live" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe><div id="frames" class="solo"><figure><figcaption>디자인</figcaption><div><img id="designImage" hidden alt="원본 디자인"><p>비교할 이미지를 선택하세요.</p></div></figure><figure><figcaption>기준 화면 <small id="size"></small></figcaption><div id="surface"><img id="actual" hidden alt="실제 앱 캡처"><p>캡처를 눌러 화면을 확인하세요.</p><i id="pin" hidden></i></div></figure></div>${panel}
 </section></div></div></main>
 <footer id="footer"><span class="status"></span><span id="message" role="status">불러오는 중…</span><button id="changes" hidden></button><button id="accept" hidden>변경 승인</button></footer>
-<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()})</script></body></html>`
+<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()})</script></body></html>`
 }
