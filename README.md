@@ -1,222 +1,65 @@
-# create-intentframe
+# IntentFrame
 
-CLI tool for scaffolding intent-driven web projects. Creates a complete project with agent-optimized workflows. Requires Node >= 22.18.0.
+[한국어 사용법](README.ko.md)
 
-Give your coding agent the page requirements and references. It maintains a brief,
-implementation and change notes. IntentFrame checks the result without connecting
-to a model or uploading your files. [한국어 사용법](README.ko.md)
+Edit Markdown briefs, inspect effective agent settings and compare local Chrome captures with a design. Node 22.18+ and npm are required. QA uses installed Google Chrome.
 
-## Available Templates
-
-| Template | Description | Dependencies |
-|----------|-------------|--------------|
-| `vanilla` | HTML, CSS, JavaScript only | none |
-| `react` | React + Vite | react, react-dom, vite |
-| `next` | Next.js App Router | react, react-dom, next |
-
-## Creating a Project
-
-### Local checkout
-
-```bash
-node bin/create.mjs my-app
+```sh
+npx --yes github:uiwwsw/intentframe my-app --template vanilla
 cd my-app
 npm install
+npm run studio
 ```
 
-### After npm publication
+Open the loopback URL printed by Studio. Run `npm run dev` in another terminal for interactive testing. Choose vanilla JavaScript, `react` (Vite + TypeScript), or `next` (Next.js + TypeScript) at creation. Existing 0.1 projects keep their bundled CLI. For 0.2, create a separate project and port your briefs and app deliberately.
 
-```bash
-npx create-intentframe my-app
-cd my-app
-npm install
+## Two kinds of document
+
+Write project defaults in **intent.md**. Natural language describes the product. A standalone assignment configures a setting.
+
+```md
+# Bookshop
+
+Help readers find nearby stores.
+
+framework = vanilla
+agent = codex
+model = default
+reasoning = medium
+strategy = balanced
 ```
 
-## Generated Scripts
+**routes/page.md** describes the home page. A single sentence in **routes/login/page.md** is enough for planning. Add evidence and overrides as needed.
 
-After creation, run from the project directory:
+```md
+Sign in and return to the previous page.
 
-```bash
-npm run dev      # Start development server
-npm run plan     # Show route dependencies
-npm run sync     # Report drift (no changes)
-npm run build    # Production build
-npm run verify   # Type check and verify
+design = ./mobile.png
+design = ./desktop.png
+plan = ./brief.pdf
+api = https://example.org/docs
+dependencies = routes/_shared/auth.md
+reasoning = high
+acceptance = Invalid credentials show an inline error
+acceptance = Keyboard navigation reaches the submit button
 ```
 
-## Intent Commands
+Create the files you reference. Repeat design, plan, api, reference, policy, dependencies or acceptance. Scalar duplicates and unknown keys are errors. Root settings override defaults, page settings override the root. Pages cannot loosen permissions or raise caps. Set budget and dailyBudget in dollars (e.g. $10), tokensPerPage as an integer and page tokens as a lower integer. Missing usage is unknown. Costs are local to this checkout, daily windows use UTC.
 
-```bash
-npx intent dev                           # Start dev server (use --port to override)
-npx intent plan [id] --json              # Show dependencies as JSON
-npx intent sync                          # Show drift only
-npx intent sync --accept                 # Apply changes to intent.lock.json
-npx intent verify --base HEAD --scope routes/home # Git diff verification
-npx intent build                         # Production build
-```
+## Review and execution
 
-## Project Structure
+- `npx intent plan --json` shows resolved settings, sources, affected routes and pending implementations.
+- `npx intent run routes/login` previews the command and blockers. Studio's AI button or `--execute` invokes the installed Codex or Claude CLI. This can incur charges and sends the project and page text, linked text evidence and owned source to that provider. Binary references and remote URLs need separate interpretation. Do not include secrets. Use trusted projects and CLI installations only.
+- The host accepts JSON file edits within a route's allowed paths. Review the diff before executing generated code. A model can ask a question instead. The strategy is prompt guidance. Retry applies to temporary process startup failures only. Unsupported hard token limits block both CLIs. Dollar caps require Claude's budget option. Provider charges are not guaranteed by local accounting. `npx intent usage` shows receipts and distinguishes requested settings from reported usage.
+- `npx intent sync` reports drift. After reviewing the whole change, `npx intent sync --accept` updates .intentframe/intent.lock.json. `npx intent verify --base HEAD --scope routes/login` checks local changes against existing base ownership. Use a base SHA for committed work. Set INTENT_SCOPE in GitHub for CI (default routes). New routes and ownership changes require project-level review.
+- `npm run build` requires clean checks. Sources live in .intentframe/app, with dist or .next beneath it. Keep the implementation and .intentframe/manifest.json in Git. Manifest owners use paths relative to the app. Switching frameworks requires migrating those files. For trusted custom projects set framework = custom and supply dev, verify and build as JSON argument arrays in intent.md. Custom capture is unsupported.
 
-```
-my-app/
-├── routes/
-│   └── home/
-│       └── page.md             # Page brief with requirements/design
-├── .intentframe/
-│   └── package.json            # Linked package for CLI tooling
-├── src/                          # Template-specific (vanilla/react/next)
-├── components/
-├── services/
-├── policies/
-├── assets/
-├── changes/                      # Change request tracking
-├── intent.config.ts              # Adapter config
-└── AGENTS.md                     # Agent instructions
-```
+## QA
 
-## Configuration
+Select a page, choose QA, set a viewport and capture. Use local PNG, JPEG or WebP references, or select a comparison image from disk. For Figma links export an image first. Captures use a fresh browser with external requests blocked. Side-by-side and overlay modes use the same display width. Match the reference viewport for alignment.
 
-Projects are configured via `intent.config.ts`:
-
-```ts
-export default {
-  adapter: 'custom',
-  dev: ['npm', 'run', 'start'],
-  verify: ['npm', 'test'],
-  build: ['npm', 'run', 'bundle']
-}
-```
-
-## Template Examples
-
-### Vanilla Template
-
-Creates a minimal project with plain HTML, CSS, and JavaScript:
-
-```bash
-npx create-intentframe my-app --template vanilla
-```
-
-Vite and Next.js templates use TypeScript for type safety.
-
-### React Template
-
-Creates a React + Vite project with TypeScript:
-
-```bash
-npx create-intentframe my-app --template react
-```
-
-### Next Template
-
-Creates a Next.js App Router project with TypeScript:
-
-```bash
-npx create-intentframe my-app --template next
-```
-
-## Verification Process
-
-1. **Checkout** a PR branch
-2. **Run** `npm run plan -- <id> --json` to inspect dependencies
-3. **Review** the diff manually
-4. **Apply** `npm run sync -- --accept` to lock changes
-5. **Verify** with `npm run verify -- --base HEAD --scope <id>`
-
-Scope restricts which paths the agent can modify. Use comma-separated IDs: `--scope routes/home,components/header`.
-
-## Metadata vs File Checks
-
-| Check | Scope | Limitation |
-|-------|-------|------------|
-| `intent.lock.json` | Drift detection | Files changed outside intent |
-| `routes/*/page.md` | Requirements spec | Human interpretation required |
-| `HTML meta` | SEO verification | Only basic title/description |
-
-AI review cannot replace human judgment for nuanced requirements. Always review acceptance criteria before running `--accept`.
-
-## Markdown Spec Format
-
-Route files (`routes/*/page.md`) use a structured format:
-
-```markdown
-## Basic
-- Path: /
-- Title: Home
-- Description: Project landing page
-- Visibility: public
-- Robots: index
-
-## Requirements
-- Feature description
-
-## Design
-- Design reference [link](url)
-
-## Owns
-- src/index.html
-- src/style.css
-
-## Acceptance
-- [ ] Requirement 1
-- [ ] Requirement 2
-```
-
-## Dependencies
-
-| File | Purpose |
-|------|---------|
-| `bin/create.mjs` | Project scaffolding |
-| `bin/intent.mjs` | CLI agent commands |
-| `src/analyze.mjs` | Parses page.md, tracks drift, validates structure |
-| `src/guard.mjs` | Path sanitization, file hashing, scope enforcement |
-
-## Dependency Graph
-
-The project's dependency system tracks relationships between routes and components:
-
-- **Routes** (`routes/*/page.md`) declare ownership of source files via `Owns` section
-- **Components** (`components/*`) are reusable UI pieces
-- **Services** (`services/*`) handle business logic and data
-- **Policies** (`policies/*`) define access control and validation rules
-
-Use root-relative IDs for dependencies and paths relative to the brief for attachments.
-Create the referenced files before verification.
-
-```markdown
-## Dependencies
-- components/header.md
-## Design
-- ./resources/mock.png
-- https://example.org/design
-## Requirements
-- ./resources/brief.pdf
-- Return to the previous page after sign-in.
-```
-
-Use `npx intent plan components/header --json` for transitive impact and the parsed
-fields. Provided values, inferred route paths, defaults, missing data and conflicts
-are reported separately. Mark unresolved evidence under `## Conflict` or `## Missing`.
-An agent must interpret binaries and remote URLs. Only local bytes are hashed.
-Vanilla checks HTML title, description and indexing. Other adapters run their own
-verification commands. Never load untrusted configuration or commands on your machine.
-
-## Working with a team
-
-Commit the generated files and npm lockfile. The example GitHub workflow checks
-changes against the base revision with the repository variable `INTENT_SCOPE`
-(default `routes/home`). Use comma-separated existing IDs. Only their original
-owned files, briefs, resource directories, change notes and intent lock are allowed.
-New routes, ownership and tooling require separate project-level review.
-Protect the workflow and require the check in your repository. This checks a diff,
-not operating-system permissions. Record issues and acceptance evidence in changes/.
-Use an explicit base commit for committed changes. HEAD checks local edits only.
-
-To adopt an existing app, install the CLI as a development dependency, add a
-custom config as above and map your actual source paths in routes/home/page.md.
-Review the initial `npx intent plan --json` before `npx intent sync --accept`.
-Do not call IntentFrame recursively from the configured commands.
+Progress is the fraction of passed checks: brief validity, implementation files, reviewed hashes, browser render and each manually confirmed acceptance item (requirements when no acceptance list exists). The overall percentage uses all page checks. It does not measure pixel similarity or prove behavior. Changes to tracked inputs invalidate prior evidence. Screenshots, manual evidence and usage stay local.
 
 ## Development
 
-Run `npm ci`, `npm run lint`, `npm test` and `npm run build` (package preview).
+Run npm ci, npm run lint, npm test and npm run build. Run npm run test:studio for the Chrome end-to-end test with npm registry access.

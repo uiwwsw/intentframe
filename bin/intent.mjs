@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util'
 import { resolve, delimiter } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { loadProject } from '../src/config.mjs'
+import { runAgent, usage } from '../src/agent.mjs'
+import { studio } from '../src/studio.mjs'
 import { writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { analyze, impact } from '../src/analyze.mjs'
-import { enforce, safe } from '../src/guard.mjs'
-import { parse } from '../src/spec.mjs'
+import { enforce, safe, appDir, lockFile } from '../src/guard.mjs'
+
 import { serve, build } from '../src/server.mjs'
 
 const root = process.cwd()
@@ -17,6 +19,7 @@ async function main() {
   } = parseArgs({
     allowPositionals: true,
     options: {
+      execute: { type: 'boolean' },
       json: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       accept: { type: 'boolean' },
@@ -27,19 +30,44 @@ async function main() {
   })
   if (v.help || !cmd)
     return console.log(
-      'intent dev [--port N] | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
+      'intent studio | run <id> [--execute] | usage | dev [--port N] | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
     )
   if (
-    !['dev', 'plan', 'sync', 'verify', 'build'].includes(cmd) ||
+    ![
+      'studio',
+      'run',
+      'usage',
+      'dev',
+      'plan',
+      'sync',
+      'verify',
+      'build',
+    ].includes(cmd) ||
     extra.length ||
-    (target && cmd !== 'plan') ||
+    (target && !['plan', 'run'].includes(cmd)) ||
+    (v.execute && cmd !== 'run') ||
     (v.accept && cmd !== 'sync')
   )
     throw Error('Invalid arguments. See intent --help')
   if (v.scope !== undefined || v.base !== undefined)
-    enforce(root, v.base, v.scope, parse)
-  const config = (await import(pathToFileURL(safe(root, 'intent.config.ts'))))
-    .default
+    enforce(root, v.base, v.scope)
+  const config = loadProject(root)
+  const app = safe(root, appDir)
+  if (cmd === 'studio') {
+    const server = await studio(
+      root,
+      Number(v.port ?? config.settings.studioPort ?? 3100),
+    )
+    console.log('http://127.0.0.1:' + server.address().port)
+    return
+  }
+  if (cmd === 'usage') return console.log(JSON.stringify(usage(root), null, 2))
+  if (cmd === 'run') {
+    const result = runAgent(root, target, { execute: v.execute })
+    console.log(JSON.stringify(result, null, 2))
+    if (result.issues?.length) process.exitCode = 1
+    return
+  }
   const vanilla = config.adapter === 'vanilla'
   if (!['vanilla', 'react', 'next', 'custom'].includes(config.adapter))
     throw Error('Unknown adapter')
@@ -52,6 +80,7 @@ async function main() {
     )
       throw Error('Configure ' + key + ' as a command array')
     const proc = spawnSync(args[0], [...args.slice(1), ...extra], {
+      cwd: app,
       stdio: v.json ? ['inherit', 2, 2] : 'inherit',
       env: {
         ...process.env,
@@ -61,34 +90,49 @@ async function main() {
     if (proc.error) throw proc.error
     if (proc.status !== 0) throw Error(key + ' failed')
   }
+  const report = analyze(root, config)
   if (cmd === 'dev') {
+    if (report.errors.length) throw Error(report.errors.join('\n'))
     const port = Number(v.port ?? config.port ?? 3000)
     if (!Number.isInteger(port) || port < 0 || port > 65535)
       throw Error('Invalid port')
-    if (!vanilla) return run('dev', v.port ? ['--port', String(port)] : [])
-    const server = await serve(root, port)
+    if (!vanilla)
+      return run(
+        'dev',
+        v.port || config.port !== undefined ? ['--port', String(port)] : [],
+      )
+    const server = await serve(app, port)
     console.log('http://127.0.0.1:' + server.address().port)
     return
   }
-  const report = analyze(root, config)
+
   const affected = impact(report, target)
-  if (!report.errors.length && v.accept) {
+  if (!report.errors.length && !report.pending.length && v.accept) {
     writeFileSync(
-      safe(root, 'intent.lock.json'),
+      safe(root, lockFile),
       JSON.stringify(report.lock, null, 2) + '\n',
     )
     report.drift = []
   }
   const { nodes, errors, drift } = report
-  const ok = !errors.length && !drift.length
+  const ok = !errors.length && !drift.length && !report.pending.length
   if (ok && ['verify', 'build'].includes(cmd)) {
     if (!vanilla || config.verify) run('verify')
-    if (cmd === 'build') vanilla ? build(root) : run('build')
+    if (cmd === 'build') vanilla ? build(app) : run('build')
   }
   if (v.json)
     console.log(
       JSON.stringify(
-        { adapter: config.adapter, affected, nodes, errors, drift, ok },
+        {
+          adapter: config.adapter,
+          settings: report.settings,
+          pending: report.pending,
+          affected,
+          nodes,
+          errors,
+          drift,
+          ok,
+        },
         null,
         2,
       ),
@@ -103,12 +147,13 @@ async function main() {
             ' | ' +
             (n.fields.owns ?? []).join(', '),
         )
+    for (const item of report.pending) console.log('Pending: ' + item.file)
     if (affected.length) console.log('Affected: ' + affected.join(', '))
     for (const msg of errors) console.error(msg)
     for (const file of drift) console.log('Drift: ' + file)
     if (ok) console.log(cmd + ' OK')
   }
-  if (!ok && cmd !== 'plan') process.exitCode = 1
+  if (errors.length || (!ok && cmd !== 'plan')) process.exitCode = 1
 }
 main().catch((e) => {
   console.error(e.message)

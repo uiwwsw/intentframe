@@ -1,0 +1,203 @@
+import { readFileSync } from 'node:fs'
+import { document } from './spec.mjs'
+import { safe } from './guard.mjs'
+
+const choice =
+  (...values) =>
+  (value) =>
+    values.includes(value) ? value : undefined
+const flag = (v) => (v === 'true' ? true : v === 'false' ? false : undefined)
+const integer = (min, max) => (v) =>
+  /^(0|[1-9]\d*)$/.test(v) && +v >= min && +v <= max ? +v : undefined
+const money = (v) =>
+  /^\$\d{1,9}(\.\d{1,2})?$/.test(v) ? Number(v.slice(1)) : undefined
+const name = (v) =>
+  /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/.test(v) ? v : undefined
+const limits = [
+  'modifyOtherPages',
+  'modifySharedCode',
+  'installPackages',
+  'deleteFiles',
+  'externalNetwork',
+]
+const permissions = ['deny', 'ask', 'allow']
+const page = {
+  retry: integer(0, 10),
+  agent: name,
+  model: name,
+  reasoning: choice('minimal', 'low', 'medium', 'high', 'xhigh'),
+  strategy: choice('economy', 'balanced', 'quality', 'custom'),
+  budget: money,
+  tokens: integer(1, 1e9),
+  responsive: flag,
+  darkMode: flag,
+  seo: flag,
+  ...Object.fromEntries(limits.map((k) => [k, choice(...permissions)])),
+}
+const project = {
+  ...page,
+  framework: choice('vanilla', 'next', 'react', 'custom'),
+  language: choice('javascript', 'typescript'),
+  styling: name,
+  locale: name,
+  dailyBudget: money,
+  tokensPerPage: integer(1, 1e9),
+  budgetPerPage: money,
+  port: integer(0, 65535),
+  studioPort: integer(0, 65535),
+
+  ...Object.fromEntries(
+    ['reuseExistingCode', 'preferMinimalChanges'].map((k) => [k, flag]),
+  ),
+  ...Object.fromEntries(
+    ['dev', 'verify', 'build'].map((k) => [
+      k,
+      (v) => {
+        try {
+          const args = JSON.parse(v)
+          if (
+            Array.isArray(args) &&
+            args.length &&
+            args.every((a) => typeof a === 'string' && !a.includes('\0')) &&
+            args[0]
+          )
+            return args
+        } catch {}
+      },
+    ]),
+  ),
+}
+const repeated = [
+  'design',
+  'plan',
+  'api',
+  'reference',
+  'policy',
+  'acceptance',
+  'dependencies',
+  'requirements',
+]
+const fields = [
+  'title',
+  'description',
+  'path',
+  'visibility',
+  'robots',
+  'access',
+]
+export const defaults = {
+  framework: 'vanilla',
+  agent: 'codex',
+  model: 'default',
+  reasoning: 'medium',
+  strategy: 'balanced',
+  retry: 2,
+  ...Object.fromEntries(limits.map((k) => [k, 'ask'])),
+}
+export function readDocument(text, file, base) {
+  const { fields: data, entries } = document(text)
+  const schema = base ? page : project
+  const errors = [],
+    own = Object.create(null),
+    seen = new Set()
+  for (const { key, value, line } of entries) {
+    const error = (msg) =>
+      errors.push(file + ':' + line + ' ' + key + ' ' + msg)
+    if (!value) {
+      error('Missing value')
+      continue
+    }
+    if (!repeated.includes(key) && seen.has(key)) {
+      error('Conflict: duplicate setting')
+      continue
+    }
+    seen.add(key)
+    if (repeated.includes(key) || (base && fields.includes(key))) {
+      const dest = { reference: 'references', access: 'visibility' }[key] ?? key
+      ;(data[dest] ??= []).push(value)
+    } else if (Object.hasOwn(schema, key)) {
+      const result = schema[key](value)
+      if (result === undefined) error('invalid value')
+      else own[key] = result
+    } else
+      error(
+        base && Object.hasOwn(project, key)
+          ? 'project only'
+          : 'unknown setting',
+      )
+  }
+  const settings = { ...(base ?? defaults), ...own }
+  if (!base) {
+    settings.language ??= ['react', 'next'].includes(settings.framework)
+      ? 'typescript'
+      : 'javascript'
+    if (
+      settings.framework !== 'custom' &&
+      settings.language !==
+        (settings.framework === 'vanilla' ? 'javascript' : 'typescript')
+    )
+      errors.push(file + ' language conflicts with framework')
+    if (
+      settings.framework !== 'custom' &&
+      ['dev', 'verify', 'build'].some((k) => Object.hasOwn(own, k))
+    )
+      errors.push(file + ' command arrays require framework = custom')
+    if (settings.budgetPerPage > settings.budget)
+      errors.push(file + ' budgetPerPage exceeds budget')
+  } else {
+    settings.projectBudget = base.budget
+    for (const key of limits)
+      if (permissions.indexOf(settings[key]) > permissions.indexOf(base[key]))
+        errors.push(file + ' ' + key + ' cannot loosen project permission')
+    for (const [key, keys] of [
+      ['tokens', ['tokensPerPage', 'tokens']],
+      ['budget', ['budgetPerPage', 'budget', 'dailyBudget']],
+    ]) {
+      const cap = Math.min(...keys.map((k) => base[k] ?? Infinity))
+      if (own[key] > cap)
+        errors.push(file + ' ' + key + ' exceeds project limit')
+      if (Number.isFinite(cap))
+        settings[key] = Math.min(own[key] ?? Infinity, cap)
+    }
+  }
+  return { fields: data, settings, own, errors, entries }
+}
+export function loadProject(root) {
+  const file = 'intent.md'
+  const doc = readDocument(readFileSync(safe(root, file), 'utf8'), file)
+  const { framework: adapter, port } = doc.settings
+  const next = adapter === 'next'
+  const commands =
+    adapter === 'custom'
+      ? doc.own
+      : adapter === 'vanilla'
+        ? {}
+        : {
+            dev: next
+              ? ['next', 'dev', '--hostname', '127.0.0.1']
+              : ['vite', '--host', '127.0.0.1'],
+            verify: ['tsc', '--noEmit'],
+            build: next ? ['next', 'build', '--webpack'] : ['vite', 'build'],
+          }
+  return { ...doc, adapter, port, ...commands }
+}
+
+// Patch a single scalar while preserving prose, delimiters, ordering and line endings.
+export function patch(text, key, value) {
+  if (!Object.hasOwn(project, key) && !fields.includes(key))
+    throw Error('Unknown scalar')
+  if (typeof value !== 'string' || /[\r\n]/.test(value) || !value.trim())
+    throw Error('Invalid value')
+  const hits = document(text).entries.filter((e) => e.key === key)
+  if (hits.length > 1) throw Error('Duplicate setting')
+  const lines = text.split('\n')
+  if (!hits.length) {
+    const nl = text.includes('\r\n') ? '\r\n' : '\n'
+    return text + (text.endsWith('\n') ? '' : nl) + key + ' = ' + value + nl
+  }
+  const i = hits[0].line - 1
+  const prefix = lines[i].match(/^[^=]*=[ \t]*/)[0]
+  const suffix = lines[i].slice(prefix.length).match(/[ \t]*\r?$/)[0]
+  lines[i] = prefix + value + suffix
+  return lines.join('\n')
+}

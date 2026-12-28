@@ -44,18 +44,21 @@ const write = (file, data) => {
   writeFileSync(path, data, { flag: 'wx' })
 }
 const scripts = Object.fromEntries(
-  ['dev', 'plan', 'sync', 'verify', 'build'].map((k) => [
+  ['dev', 'plan', 'sync', 'verify', 'build', 'studio', 'run:agent'].map((k) => [
     k,
-    'node .intentframe/bin/intent.mjs ' + k,
+    'node .intentframe/bin/intent.mjs ' + (k === 'run:agent' ? 'run' : k),
   ]),
 )
 const pkg = {
   private: true,
   type: 'module',
   scripts,
-  devDependencies: { 'create-intentframe': 'file:.intentframe' },
+  devDependencies: {
+    'playwright-core': '^1.55.0',
+    'create-intentframe': 'file:.intentframe',
+  },
 }
-const config = { adapter: template }
+
 const content =
   template === 'vanilla'
     ? starter
@@ -76,13 +79,8 @@ if (template !== 'vanilla') {
     '@types/node': '^22',
     ...(!next ? { vite: '^7.0.0' } : {}),
   })
-  config.dev = next
-    ? ['next', 'dev', '--hostname', '127.0.0.1']
-    : ['vite', '--host', '127.0.0.1']
-  config.verify = ['tsc', '--noEmit']
-  config.build = next ? ['next', 'build', '--webpack'] : ['vite', 'build']
   write(
-    'tsconfig.json',
+    '.intentframe/app/tsconfig.json',
     json({
       compilerOptions: {
         target: 'ES2022',
@@ -99,7 +97,9 @@ if (template !== 'vanilla') {
         esModuleInterop: true,
         noEmit: true,
         isolatedModules: true,
-        ...(next ? { plugins: [{ name: 'next' }] } : {}),
+        ...(next
+          ? { plugins: [{ name: 'next' }] }
+          : { types: ['vite/client'] }),
       },
       include: [
         'src/**/*',
@@ -110,78 +110,35 @@ if (template !== 'vanilla') {
       exclude: ['node_modules'],
     }),
   )
-  write(
-    'project.md',
-    '# IntentFrame\n\nOutput: ' + template + ' with TypeScript.\n',
-  )
-  write(
-    'routes/home/page.md',
-    `# Home
-## Basic
-- Path: /
-- Title: IntentFrame
-- Description: Build from a page brief.
-- Visibility: public
-- Robots: index
-
-## Requirements
-- Show the project starting point and editing instructions.
-
-## Design
-- Responsive layout with keyboard-accessible controls.
-
-## Owns
-${Object.keys(content)
-  .map((f) => '- ' + f)
-  .join('\n')}
-
-## Acceptance
-- Expanding Next steps reveals the page brief and implementation paths.
-`,
-  )
 }
-for (const [file, data] of Object.entries(content)) write(file, data)
-for (const dir of [
-  'components',
-  'services',
-  'policies',
-  'assets',
-  'changes',
-  'routes/home/resources',
-])
-  mkdirSync(resolve(root, dir), { recursive: true })
+write(
+  'intent.md',
+  '# My project\n\nframework = ' +
+    template +
+    '\nagent = codex\nstrategy = balanced\n',
+)
+write(
+  'routes/page.md',
+  'Show an accessible welcome page with next steps.\n\ntitle = IntentFrame\n',
+)
+write(
+  '.intentframe/manifest.json',
+  json({ framework: template, owners: { routes: Object.keys(content) } }),
+)
+for (const [file, data] of Object.entries(content))
+  write('.intentframe/app/' + file, data)
+write('.intentframe/app/package.json', json({ private: true, type: 'module' }))
 write('.github/workflows/intent.yml', workflow)
 write('package.json', json(pkg))
-write('intent.config.ts', 'export default ' + json(config))
 write(
   '.gitignore',
-  'node_modules/\ndist/\n.next/\nnext-env.d.ts\n*.tsbuildinfo\n',
-)
-write(
-  'AGENTS.md',
-  `# IntentFrame
-Read project.md, intent.config.ts and the relevant routes/**/page.md first.
-Turn the request into a brief in the author's language. Link evidence under Design,
-Requirements, API or References. Interpret attachments with permission. Mark inferred
-facts under Inferred and unresolved contradictions under Conflict. Never guess missing facts.
-Run npm run plan -- <id> --json. Inspect dependencies and reverse impact.
-Only edit the agreed spec, its resources and exact Owns paths. Request shared work in
-changes/<topic>.md with problem, affected ids, proposed edit and acceptance criteria.
-Record fixes, evidence and remaining issues there for the next agent.
-Run npm run sync. Check every acceptance criterion, including behavior, manually or with tests.
-After review run npm run sync -- --accept then npm run verify -- --base HEAD --scope <id>.
-Never expand ownership or update the baseline to hide a failure. Run npm run build.
-`,
-)
-write(
-  'changes/README.md',
-  '# Change requests\n\nOne file per topic. Record status, affected IDs, issue, proposal, acceptance checks and evidence.\n',
+  'node_modules/\ndist/\n.next/\nnext-env.d.ts\n*.tsbuildinfo\n.intentframe/usage.jsonl\n.intentframe/running/\n.intentframe/qa/\n',
 )
 write(
   '.intentframe/package.json',
   json({
     name: 'create-intentframe',
-    version: '0.1.0',
+    version: '0.2.0',
     private: true,
     type: 'module',
     bin: { intent: 'bin/intent.mjs' },
@@ -192,6 +149,12 @@ for (const file of [
   'src/analyze.mjs',
   'src/guard.mjs',
   'src/server.mjs',
+  'src/agent.mjs',
+  'src/studio.mjs',
+  'src/ui.mjs',
+  'src/config.mjs',
+  'src/theme.mjs',
+  'src/qa.mjs',
   'src/spec.mjs',
 ]) {
   const dest = resolve(root, '.intentframe', file)
@@ -199,13 +162,13 @@ for (const file of [
   copyFileSync(new URL('../' + file, import.meta.url), dest)
 }
 chmodSync(resolve(root, '.intentframe/bin/intent.mjs'), 0o755)
-const report = analyze(root, config)
+const report = analyze(root)
 if (report.errors.length) throw Error(report.errors.join('\n'))
-write('intent.lock.json', json(report.lock))
+write('.intentframe/intent.lock.json', json(report.lock))
 console.log(
   'Created ' +
     root +
     ' (' +
     template +
-    '). Enter the directory, then run npm install and npm run dev.',
+    '). Enter the directory, then run npm install and npm run studio.',
 )

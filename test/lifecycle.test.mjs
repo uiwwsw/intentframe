@@ -40,17 +40,17 @@ describe('lifecycle', () => {
     assert.equal(run('node', ['bin/create.mjs', appDir]).status, 0)
     assert.ok(existsSync(appDir))
     assert.ok(existsSync(resolve(appDir, 'package.json')))
-    assert.ok(existsSync(resolve(appDir, 'src/index.html')))
-    assert.ok(existsSync(resolve(appDir, 'routes/home/page.md')))
+    assert.ok(existsSync(resolve(appDir, '.intentframe/app/src/index.html')))
+    assert.ok(existsSync(resolve(appDir, 'routes/page.md')))
     assert.ok(existsSync(resolve(appDir, '.intentframe/bin/intent.mjs')))
 
     const buildR = run('node', ['.intentframe/bin/intent.mjs', 'build'], {
       cwd: appDir,
     })
     assert.equal(buildR.status, 0, buildR.stderr)
-    assert.ok(existsSync(resolve(appDir, 'dist/index.html')))
+    assert.ok(existsSync(resolve(appDir, '.intentframe/app/dist/index.html')))
 
-    const stylePath = resolve(appDir, 'src/style.css')
+    const stylePath = resolve(appDir, '.intentframe/app/src/style.css')
     appendFileSync(stylePath, '\n/* added */')
     const failBuild = run('node', ['.intentframe/bin/intent.mjs', 'build'], {
       cwd: appDir,
@@ -69,10 +69,10 @@ describe('lifecycle', () => {
     tempDir = getTempDir()
     const appDir = resolve(tempDir, 'mismatched')
     assert.equal(run('node', ['bin/create.mjs', appDir]).status, 0)
-    const pageMd = resolve(appDir, 'routes/home/page.md')
+    const pageMd = resolve(appDir, 'routes/page.md')
     const content = readFileSync(pageMd, 'utf8').replace(
-      /Title: (.+)/,
-      'Title: Mismatch',
+      /title = (.+)/,
+      'title = Mismatch',
     )
     writeFileSync(pageMd, content)
     const r = run('node', ['.intentframe/bin/intent.mjs', 'sync', '--accept'], {
@@ -90,16 +90,18 @@ describe('lifecycle', () => {
       run('node', ['bin/create.mjs', reactDir, '--template', 'react']).status,
       0,
     )
-    assert.ok(existsSync(resolve(reactDir, 'src/main.tsx')))
-    assert.ok(existsSync(resolve(reactDir, 'src/App.tsx')))
-    assert.ok(existsSync(resolve(reactDir, 'tsconfig.json')))
+    assert.ok(existsSync(resolve(reactDir, '.intentframe/app/src/main.tsx')))
+    assert.ok(existsSync(resolve(reactDir, '.intentframe/app/src/App.tsx')))
+    assert.ok(existsSync(resolve(reactDir, '.intentframe/app/tsconfig.json')))
 
     const nextDir = resolve(tempDir, 'next')
     assert.equal(
       run('node', ['bin/create.mjs', nextDir, '--template', 'next']).status,
       0,
     )
-    assert.ok(existsSync(resolve(nextDir, 'src/app/layout.tsx')))
-    assert.ok(existsSync(resolve(nextDir, 'src/app/page.tsx')))
+    assert.ok(
+      existsSync(resolve(nextDir, '.intentframe/app/src/app/layout.tsx')),
+    )
+    assert.ok(existsSync(resolve(nextDir, '.intentframe/app/src/app/page.tsx')))
   })
 })

@@ -30,7 +30,7 @@ export default function RootLayout({
         <p style={styles.description}>Build from a page brief.</p>
         <details>
           <summary>Next steps</summary>
-          <p>Edit routes/home/page.md and src/app/page.tsx</p>
+          <p>Edit routes/page.md and .intentframe/app/src/</p>
         </details>
       </div>
     </div>

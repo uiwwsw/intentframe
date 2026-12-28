@@ -1,6 +1,6 @@
 {
   "name": "create-intentframe",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Scaffold and verify intent-driven web projects for coding agents",
   "type": "module",
   "engines": {
@@ -16,8 +16,9 @@
     "README.ko.md"
   ],
   "scripts": {
-    "lint": "for file in bin/*.mjs src/*.mjs test/*.mjs; do node --check \"$file\" || exit 1; done",
+    "lint": "for file in bin/*.mjs scripts/*.mjs src/*.mjs test/*.mjs; do node --check \"$file\" || exit 1; done",
     "test": "node --test",
+    "test:studio": "node scripts/studio-check.mjs",
     "build": "npm pack --dry-run"
   },
   "repository": {
