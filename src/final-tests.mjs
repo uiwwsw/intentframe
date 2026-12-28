@@ -71,8 +71,8 @@ export function planSteps(root, resources) {
   return { scenarios: [...scenarios], issues }
 }
 
-export async function monkey(page, seed) {
-  const report = { seed, completed: 0, pass: false, actions: [] }
+export async function monkey(page, seed, count = 50) {
+  const report = { seed, count, completed: 0, pass: false, actions: [] }
   let random = seed
   const pick = (n) => {
     random = (Math.imul(1664525, random) + 1013904223) >>> 0
@@ -92,7 +92,7 @@ export async function monkey(page, seed) {
     // Freeze network after the initial render, including navigation and form submissions.
     await page.context().setOffline(true)
     await page.route('**/*', (route) => route.abort())
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < count; i++) {
       let action = actions[pick(actions.length)]
       if (action === 'click') {
         const buttons = page.locator(

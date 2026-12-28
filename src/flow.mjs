@@ -7,20 +7,26 @@ import { runAgent, requestFor } from './agent.mjs'
 // Agent execution blocks its own thread only. The HTTP server stays responsive.
 if (workerData?.intentFlow && parentPort) {
   try {
-    const { root, id, revision, feedback } = workerData
-    const result = runAgent(root, id, { execute: true, revision, feedback })
+    const { root, id, revision, feedback, task } = workerData
+    const result = runAgent(root, id, {
+      execute: true,
+      revision,
+      feedback,
+      task,
+    })
     parentPort.postMessage({
       problem: result.question,
+      items: result.items,
       revision: result.revision,
     })
   } catch (e) {
     parentPort.postMessage({ problem: e.message })
   }
 }
-export function execute(root, id, revision, feedback) {
+export function execute(root, id, revision, feedback, task) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL(import.meta.url), {
-      workerData: { intentFlow: true, root, id, revision, feedback },
+      workerData: { intentFlow: true, root, id, revision, feedback, task },
     })
     worker.once('message', resolve)
     worker.once('error', reject)
@@ -77,7 +83,12 @@ export function workflow(root, read, run = execute) {
       : issues.length
         ? 'blocked'
         : !queue.length
-          ? pages.every((p) => p.qa.percent === 100)
+          ? pages.every((p) =>
+              p.verification
+                ? p.verification.complete &&
+                  p.qa.checks.slice(0, 3).every((c) => c.pass)
+                : p.qa.percent === 100,
+            )
             ? 'done'
             : 'qa'
           : previous.id
@@ -90,6 +101,7 @@ export function workflow(root, read, run = execute) {
         queue,
         issues,
         current: active?.id,
+        stage: active?.stage,
         pausing: !!active?.pause,
         reason:
           phase === 'paused'
@@ -104,7 +116,18 @@ export function workflow(root, read, run = execute) {
       for (const id of queue) {
         active.id = id
         record({ id })
-        const { problem, revision: expected } = await run(root, id, revision)
+        const { problem, revision: expected } = await run(
+          root,
+          id,
+          revision,
+          undefined,
+          {
+            stage: (s) => {
+              active.stage = s
+            },
+            paused: () => active.pause,
+          },
+        )
         if (problem) throw Error(problem)
         const next = snapshot()
         if (expected && next.revision !== expected)

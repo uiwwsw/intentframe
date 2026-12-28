@@ -23,4 +23,5 @@ jobs:
           node "$RUNNER_TEMP/.intentframe/bin/intent.mjs" plan --base "$BASE" --scope "$SCOPE"
       - run: npm ci --ignore-scripts
       - run: npm run build
+      - run: node .intentframe/bin/intent.mjs test
 `

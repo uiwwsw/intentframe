@@ -1,0 +1,147 @@
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  renameSync,
+  statSync,
+} from 'node:fs'
+import { dirname } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { safe, hash } from './guard.mjs'
+import { validSteps } from './test-runner.mjs'
+
+export const fileFor = (id, kind) =>
+  '.intentframe/' + kind + '/' + hash(id) + '.json'
+
+export function atomic(root, file, value) {
+  const path = safe(root, file)
+  mkdirSync(dirname(path), { recursive: true })
+  const tmp = path + '.' + randomUUID()
+  writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', {
+    flag: 'wx',
+    mode: 0o600,
+  })
+  renameSync(tmp, path)
+}
+export function loadJSON(root, file) {
+  const path = safe(root, file)
+  if (!existsSync(path)) return
+  if (statSync(path).size > 4 * 1024 * 1024) throw Error('검증 파일 용량 초과')
+  return JSON.parse(readFileSync(path, 'utf8'))
+}
+
+// Generated programs are shareable data, never provider-selected source code.
+export function readContract(root, id) {
+  const plan = loadJSON(root, fileFor(id, 'requirements'))
+  const suite = loadJSON(root, fileFor(id, 'tests'))
+  if (!plan && !suite) return
+  if (
+    plan?.schema !== 1 ||
+    plan.page !== id ||
+    !Array.isArray(plan.items) ||
+    !suite ||
+    plan.digest !== hash(JSON.stringify(suite)) ||
+    suite.page !== id ||
+    suite.key !== plan.key ||
+    !Array.isArray(suite.tests) ||
+    suite.tests.some((t) => !validSteps(t.steps))
+  )
+    throw Error(
+      '검증 기준 또는 테스트 파일이 변경됐습니다. 두 파일을 함께 확인하세요.',
+    )
+  return { ...plan, tests: suite.tests }
+}
+export function freeze(root, id, key, items, tests) {
+  const suite = { page: id, key, tests }
+  const plan = {
+    schema: 1,
+    page: id,
+    key,
+    items,
+    digest: hash(JSON.stringify(suite)),
+  }
+  if (
+    [plan, suite].some(
+      (x) => Buffer.byteLength(JSON.stringify(x, null, 2)) >= 4 * 1024 * 1024,
+    )
+  )
+    throw Error('검증 범위를 페이지별로 나눠 주세요.')
+  atomic(root, fileFor(id, 'tests'), suite)
+  atomic(root, fileFor(id, 'requirements'), plan)
+  return { ...plan, tests }
+}
+
+import { collectRequirements } from './requirements.mjs'
+import { explicitSteps, planInstruction } from './test-generator.mjs'
+
+export function contractInput(root, project, node) {
+  const items = collectRequirements(root, project, node)
+  const key = hash(
+    JSON.stringify([
+      items,
+      node.settings,
+      project.rev,
+      node.rev,
+      ...node.resources.map((r) => r.file || r.url),
+    ]),
+  )
+  return { items, key }
+}
+
+export async function prepareContract(root, project, node, ask) {
+  const { items, key } = contractInput(root, project, node)
+  const previous = readContract(root, node.id)
+  if (previous?.key === key) return previous
+  const tests = []
+  const settings = node.settings
+  const todo = []
+  const auto =
+    settings.mode === 'auto' &&
+    settings.generateTests &&
+    settings.requirementsMode === 'auto'
+  for (const item of items) {
+    const direct = explicitSteps(item.text)
+    if (direct && validSteps(direct)) {
+      tests.push({ id: item.id, title: item.text, steps: direct })
+      continue
+    }
+    if (['design', 'policy'].includes(item.origin) || !auto || item.manual)
+      continue
+    // Preserve checks attached to unchanged, still-active source requirements.
+    const prior = previous?.items.find((x) => x.id === item.id)
+    if (settings.regressionTest && prior?.criteria?.length) {
+      item.criteria = prior.criteria
+      tests.push(...previous.tests.filter((t) => t.id === item.id))
+    } else todo.push(item)
+  }
+  for (let i = 0; i < todo.length; i += 20) {
+    const batch = todo.slice(i, i + 20)
+    const answer = await ask({
+      role: 'plan',
+      data: batch,
+      instruction: planInstruction,
+    })
+    for (const item of batch) {
+      const matches = answer.filter((x) => x?.id === item.id)
+      const criteria = matches.length === 1 && matches[0].criteria
+      if (!Array.isArray(criteria) || !criteria.length || criteria.length > 12)
+        continue
+      item.criteria = criteria.map((c) => {
+        const title =
+          typeof c?.title === 'string' && c.title.trim()
+            ? c.title.slice(0, 240)
+            : null
+        if (!title || !validSteps(c.steps))
+          return { title: title || '판단 근거 필요', manual: true }
+        tests.push({ id: item.id, title, steps: c.steps })
+        return { title }
+      })
+    }
+  }
+  if (tests.length > 120)
+    throw Error(
+      '페이지당 자동 테스트 120개 한도입니다. 검증 범위를 나눠 주세요.',
+    )
+  return freeze(root, node.id, key, items, tests)
+}

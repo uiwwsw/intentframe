@@ -18,6 +18,7 @@ function client(token, compose, setupEvidence, makeIndicator) {
   async function task(fn) {
     if (busy) return
     busy = true
+    $('design').disabled = true
     $('recordFeatures').disabled = true
     try {
       await fn()
@@ -25,6 +26,7 @@ function client(token, compose, setupEvidence, makeIndicator) {
       status(e.message, true)
     } finally {
       busy = false
+      $('design').disabled = false
       $('recordFeatures').disabled = false
     }
   }
@@ -39,6 +41,8 @@ function client(token, compose, setupEvidence, makeIndicator) {
         'accept',
         'review',
         'run',
+        'verifyPage',
+        'attest',
         'recordFeatures',
       ].includes(action)
     )
@@ -64,6 +68,20 @@ function client(token, compose, setupEvidence, makeIndicator) {
     parent.append(e)
     return e
   }
+  $('mcp').ontoggle = async () => {
+    if (!$('mcp').open) return
+    try {
+      $('mcpText').value = JSON.stringify(await api('mcpConfig'), null, 2)
+    } catch (e) {
+      status(e.message, true)
+    }
+  }
+  bind('copyMcp', async () => {
+    $('mcpText').select()
+    if (!$('mcpText').value) throw Error('연결 설정을 먼저 불러오세요.')
+    await navigator.clipboard.writeText($('mcpText').value)
+    status('MCP 설정을 복사했습니다.')
+  })
   const evidence = setupEvidence({ $, el, task, api, render, status })
 
   let advanced = false
@@ -86,6 +104,7 @@ function client(token, compose, setupEvidence, makeIndicator) {
       (!lines[from].trim() || /^# /.test(lines[from]))
     )
       from++
+    if (/^## (요구사항|requirements)$/i.test(lines[from]?.trim())) from++
     let to = from
     while (
       to < lines.length &&
@@ -147,6 +166,7 @@ function client(token, compose, setupEvidence, makeIndicator) {
     $('advanced').setAttribute('aria-pressed', String(advanced))
     $('inspector').hidden = !advanced
     $('check').hidden = !advanced
+    $('reverse').hidden = !n.existing || !n.qa
     $('run').hidden = !advanced || !n.qa
     $('markdown').hidden = advanced ? false : true
     $('plain').hidden = advanced
@@ -167,6 +187,30 @@ function client(token, compose, setupEvidence, makeIndicator) {
     advanced = !advanced
     $('brief').open = true
     controls()
+  })
+  bind('reverse', async () => {
+    const { draft } = await api('reverse')
+    const present = new Set(text.value.split('\n').map((l) => l.trim()))
+    const facts = draft
+      .split('## 완료 조건')[1]
+      ?.split('## 참고 자료')[0]
+      .trim()
+      .split('\n')
+      .filter((l) => !present.has(l.trim()))
+    if (!facts?.length) return status('새로 찾은 화면 요소가 없습니다.')
+    text.value =
+      text.value.trimEnd() + '\n\n## 완료 조건\n' + facts.join('\n') + '\n'
+    advanced = true
+    controls()
+    text.oninput()
+    text.focus()
+    text.setSelectionRange(text.value.length, text.value.length)
+    text.scrollTop = text.scrollHeight
+    status(
+      '기존 코드에서 찾은 완료 조건 ' +
+        facts.length +
+        '개를 추가했습니다. 검토 후 저장하세요.',
+    )
   })
   bind('versions', async () => {
     const box = $('savedBriefs')
@@ -318,6 +362,17 @@ function client(token, compose, setupEvidence, makeIndicator) {
     const pages = data.nodes.filter((x) => x.qa)
     const count = pages.reduce((s, x) => s + x.qa.count, 0),
       total = pages.reduce((s, x) => s + x.qa.checks.length, 0)
+    const passed = pages.reduce((sum, x) => sum + x.verification.passed, 0)
+    const conditions = pages.reduce((sum, x) => sum + x.verification.total, 0)
+    $('reqTotal').textContent = conditions
+      ? '요구사항 검증 ' +
+        Math.floor((passed * 100) / conditions) +
+        '% (' +
+        passed +
+        '/' +
+        conditions +
+        ')'
+      : ''
     $('total').textContent = total
       ? '검사 전체 ' +
         Math.floor((count * 100) / total) +
@@ -351,7 +406,8 @@ function client(token, compose, setupEvidence, makeIndicator) {
                 : '작성 중',
           row,
         )
-        meter(button, item.qa.count, item.qa.checks.length)
+        if (item.verification.total)
+          meter(button, item.verification.passed, item.verification.total)
       }
       button.onclick = () =>
         task(async () => {
@@ -394,18 +450,80 @@ function client(token, compose, setupEvidence, makeIndicator) {
     $('external').hidden = true
     $('project').textContent = data.nodes[0].fields.heading?.[0] || '프로젝트'
     $('framework').textContent = data.nodes[0].settings.framework
+    $('mcp').hidden = n.id !== 'project'
+    $('monkeyCount').textContent = n.settings.monkeyCount
     const f = data.flow
     const done = pages.filter((p) => p.implemented).length
     $('progressLabel').textContent =
       '구현 ' + done + ' / ' + pages.length + ' 페이지'
     $('progressBar').replaceChildren()
     if (pages.length) meter($('progressBar'), done, pages.length)
+    const statusMap = {
+      pass: '통과',
+      fail: '실패',
+      unknown: '미검증',
+      blocked: '환경 확인',
+      review: '확인 필요',
+    }
+    const ver = n.verification
+    const reqBox = document.getElementById('requirementsProgress')
+    if (ver) {
+      reqBox.hidden = false
+      $('verifyPage').disabled =
+        !n.qa.checks[1].pass || data.flow.phase === 'running'
+      reqBox.querySelector('summary').textContent =
+        `요구사항 검증 ${ver.percent}% · ${ver.passed}/${ver.total}`
+      const list = document.getElementById('requirementsList')
+      list.replaceChildren()
+      for (const item of ver.items) {
+        const row = el('div', '', list)
+        row.className = 'reqItem ' + item.status
+        el('b', item.text, row)
+        el('span', ` [${statusMap[item.status] || item.status}]`, row)
+        const detail = el('details', '', row)
+        el('summary', item.id + ' · ' + item.source, detail)
+        for (const c of item.criteria || []) el('p', c.title, detail)
+        for (const t of item.results || [])
+          el('p', t.title + ' · ' + statusMap[t.status], detail)
+        if (item.review) el('p', '검수 의견 · ' + item.review, detail)
+        if (
+          ver.cycle &&
+          (item.attested || ['unknown', 'review'].includes(item.status))
+        ) {
+          const action = el(
+            'button',
+            item.attested ? '직접 확인 취소' : '직접 확인 완료',
+            row,
+          )
+          action.onclick = () =>
+            task(async () => {
+              if (
+                !item.attested &&
+                !confirm('이 버전에서 직접 확인했나요?\n' + item.text)
+              )
+                return
+              await render(
+                await api('attest', {
+                  item: item.id,
+                  cycle: ver.cycle,
+                  at: ver.at,
+                }),
+              )
+            })
+        }
+        if (item.reason) el('p', item.reason, row)
+      }
+      if (ver.reason) el('p', ver.reason, list)
+    } else {
+      reqBox.hidden = true
+    }
     $('headline').textContent = {
       ready: '구현 준비 완료',
       blocked: '요구사항 확인 필요',
-      running: '구현 중 · ' + (f.current || ''),
+      running:
+        '구현 중 · ' + (f.current || '') + (f.stage ? ' · ' + f.stage : ''),
       paused: '일시정지',
-      qa: '구현 완료',
+      qa: '검수 필요',
       done: '검수 완료',
     }[f.phase]
     $('headline').dataset.phase = f.phase
@@ -482,17 +600,45 @@ function client(token, compose, setupEvidence, makeIndicator) {
     if (['qa', 'done'].includes(f.phase)) return
     const plan = f.queue.map((id) => {
       const p = pages.find((x) => x.id === id)
-      return p.file + ' · ' + p.settings.agent + ' / ' + p.settings.model
+      return (
+        p.file +
+        ' · ' +
+        p.settings.agent +
+        ' / ' +
+        p.settings.model +
+        ' · 자동 수정 최대 ' +
+        (p.settings.autoRepair && p.settings.mode === 'auto'
+          ? p.settings.maxRepairAttempts
+          : 0) +
+        '회'
+      )
     })
     if (
       confirm(
         plan.join('\n') +
-          '\n\n명세, 연결된 텍스트 자료, 디자인 이미지(Codex)와 페이지 소스를 각 제공자에게 전송합니다. 비용이 발생할 수 있습니다. 구현 후 로컬 앱을 실행하고 시안별로 자동 캡처할까요?',
+          '\n\n명세, 기획 자료와 코드를 제공자에 전송합니다. Codex에는 시안과 브라우저 캡처도 전달합니다. 계획, 구현, 독립 검수와 재시도마다 비용이 발생할 수 있습니다. 시작할까요?',
       )
     )
       await render(await api('start', { execute: true }))
   }
   bind('next', advance)
+  bind('verifyPage', async () => {
+    if (dirty) throw Error('먼저 저장하세요.')
+    const s = n.settings
+    if (
+      s.mode === 'auto' &&
+      !confirm(
+        s.agent +
+          '에 명세, 자료, 코드 및 화면 캡처를 전송할 수 있습니다. 계획과 독립 검수, 최대 ' +
+          (s.autoRepair ? s.maxRepairAttempts : 0) +
+          '회 자동 수정에 비용이 발생할 수 있습니다. 계속할까요?',
+      )
+    )
+      return
+    status('요구사항 검증 중…')
+    await render(await api('verifyPage', { execute: true }))
+    status(n.verification?.reason || '검증 결과를 확인하세요.')
+  })
   setInterval(() => {
     if (!busy && data?.flow.phase === 'running')
       task(async () => {
@@ -585,7 +731,9 @@ function client(token, compose, setupEvidence, makeIndicator) {
         req.agent +
           ' ' +
           req.args.join(' ') +
-          '\n명세, 연결된 텍스트 자료, 디자인 이미지(Codex)와 해당 페이지 소스를 위 제공자에 전송합니다. 비용이 발생할 수 있습니다. 구현 후 로컬 앱을 실행하고 시안별로 자동 캡처할까요?',
+          '\n계획과 검수를 위해 명세, 첨부 자료, 소스와 화면 캡처를 제공자에 전송합니다. 독립 검토 및 최대 ' +
+          n.settings.maxRepairAttempts +
+          '회까지 반복 수정이 발생할 수 있습니다. 비용이 발생할 수 있습니다. 구현 후 로컬 앱을 실행하고 시안별로 자동 캡처할까요?',
       )
     )
       return
@@ -733,7 +881,9 @@ function client(token, compose, setupEvidence, makeIndicator) {
       q.policy.monkey
         ? '몽키 테스트 ' +
           (life?.monkey?.completed ?? 0) +
-          '/50 ' +
+          '/' +
+          n.settings.monkeyCount +
+          ' ' +
           (life?.monkey?.pass
             ? '통과'
             : '미통과 ' + (life?.monkey?.reason || ''))
@@ -890,18 +1040,27 @@ export function html(nonce, compose = false) {
 <header><strong><span aria-hidden="true">[ ]</span>IntentFrame Studio</strong><b id="project"></b><small id="framework"></small><span id="headline" role="status"></span><button class="primary" id="next" hidden></button></header>
 <main>
 <nav><div class="row"><b>페이지</b><button id="add" aria-label="페이지 추가">＋</button></div><div id="tree"></div>
-<section id="stats"><b id="progressLabel"></b><div id="progressBar"></div><small id="total"></small></section></nav>
+<section id="stats"><b id="progressLabel"></b><div id="progressBar"></div><small id="reqTotal" style="display:block"></small><small id="total"></small></section></nav>
 <div id="work"><div class="wrap">
 <div class="row toolbar"><h1 id="qaFile"></h1><small id="urlPath"></small><button id="tryApp" hidden>직접 사용</button><button id="browserOpen" hidden>브라우저에서 열기 ↗</button><a id="external" target="_blank" rel="noopener" hidden>결과 열기 ↗</a></div>
 <p id="summary" hidden></p>
+<details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
 <details id="brief"><summary id="file">요구사항</summary>
-<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain"><div class="row"><label for="request">어떤 기능이 필요한가요?</label><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></div><textarea id="request" placeholder="예: 이메일로 로그인하고 원래 보던 페이지로 돌아가게 해 주세요."></textarea></div><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div class="attachments"><div id="linked"></div><div class="row"><select id="kind" aria-label="자료 종류"><option value="design">디자인</option><option value="plan">기획</option><option value="references">참고</option></select><input id="attachments" aria-label="자료 첨부" type="file" multiple></div><small>파일당 최대 20MB · 구현 시 텍스트와 디자인 이미지(Codex)가 AI에 전달됩니다.</small><small>요구사항과 첨부는 Git에 커밋하면 공유됩니다. 저장 이력과 QA 기록은 로컬에 남습니다.</small></div></section>
+<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain"><div class="row"><label for="request">어떤 기능이 필요한가요?</label><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></div><textarea id="request" placeholder="예: 이메일로 로그인하고 원래 보던 페이지로 돌아가게 해 주세요."></textarea></div><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div class="attachments"><div id="linked"></div><div class="row"><select id="kind" aria-label="자료 종류"><option value="design">디자인</option><option value="plan">기획</option><option value="references">참고</option></select><input id="attachments" aria-label="자료 첨부" type="file" multiple></div><small>파일당 최대 20MB · 구현 시 텍스트와 디자인 이미지(Codex)가 AI에 전달됩니다.</small><small>요구사항과 첨부는 Git에 커밋하면 공유됩니다. 저장 이력과 QA 기록은 로컬에 남습니다.</small></div></section>
 <aside id="inspector"><h2>적용 설정</h2><div id="form" class="inspector"></div><div id="limits"></div><h2>실행 기록</h2><div id="history"></div></aside>
 <div class="row actions"><button id="run" hidden>이 페이지만 실행</button><button id="check">검증</button><button id="save">저장</button></div></fieldset></details>
+<style>
+#requirementsProgress{border:1px solid #dde2ea;border-radius:10px;padding:11px 14px;margin:8px 0;overflow-wrap:anywhere}
+#requirementsProgress summary{cursor:pointer;font-weight:600}
+#requirementsList{max-height:45vh;overflow:auto}
+.reqItem{padding:12px 0;border-bottom:1px solid #e2e6ef}
+.reqItem>span{color:#80540e}.reqItem.pass>span{color:#087557}.reqItem.fail>span{color:#bc3434}
+.reqItem details{font-size:12px;color:#566078;margin-top:4px}.reqItem p{margin:5px 0}.reqItem button,#verifyPage{margin-top:8px}
+</style><details id="requirementsProgress" hidden><summary>요구사항 검증</summary><div id="requirementsList"></div><button id="verifyPage">다시 검증하기</button></details>
 <section id="qa" hidden>
 <details id="qaTools"><summary id="qaTab">검수 도구</summary><div class="row viewTools"><button id="solo" class="active">결과</button><button id="side">나란히</button><button id="overlay">겹쳐 보기</button><button id="capture" class="primary">캡처</button></div><div class="row tools"><b>디자인</b><select id="design" aria-label="디자인"></select><button id="captureAll" hidden>전체 캡처</button><small id="designHint">디자인이 없으면 요구사항에 첨부하세요.</small><label id="opacity" hidden>실제 화면 비율 <input id="alpha" aria-label="투명도" type="range" value="50"><span id="value">50%</span></label></div>
 <div class="recordBar"><label><input type="checkbox" role="switch" id="recordFeatures" aria-describedby="recordHint"> 기능별 캡처</label><small id="recordHint"></small></div>
-<details id="final"><summary>검사 설정</summary><div class="row"><label><input id="test-pixels" type="checkbox"> 픽셀 차이 0개</label><label><input id="test-monkey" type="checkbox"> 몽키 테스트 50회</label><label><input id="test-plan" type="checkbox"> 기획서 시나리오 필수</label></div><small>선택한 검사는 이 시안의 완료 조건에 추가됩니다. 기획서(.md, .txt)에 ‘버튼 → 표시 문구’를 적어 주세요.</small><div class="row"><label><input id="repeat" type="checkbox" disabled> 픽셀 차이가 있으면 AI로 최대 3회 수정</label></div><small>위의 캡처 버튼으로 선택한 시안에 적용합니다. 다시 캡처하면 직접 확인한 조건은 초기화됩니다.</small></details><div class="row audit"><b id="renderState"></b><small id="visual"></small></div><details id="simulation" hidden><summary>로딩 화면 미리보기</summary><div class="row"><select id="loadingChoice" aria-label="로딩 화면"><option value="auto">자동</option><option value="skeleton">스켈레톤</option><option value="spinner">로딩 표시</option><option value="previous">이전 데이터 유지</option></select><button id="applyLoading">페이지에 적용</button></div><p id="loadingNote"></p><div id="loadingSample"></div></details><p id="finalResult" role="status"></p><div class="review"><div><h3>완료 조건</h3><div id="checks"></div></div><div><div class="row"><b>검사 통과율</b><b id="percent"></b></div><div id="bar"></div></div></div></details>
+<details id="final"><summary>검사 설정</summary><div class="row"><label><input id="test-pixels" type="checkbox"> 픽셀 차이 0개</label><label><input id="test-monkey" type="checkbox"> 몽키 테스트 <span id="monkeyCount">50</span>회</label><label><input id="test-plan" type="checkbox"> 기획서 시나리오 필수</label></div><small>선택한 검사는 이 시안의 완료 조건에 추가됩니다. 기획서(.md, .txt)에 ‘버튼 → 표시 문구’를 적어 주세요.</small><div class="row"><label><input id="repeat" type="checkbox" disabled> 픽셀 차이가 있으면 AI로 최대 3회 수정</label></div><small>위의 캡처 버튼으로 선택한 시안에 적용합니다. 다시 캡처하면 직접 확인한 조건은 초기화됩니다.</small></details><div class="row audit"><b id="renderState"></b><small id="visual"></small></div><details id="simulation" hidden><summary>로딩 화면 미리보기</summary><div class="row"><select id="loadingChoice" aria-label="로딩 화면"><option value="auto">자동</option><option value="skeleton">스켈레톤</option><option value="spinner">로딩 표시</option><option value="previous">이전 데이터 유지</option></select><button id="applyLoading">페이지에 적용</button></div><p id="loadingNote"></p><div id="loadingSample"></div></details><p id="finalResult" role="status"></p><div class="review"><div><h3>완료 조건</h3><div id="checks"></div></div><div><div class="row"><b>검사 통과율</b><b id="percent"></b></div><div id="bar"></div></div></div></details>
 <button id="frameStart" hidden>현재 화면 불러오기</button>
 <iframe hidden title="실행 중인 앱" id="live" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe><div id="frames" class="solo"><figure><figcaption>디자인</figcaption><div><img id="designImage" hidden alt="원본 디자인"><p>비교할 이미지를 선택하세요.</p></div></figure><figure><figcaption>기준 화면 <small id="size"></small></figcaption><div id="surface"><img id="actual" hidden alt="실제 앱 캡처"><p>캡처를 눌러 화면을 확인하세요.</p><i id="pin" hidden></i></div></figure></div>${panel}
 </section></div></div></main>

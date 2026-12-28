@@ -218,7 +218,11 @@ export function analyze(root, config = loadProject(root)) {
     }
     if (config.adapter === 'vanilla' && status.path !== 'Conflict') {
       const entry = manifest.existing
-        ? 'index.html'
+        ? path === '/'
+          ? 'index.html'
+          : fields.owns.includes(path.slice(1) + '.html')
+            ? path.slice(1) + '.html'
+            : path.slice(1) + '/index.html'
         : appDir + '/src' + path + (path === '/' ? '' : '/') + 'index.html'
       if (!fields.owns?.includes(entry)) problem('owns', 'Missing', entry)
       if (has(entry)) {

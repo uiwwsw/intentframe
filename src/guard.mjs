@@ -83,7 +83,7 @@ export function expected(id, framework) {
 }
 
 export function existingFile(file) {
-  return /^(?:index\.html|src\/App\.(?:js|jsx|tsx)|(?:src\/)?app\/(?:[\p{L}\p{N}-]+\/)*page\.(?:jsx?|tsx?))$/u.test(
+  return /^(?:(?:[\p{L}\p{N}-]+\/)*[\p{L}\p{N}-]+\.html|src\/App\.(?:js|jsx|tsx)|(?:src\/)?app\/(?:[\p{L}\p{N}-]+\/)*page\.(?:jsx?|tsx?))$/u.test(
     file,
   )
 }
@@ -97,6 +97,8 @@ export function enforce(root, base, scope) {
   for (const id of scope.split(',')) {
     if (!/^routes(?:\/[\p{L}\p{N}_\[\]-]+)*$/u.test(id))
       throw Error('Invalid scope ' + id)
+    for (const kind of ['tests', 'requirements'])
+      allowed.add('.intentframe/' + kind + '/' + hash(id) + '.json')
     const shared = id.startsWith('routes/_shared/')
     const spec = id + (shared ? '.md' : '/page.md')
     read(spec)

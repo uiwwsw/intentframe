@@ -1,9 +1,12 @@
 #!/usr/bin/env node
+import { mcpConfig, serveMcp } from '../src/mcp.mjs'
 import { parseArgs } from 'node:util'
 import { resolve, delimiter } from 'node:path'
 import { loadProject } from '../src/config.mjs'
 import { runAgent, usage } from '../src/agent.mjs'
-import { studio } from '../src/studio.mjs'
+import { readFileSync } from 'node:fs'
+import { handoff, restore, upgrade } from '../src/handoff.mjs'
+import { studio, state, regression } from '../src/studio.mjs'
 import { writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { analyze, impact } from '../src/analyze.mjs'
@@ -21,6 +24,8 @@ async function main() {
   } = parseArgs({
     allowPositionals: true,
     options: {
+      project: { type: 'string' },
+      evidence: { type: 'boolean' },
       execute: { type: 'boolean' },
       json: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
@@ -32,10 +37,16 @@ async function main() {
   })
   if (v.help || !cmd)
     return console.log(
-      'intent studio | run <id> [--execute] | usage | dev [--port N] | preview | generate | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
+      'intent mcp-config | mcp [--project path] | test [id] | handoff <id> [--evidence] | restore <id> --accept | upgrade [--accept] | studio | run <id> [--execute] | usage | dev [--port N] | preview | generate | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
     )
   if (
     ![
+      'mcp',
+      'mcp-config',
+      'test',
+      'handoff',
+      'restore',
+      'upgrade',
       'studio',
       'run',
       'usage',
@@ -48,13 +59,39 @@ async function main() {
       'build',
     ].includes(cmd) ||
     extra.length ||
-    (target && !['plan', 'run'].includes(cmd)) ||
+    (target && !['plan', 'run', 'test', 'handoff', 'restore'].includes(cmd)) ||
     (v.execute && cmd !== 'run') ||
-    (v.accept && cmd !== 'sync')
+    (v.accept && !['sync', 'upgrade', 'restore'].includes(cmd))
   )
     throw Error('Invalid arguments. See intent --help')
+  if (cmd === 'mcp') return serveMcp(resolve(v.project || root), state)
+  if (cmd === 'mcp-config')
+    return console.log(JSON.stringify(mcpConfig(root), null, 2))
   if (v.scope !== undefined || v.base !== undefined)
     enforce(root, v.base, v.scope)
+  if (cmd === 'upgrade')
+    return console.log(JSON.stringify(upgrade(root, !!v.accept)))
+  if (['handoff', 'restore', 'test'].includes(cmd)) {
+    const current = state(root)
+    const pages = current.nodes.filter(
+      (n) => n.qa && (!target || n.id === target),
+    )
+    if (!pages.length || (!target && cmd !== 'test'))
+      throw Error('페이지 ID를 확인하세요.')
+    if (cmd === 'handoff')
+      return console.log(
+        JSON.stringify(handoff(root, pages[0], v.evidence), null, 2),
+      )
+    if (cmd === 'restore') {
+      if (!v.accept) throw Error('restore requires --accept')
+      return console.log(restore(root, pages[0], readFileSync(0)))
+    }
+    const results = []
+    for (const page of pages)
+      results.push(await regression(root, current, page))
+    if (results.some((r) => !r.pass)) process.exitCode = 1
+    return console.log(JSON.stringify(results, null, 2))
+  }
   const setup =
     !existsSync(safe(root, 'intent.md')) &&
     ['studio', 'dev', 'generate'].includes(cmd)

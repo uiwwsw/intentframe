@@ -1,0 +1,94 @@
+import { readFileSync, lstatSync } from 'node:fs'
+import { safe, hash } from './guard.mjs'
+
+export function collectRequirements(root, project, node) {
+  const requirements = []
+  const addedIds = new Set()
+
+  const add = (source, text, origin, manual = false) => {
+    const id =
+      'REQ-' + hash(JSON.stringify([node.id, source, text])).slice(0, 12)
+    if (addedIds.has(id)) return
+    const req = { id, source, text, origin }
+    if (manual !== false) req.manual = manual
+    requirements.push(req)
+    addedIds.add(id)
+  }
+
+  // Collect from fields
+  ;['requirements', 'acceptance', 'scenario'].forEach((field) => {
+    if (node.fields && Array.isArray(node.fields[field])) {
+      node.fields[field].forEach((text) => {
+        add(
+          `${node.file}#${field}`,
+          text,
+          field === 'requirements' ? 'user' : field,
+        )
+      })
+    }
+  })
+
+  // Collect from resources
+  const globals = (project.resources || []).filter(
+    (r) =>
+      r.key !== 'design' || !node.resources?.some((x) => x.key === 'design'),
+  )
+  ;[...globals, ...(node.resources || [])].forEach((r) => {
+    if (r.key === 'design') {
+      add(r.file || r.url || 'unknown', '시안과 화면 비교', 'design')
+    } else if (r.key === 'plan') {
+      try {
+        if (!r.file || !/\.(md|markdown|txt|csv|json)$/i.test(r.file)) {
+          throw new Error('Unsupported')
+        }
+        const path = safe(root, r.file)
+        const stats = lstatSync(path)
+        if (stats.size > 64000 || !stats.isFile()) throw new Error('Not a file')
+
+        const content = readFileSync(path, 'utf8')
+        if (Buffer.byteLength(content) > 64000) throw new Error('Oversized')
+
+        let found = false
+        content.split('\n').forEach((line) => {
+          const trimmed = line.trim()
+          if (!trimmed) return
+          if (trimmed.startsWith('#') || trimmed.startsWith('```')) return
+
+          const text = trimmed.replace(/^[-*+]\s+|^[0-9]+\.\s+/, '')
+          if (!text) return
+          found = true
+          add(r.file, text, 'plan')
+        })
+        if (!found) throw new Error('Empty')
+      } catch (e) {
+        add(
+          r.file || r.url || 'unknown',
+          '계획 문서 검토 필요: ' + (r.file || r.url || 'unknown'),
+          'plan',
+          true,
+        )
+      }
+    }
+  })
+
+  // Default lifecycle
+  if (
+    node.settings?.pixelPerfect &&
+    !requirements.some(
+      (r) => r.origin === 'design' && node.designs?.includes(r.source),
+    )
+  ) {
+    add('system', '픽셀 검사용 로컬 디자인 이미지 필요', 'missingDesign', true)
+  }
+  if (
+    node.settings?.lifecycleTest ||
+    node.settings?.monkeyTest ||
+    [node.qa, ...(node.variants || [])].some(
+      (q) => q?.policy?.plan || q?.policy?.monkey,
+    )
+  ) {
+    add('system', '진입·렌더링·이탈·재진입', 'policy')
+  }
+
+  return requirements
+}

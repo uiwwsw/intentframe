@@ -8,6 +8,8 @@ import {
   readdirSync,
 } from 'node:fs'
 import { safe, hash, manifestFile, lockFile, appDir } from './guard.mjs'
+import { draftPage } from './reverse.mjs'
+import { document } from './spec.mjs'
 import { analyze } from './analyze.mjs'
 import { starter } from './starter.mjs'
 
@@ -53,8 +55,42 @@ export function setupPlan(root) {
     else
       issue =
         'Vite React의 index.html 또는 src/App 진입 파일을 찾지 못했습니다.'
-  } else if (has('index.html') && !deps.vite) owners.routes = ['index.html']
-  else if (
+  } else if (has('index.html') && !deps.vite) {
+    const skip = new Set([
+      'dist',
+      'node_modules',
+      'build',
+      'resources',
+      'coverage',
+      'vendor',
+      'public',
+      'out',
+      'routes',
+    ])
+    function walk(dir = '', level = 0) {
+      for (const entry of readdirSync(dir ? safe(root, dir) : root, {
+        withFileTypes: true,
+      })) {
+        const name = entry.name
+        if (
+          entry.isDirectory() &&
+          level < 6 &&
+          !skip.has(name) &&
+          /^[\p{L}\p{N}-]+$/u.test(name)
+        )
+          walk(dir ? dir + '/' + name : name, level + 1)
+        if (!entry.isFile() || !/^[\p{L}\p{N}-]+\.html$/u.test(name)) continue
+        const file = dir ? dir + '/' + name : name
+        const id =
+          'routes' +
+          ('/' + file).replace(/\/index\.html$/, '').replace(/\.html$/, '')
+        if (owners[id])
+          issue = '같은 경로의 HTML 파일이 여러 개 있습니다. ' + id
+        owners[id] = [file]
+      }
+    }
+    walk()
+  } else if (
     ['src', 'app', 'pages', 'public', 'index.js', 'index.ts'].some(has) ||
     pkg.scripts?.dev ||
     pkg.scripts?.start ||
@@ -66,21 +102,61 @@ export function setupPlan(root) {
   const sources = Object.values(owners).flat()
   if (sources.some((file) => !lstatSync(safe(root, file)).isFile()))
     issue = '일반 파일만 연결할 수 있습니다.'
-  const signature = hash(
-    JSON.stringify([
-      framework,
-      owners,
-      issue,
-      sources.map((f) => lstatSync(safe(root, f)).mtimeMs),
-    ]),
-  )
-  return { name, framework, owners, existing, issue, signature }
+  let drafts
+  const digests = []
+  if (existing && !issue) {
+    drafts = {}
+    let bytes = 0
+    for (const [id, [file]] of Object.entries(owners)) {
+      const path = safe(root, file)
+      const size = lstatSync(path).size
+      if (
+        size > 1024 * 1024 ||
+        (bytes += size) > 16 * 1024 * 1024 ||
+        sources.length > 300
+      ) {
+        issue =
+          '페이지가 너무 크거나 많습니다. 페이지당 1MB, 전체 16MB와 300개까지 가져올 수 있습니다.'
+        break
+      }
+      const source = readFileSync(path, 'utf8')
+      digests.push(hash(source))
+      drafts[id] = draftPage(id, file, source)
+    }
+  }
+  const signature = hash(JSON.stringify([framework, owners, issue, digests]))
+  return { name, framework, owners, existing, issue, signature, drafts }
 }
-export function setup(root, signature) {
+export function setup(root, signature, edits) {
   const plan = setupPlan(root)
   if (!plan || signature !== plan.signature || plan.issue)
     throw Error('폴더 상태가 변경됐습니다. 다시 확인하세요.')
   const { name, framework, existing, owners } = plan
+  const drafts = edits ?? plan.drafts
+  if (existing) {
+    if (!drafts || Object.keys(drafts).length !== Object.keys(owners).length)
+      throw Error('모든 페이지 초안을 확인하세요.')
+    for (const id of Object.keys(owners)) {
+      const value = drafts[id]
+      if (typeof value !== 'string' || Buffer.byteLength(value) > 65536)
+        throw Error(id + ' 초안을 확인하세요.')
+      const { fields, entries } = document(value)
+      if (
+        !fields.requirements?.length ||
+        entries.length ||
+        Object.keys(fields).some(
+          (k) =>
+            !['heading', 'requirements', 'acceptance', 'references'].includes(
+              k,
+            ),
+        )
+      )
+        throw Error(
+          id +
+            ' 초안에는 제목, 요구사항, 완료 조건, 참고 자료를 작성하세요. 설정은 가져온 후 변경할 수 있습니다.',
+        )
+    }
+  }
   const write = (file, text) => {
     const path = safe(root, file)
     mkdirSync(dirname(path), { recursive: true })
@@ -102,12 +178,7 @@ export function setup(root, signature) {
     '# ' + name.replace(/[\r\n]/g, ' ') + '\n\nframework = ' + framework + '\n',
   )
   for (const id of Object.keys(owners))
-    write(
-      id + '/page.md',
-      existing
-        ? '기존 ' + (id.slice(6) || '/') + ' 페이지의 동작을 유지합니다.\n'
-        : '',
-    )
+    write(id + '/page.md', existing ? drafts[id].trim() + '\n' : '')
   write(
     manifestFile,
     JSON.stringify({ framework, existing, owners }, null, 2) + '\n',
@@ -122,12 +193,37 @@ function escape(text) {
     .replaceAll('>', '&gt;')
 }
 export function welcome(plan, nonce) {
-  const { name, framework, existing, owners, issue, signature } = plan
+  const { name, framework, existing, owners, issue, signature, drafts } = plan
   const sources = Object.values(owners).flat()
   return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>프로젝트 시작 · IntentFrame Studio</title><style>
- *{box-sizing:border-box}body{margin:0;background:#f7f8fc;color:#17182a;font:15px -apple-system,BlinkMacSystemFont,sans-serif}header{background:white;border-bottom:1px solid #e1e3ee;padding:19px 24px;font-size:19px;font-weight:700;letter-spacing:-.5px}header em{font: bold 21px monospace;color:#443adc}main{max-width:690px;margin:clamp(36px,10vh,120px) auto;padding:0 22px}h1{font-size:30px;letter-spacing:-1px;margin:8px 0}p,small{color:#61657a;line-height:1.65}p{margin:12px 0 24px}article{padding:28px;background:white;border:1px solid #dce0ed;border-radius:16px;overflow-wrap:anywhere}b{color:#453cc8}button{background:#3d37cf;color:white;border:0;border-radius:8px;padding:13px 24px;font:inherit;cursor:pointer}li{margin:8px 0}ul{padding-left:20px;margin-bottom:24px}</style>
- <header><em>[ ]</em> IntentFrame Studio</header><main><article><b>${escape(name)} · ${framework}</b><h1>${issue ? '프로젝트 확인 필요' : existing ? '기존 프로젝트 연결' : '새 프로젝트 시작'}</h1><p>${issue ? escape(issue) : existing ? '기존 소스와 실행 명령은 그대로 둡니다. 아래 파일을 페이지 명세에 연결합니다.' : '첫 페이지의 요구사항을 작성하고 디자인과 기획 자료를 첨부할 수 있습니다.'}</p>
- ${issue ? '' : '<ul>' + sources.map((f) => '<li>' + escape(f) + '</li>').join('') + '</ul><p>새로 만들 파일 · intent.md, routes/ 아래 페이지별 page.md, .intentframe/ 관리 파일</p><button>' + (existing ? '마이그레이션 시작' : '시작하기') + '</button>'}
+ *{box-sizing:border-box}body{margin:0;background:#f7f8fc;color:#17182a;font:15px -apple-system,BlinkMacSystemFont,sans-serif}header{background:white;border-bottom:1px solid #e1e3ee;padding:19px 24px;font-size:19px;font-weight:700;letter-spacing:-.5px}header em{font: bold 21px monospace;color:#443adc}main{max-width:690px;margin:clamp(36px,10vh,120px) auto;padding:0 22px}h1{font-size:30px;letter-spacing:-1px;margin:8px 0}p,small{color:#61657a;line-height:1.65}p{margin:12px 0 24px}article{padding:28px;background:white;border:1px solid #dce0ed;border-radius:16px;overflow-wrap:anywhere}b{color:#453cc8}button{background:#3d37cf;color:white;border:0;border-radius:8px;padding:13px 24px;font:inherit;cursor:pointer}li{margin:8px 0}ul{padding-left:20px;margin-bottom:24px}textarea{width:100%;height:200px;margin:10px 0;padding:10px;border:1px solid #dce0ed;border-radius:8px;font:inherit}details{margin:16px 0;padding:10px;background:#fcfcfd;border:1px solid #e1e3ee;border-radius:8px}summary{cursor:pointer;font-weight:600}</style>
+ <header><em>[ ]</em> IntentFrame Studio</header><main><article><b>${escape(name)} · ${framework}</b><h1>${issue ? '프로젝트 확인 필요' : existing ? '기존 코드에서 요구사항 가져오기' : '새 프로젝트 시작'}</h1><p>${issue ? escape(issue) : existing ? '로컬에서 찾은 화면 요소로 Markdown 초안을 만들었습니다. 내용을 검토한 뒤 가져오세요. 기존 소스와 실행 명령은 그대로 유지됩니다.' : '첫 페이지의 요구사항을 작성하고 디자인과 기획 자료를 첨부할 수 있습니다.'}</p>
+ ${
+   issue
+     ? ''
+     : (drafts
+         ? Object.entries(drafts)
+             .map(
+               ([id, content], i) => `
+   <details ${i === 0 ? 'open' : ''}>
+     <summary>${escape(owners[id][0])} → ${escape(id)}/page.md</summary>
+     <p>범위와 비즈니스 규칙을 확인해 주세요.</p>
+     <textarea aria-label="${escape(id)} 초안" name="${escape(id)}">${escape(content)}</textarea>
+   </details>
+ `,
+             )
+             .join('')
+         : '<ul>' +
+           sources.map((f) => '<li>' + escape(f) + '</li>').join('') +
+           '</ul>') +
+       '<p>새로 만들 파일 · intent.md, routes/ 아래 페이지별 page.md, .intentframe/ 관리 파일</p><button>' +
+       (drafts
+         ? 'Markdown으로 가져오기'
+         : existing
+           ? '마이그레이션 시작'
+           : '시작하기') +
+       '</button>'
+ }
  <p role="status"></p></article></main>
- <script nonce="${nonce}">const button=document.querySelector('button');if(button)button.onclick=async()=>{button.disabled=true;try{const response=await fetch('/api',{method:'POST',headers:{'X-Studio':'${nonce}'},body:JSON.stringify({action:'setup',signature:'${signature}'})});const result=await response.json();if(!response.ok)throw Error(result.error);location.replace('/?edit')}catch(e){document.querySelector('[role=status]').textContent=e.message;button.disabled=false}}</script></html>`
+ <script nonce="${nonce}">const button=document.querySelector('button');if(button)button.onclick=async()=>{button.disabled=true;try{const data={action:'setup',signature:'${signature}'};if(${!!drafts}){data.drafts={};document.querySelectorAll('textarea').forEach(t=>data.drafts[t.name]=t.value)}const response=await fetch('/api',{method:'POST',headers:{'X-Studio':'${nonce}'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.error);location.replace('/?edit')}catch(e){document.querySelector('[role=status]').textContent=e.message;button.disabled=false}}</script></html>`
 }

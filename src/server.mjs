@@ -53,6 +53,19 @@ export async function serve(root, port, source, existing = false) {
       )
         throw Error()
       if (existing && !name) name = 'index.html'
+      else if (existing && !extname(name)) {
+        const path = safe(root, name)
+        if (statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+          if (!req.url.split('?')[0].endsWith('/'))
+            return res
+              .writeHead(302, {
+                Location:
+                  '/' + name.split('/').map(encodeURIComponent).join('/') + '/',
+              })
+              .end()
+          name += '/index.html'
+        } else name += '.html'
+      }
       if (
         existing &&
         ![

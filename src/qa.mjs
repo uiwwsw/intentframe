@@ -1,3 +1,4 @@
+import { checkSteps } from './test-runner.mjs'
 import { monkey, testPolicy } from './final-tests.mjs'
 import { createServer } from 'node:net'
 import { spawn } from 'node:child_process'
@@ -63,7 +64,11 @@ export function progress(root, report, node, design = '') {
       pass: qa.checked.includes(index),
     })),
   ]
-  const policy = testPolicy(root, node.id, design)
+  const policy = {
+    pixels: !!node.settings?.pixelPerfect,
+    monkey: !!node.settings?.monkeyTest,
+    ...testPolicy(root, node.id, design),
+  }
   const life = qa.capture?.lifecycle
   if (policy.pixels)
     checks.push({
@@ -71,7 +76,10 @@ export function progress(root, report, node, design = '') {
       pass: !!(life?.policy?.pixels && qa.capture.score?.exact),
     })
   if (policy.monkey)
-    checks.push({ name: '몽키 테스트 50회', pass: !!life?.monkey?.pass })
+    checks.push({
+      name: '몽키 테스트 ' + (node.settings?.monkeyCount ?? 50) + '회',
+      pass: !!life?.monkey?.pass,
+    })
   if (policy.plan)
     checks.push({ name: '기획서 시나리오', pass: !!life?.planPass })
   const count = checks.filter((c) => c.pass).length
@@ -110,6 +118,8 @@ export async function preview(root, framework) {
             '*.{crt,pem}',
             '**/.git/**',
             '**/.intentframe/qa/**',
+            '**/.intentframe/requirements/**',
+            '**/.intentframe/tests/**',
             '**/intent.md',
             '**/routes/**',
             '**/resources/**',
@@ -460,8 +470,27 @@ export async function capture(root, framework, path, width, height, proof) {
           (s) => lifecycle.steps[scenarios.indexOf(s)]?.pass,
         )
     }
+    if (proof?.tests?.length) {
+      lifecycle.tests = []
+      const startTests = Date.now()
+      for (const test of proof.tests) {
+        const result =
+          Date.now() - startTests > 90000
+            ? { status: 'blocked', reason: '자동 검사 시간 초과' }
+            : await checkSteps(
+                browser,
+                target,
+                { width, height },
+                test.steps,
+                proof.recordTest
+                  ? (bytes) => proof.recordTest(lifecycle.tests.length, bytes)
+                  : undefined,
+              )
+        lifecycle.tests.push({ id: test.id, title: test.title, ...result })
+      }
+    }
     if (proof?.policy?.monkey) {
-      lifecycle.monkey = await monkey(page, Date.now() >>> 0)
+      lifecycle.monkey = await monkey(page, Date.now() >>> 0, proof.monkeyCount)
       if (errors.length) lifecycle.monkey.pass = false
     }
     lifecycle.stage = '완료'
