@@ -86,7 +86,7 @@ export function progress(root, report, node, design = '') {
   }
 }
 
-async function preview(root, framework) {
+export async function preview(root, framework) {
   const report = analyze(root)
   const app = report.existing ? root : safe(root, appDir)
   const source = report.existing ? undefined : prepareLoading(root, report)
@@ -270,7 +270,12 @@ export async function capture(root, framework, path, width, height, proof) {
       'pageerror',
       (err) => errors.length < 5 && errors.push(err.message.slice(0, 300)),
     )
-    const lifecycle = { pass: false, errors, stage: '진입' }
+    const lifecycle = {
+      pass: false,
+      errors,
+      stage: '진입',
+      recordFeatures: proof?.recordFeatures !== false,
+    }
     if (proof) proof.lifecycle = lifecycle
     const start = Date.now()
     const target = origin + path
@@ -364,6 +369,16 @@ export async function capture(root, framework, path, width, height, proof) {
         type: 'png',
         style: 'nextjs-portal{display:none!important}',
       })
+    async function recordStep(kind) {
+      if (!lifecycle.recordFeatures) return
+      const image = await screenshot().catch(() => null)
+      if (image)
+        proof.interactions.push({
+          index: lifecycle.steps.length - 1,
+          kind,
+          image,
+        })
+    }
     const scenarios = proof?.scenarios || []
     if (proof) proof.interactions = []
     const checkVisible = async (text) => {
@@ -391,10 +406,7 @@ export async function capture(root, framework, path, width, height, proof) {
           .click({ timeout: 3000 })
         await checkVisible(shows)
         step.shown = true
-        proof.interactions.push({
-          index: lifecycle.steps.length - 1,
-          image: await screenshot(),
-        })
+        await recordStep('image')
         if (page.url() !== target)
           await page.goto(target, { waitUntil: 'load', timeout: 15000 })
         if (onReturn) {
@@ -402,10 +414,12 @@ export async function capture(root, framework, path, width, height, proof) {
           await page.goBack({ waitUntil: 'load', timeout: 15000 })
           await checkVisible(onReturn)
           step.returned = true
+          await recordStep('returnedImage')
         }
         step.pass = true
       } catch (e) {
         step.reason = e.message.split('\n')[0].slice(0, 160)
+        await recordStep('failureImage')
       }
     }
     if (page.url() !== target)
@@ -434,7 +448,8 @@ export async function capture(root, framework, path, width, height, proof) {
       throw Error('재진입 실패 · HTTP ' + returned.status())
     lifecycle.returned = await visible()
     lifecycle.returnMs = Date.now() - back
-    if (proof) proof.returnImage = await screenshot()
+    if (proof && lifecycle.recordFeatures)
+      proof.returnImage = await screenshot().catch(() => null)
     lifecycle.policy = proof?.policy
     if (proof?.policy?.plan) {
       lifecycle.planIssues = proof.plan.issues
