@@ -1,3 +1,4 @@
+import { projectInputs } from './config.mjs'
 import {
   existsSync,
   readFileSync,
@@ -81,8 +82,10 @@ export function contractInput(root, project, node) {
   const key = hash(
     JSON.stringify([
       items,
-      node.settings,
-      project.rev,
+      { ...node.settings, agent: undefined, model: undefined },
+      project.text === undefined
+        ? project.rev
+        : hash(projectInputs(project.text)),
       node.rev,
       ...node.resources.map((r) => r.file || r.url),
     ]),

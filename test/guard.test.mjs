@@ -143,10 +143,12 @@ test('one-line brief is valid and pending until implementation; settings reach p
     report.nodes.find((n) => n.id === 'routes/login').fields.path[0],
     '/login',
   )
-  appendFileSync(
-    path,
-    '\nagent = claude\nreasoning = high\nmodel = example\nbudget = $2\n',
+  const project = join(root, 'intent.md')
+  writeFileSync(
+    project,
+    readFileSync(project, 'utf8').replace('agent = codex', 'agent = claude'),
   )
+  appendFileSync(path, '\nreasoning = high\nmodel = example\nbudget = $2\n')
   const output = '.intentframe/app/src/login/index.html'
   let count = 0
   const invoke = (agent, args, opts) => {

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { command, localCommands } from '../src/commands.mjs'
 import { mcpConfig, serveMcp } from '../src/mcp.mjs'
 import { parseArgs } from 'node:util'
 import { resolve, delimiter } from 'node:path'
@@ -21,11 +22,19 @@ import { serve, build } from '../src/server.mjs'
 const root = process.cwd()
 async function main() {
   const {
-    positionals: [cmd, target, ...extra],
+    positionals: [raw, target, ...extra],
     values: v,
   } = parseArgs({
     allowPositionals: true,
     options: {
+      page: { type: 'string' },
+      from: { type: 'string' },
+      plan: { type: 'string', multiple: true },
+      agent: { type: 'string' },
+      brief: { type: 'string' },
+      purpose: { type: 'string' },
+      output: { type: 'string' },
+      'non-interactive': { type: 'boolean' },
       project: { type: 'string' },
       evidence: { type: 'boolean' },
       execute: { type: 'boolean' },
@@ -37,10 +46,31 @@ async function main() {
       port: { type: 'string' },
     },
   })
+  const cmd = raw === 'qa' ? 'test' : raw
+  if (v.brief !== undefined && cmd !== 'init')
+    throw Error('Use --brief with init')
   if (v.help || !cmd)
     return console.log(
-      'intent mcp-config | mcp [--project path] | test [id] | handoff <id> [--evidence] | restore <id> --accept | upgrade [--accept] | studio | run <id> [--execute] | usage | dev [--port N] | preview | generate | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
+      'intent init [--brief <requirement>] | migrate --accept [--agent <cli>] | doctor [cli] | agent [cli] | status | run [--execute] | pause | resume [--execute] | fix|add [message] [--page id] [--plan file] [--from key] [--execute] | history [id] | qa [id] | mcp-config | mcp [--project path] | test [id] | handoff <id> [--evidence] | restore <id> --accept | upgrade [--accept] | studio | run <id> [--execute] | usage | dev [--port N] | preview | generate | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
     )
+  if ((v.page || v.from || v.plan) && !['fix', 'add'].includes(cmd))
+    throw Error('Invalid arguments. See intent --help')
+  if (
+    !['init', 'migrate'].includes(cmd) &&
+    (v.agent !== undefined || v.output !== undefined || v.purpose !== undefined)
+  )
+    throw Error('설정은 intent init 또는 intent agent 를 사용하세요.')
+  if (localCommands.includes(cmd) || (cmd === 'run' && !target)) {
+    if (
+      extra.length ||
+      (v.execute && !['run', 'resume', 'fix', 'add'].includes(cmd)) ||
+      (v.accept && !['init', 'migrate'].includes(cmd))
+    )
+      throw Error('Invalid arguments. See intent --help')
+    if (v.scope !== undefined || v.base !== undefined)
+      enforce(root, v.base, v.scope)
+    return command(root, cmd, target, v)
+  }
   if (
     ![
       'mcp',
@@ -231,6 +261,10 @@ async function main() {
   if (errors.length || (!ok && cmd !== 'plan')) process.exitCode = 1
 }
 main().catch((e) => {
-  console.error(e.message)
+  console.error(
+    process.argv.includes('--json')
+      ? JSON.stringify({ error: e.message })
+      : e.message,
+  )
   process.exitCode = 1
 })

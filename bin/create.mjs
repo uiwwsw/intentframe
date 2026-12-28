@@ -18,6 +18,7 @@ import { analyze } from '../src/analyze.mjs'
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
+    agent: { type: 'string', default: 'codex' },
     output: { type: 'string', default: 'web' },
     purpose: { type: 'string' },
     template: { type: 'string', default: 'vanilla' },
@@ -31,7 +32,7 @@ if (
   !['vanilla', 'react', 'next'].includes(template)
 ) {
   console.log(
-    'create-intentframe <new-directory> [--template vanilla|react|next] [--output web|mobile-web|pwa|ios|android|desktop] [--purpose "..."]',
+    'create-intentframe <new-directory> [--template vanilla|react|next] [--agent codex|claude|gemini|opencode|custom] [--output web|mobile-web|pwa|ios|android|desktop] [--purpose "..."]',
   )
   process.exit(values.help ? 0 : 1)
 }
@@ -63,6 +64,15 @@ const scripts = Object.fromEntries(
     'build',
     'studio',
     'run:agent',
+    'doctor',
+    'resume',
+    'status',
+    'agent',
+    'pause',
+    'history',
+    'qa',
+    'fix',
+    'add',
   ].map((k) => [
     k,
     'node .intentframe/bin/intent.mjs ' + (k === 'run:agent' ? 'run' : k),
@@ -152,7 +162,7 @@ write(
   '.intentframe/package.json',
   json({
     name: 'create-intentframe',
-    version: '0.4.0',
+    version: '0.5.0',
     private: true,
     type: 'module',
     bin: { intent: 'bin/intent.mjs' },
@@ -164,6 +174,10 @@ for (const file of [
   'src/guard.mjs',
   'src/server.mjs',
   'src/agent.mjs',
+  'src/cli-errors.mjs',
+  'src/cli-output.mjs',
+  'src/local-cli.mjs',
+  'src/commands.mjs',
   'src/studio.mjs',
   'src/ui.mjs',
   'src/config.mjs',

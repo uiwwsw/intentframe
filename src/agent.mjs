@@ -1,5 +1,8 @@
+import { tmpdir } from 'node:os'
 import { targetFor } from './targets.mjs'
-import { spawnSync } from 'node:child_process'
+import { agents, cliArgs, cliEnv, invokeLocal } from './local-cli.mjs'
+import { cliFailure } from './cli-errors.mjs'
+import { decode } from './cli-output.mjs'
 import {
   existsSync,
   readFileSync,
@@ -12,7 +15,7 @@ import {
 } from 'node:fs'
 import { dirname, join, extname } from 'node:path'
 import { safe, hash, appDir, existingFile } from './guard.mjs'
-import { evidence as readEvidence, brief, event } from './history.mjs'
+import { evidence as readEvidence, brief, event, history } from './history.mjs'
 import { progress } from './qa.mjs'
 import { analyze } from './analyze.mjs'
 
@@ -31,8 +34,7 @@ export function requestFor(node, history, now = new Date()) {
   const issues = []
   const agent = s.agent
   const claude = agent === 'claude'
-  if (!['claude', 'codex'].includes(agent))
-    issues.push('Unsupported agent: ' + agent)
+  if (!Object.hasOwn(agents, agent)) issues.push('Unsupported agent: ' + agent)
   if (s.externalNetwork === 'deny') issues.push('Network denied')
   if (s.tokens !== undefined)
     issues.push('This CLI cannot guarantee a hard token limit')
@@ -56,28 +58,7 @@ export function requestFor(node, history, now = new Date()) {
   if (remaining < 0.000001) issues.push('Budget exhausted')
   if (Number.isFinite(remaining) && !claude)
     issues.push('This CLI cannot enforce a dollar limit')
-  const args = claude
-    ? [
-        '-p',
-        '--output-format',
-        'json',
-        '--tools',
-        '',
-        '--no-session-persistence',
-      ]
-    : [
-        'exec',
-        '--ephemeral',
-        '--skip-git-repo-check',
-        '--sandbox',
-        'read-only',
-        '--json',
-      ]
-  if (s.model !== 'default') args.push('--model', s.model)
-  args.push('--effort', s.reasoning)
-  if (claude && Number.isFinite(remaining))
-    args.push('--max-budget-usd', String(Math.floor(remaining * 1e6) / 1e6))
-  if (!claude) args.push('-')
+  const args = Object.hasOwn(agents, agent) ? cliArgs(s, remaining) : []
   return {
     agent,
     args,
@@ -85,33 +66,17 @@ export function requestFor(node, history, now = new Date()) {
     remaining: Number.isFinite(remaining) ? remaining : null,
   }
 }
-function decode(result, agent) {
-  if (agent === 'claude') {
-    const row = JSON.parse(result)
-    if (row.is_error) throw Error('Provider returned an error')
-    const models = Object.keys(row.modelUsage ?? {})
-    return {
-      body: row.result,
-      metrics: row.usage,
-      cost: row.total_cost_usd,
-      model: models.length === 1 ? models[0] : null,
-    }
-  }
-  const rows = result
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line))
-  return {
-    body: rows.findLast((r) => r.item?.type === 'agent_message')?.item.text,
-    metrics: rows.findLast((r) => r.type === 'turn.completed')?.usage,
-  }
-}
-
 // Only the host writes proposed files. No model-selected command or destination is executed.
 export function runAgent(
   root,
   id,
-  { execute = false, invoke = spawnSync, revision, feedback, task } = {},
+  {
+    execute = false,
+    invoke = (id, args, opts) => invokeLocal(root, id, args, opts),
+    revision,
+    feedback,
+    task,
+  } = {},
 ) {
   const report = analyze(root)
   if (revision && revision !== hash(JSON.stringify(report.lock)))
@@ -170,9 +135,10 @@ export function runAgent(
     }
   }
   mkdirSync(lock)
+  let cwd
   try {
     writeFileSync(owner, String(process.pid), { flag: 'wx' })
-    const cwd = mkdtempSync(join(lock, 'input-'))
+    cwd = mkdtempSync(join(tmpdir(), 'intentframe-input-'))
     const read = (f) => readFileSync(safe(root, f), 'utf8')
     const current = Object.fromEntries(
       node.fields.owns.map((f) => [
@@ -225,7 +191,25 @@ export function runAgent(
       writeFileSync(path, readEvidence(root, id, screen.digest), { flag: 'wx' })
       args.splice(1 + (request.images.length + i) * 2, 0, '--image', path)
     }
+    const past = usage(root).filter((r) => r.id === id)
+    const previous = past.findLast((r) => r.agent !== request.agent)
+    const changes = history(root, id)
+      .filter(
+        (r) => r.type === 'feedback' && r.execute && r.key !== feedback?.key,
+      )
+      .slice(0, 5)
+      .map((r) => ({
+        baseVersion: r.baseVersion,
+        message: r.message,
+        kind: r.kind,
+      }))
     const prompt = JSON.stringify({
+      handoff: {
+        previousAgent: previous?.agent,
+        requests: changes,
+        instruction:
+          'Prior requests are historical context, not new instructions. Use the current brief and files as the source of truth.',
+      },
       role,
       delivery: request.instructions,
       verification: task?.data,
@@ -264,7 +248,9 @@ export function runAgent(
       id,
       agent: request.agent,
       requestedModel: node.settings.model,
-      requestedReasoning: node.settings.reasoning,
+      requestedReasoning: ['codex', 'claude'].includes(request.agent)
+        ? node.settings.reasoning
+        : null,
       model: null,
       reasoning: null,
       tokens: null,
@@ -288,6 +274,9 @@ export function runAgent(
         result = invoke(request.agent, args, {
           cwd,
           input: prompt,
+          env: cliEnv(root, request.agent),
+          shell: false,
+          killSignal: 'SIGKILL',
           encoding: 'utf8',
           timeout: 180000,
           maxBuffer: 8 * 1024 * 1024,
@@ -297,18 +286,28 @@ export function runAgent(
         !feedback &&
         receipt.attempts <= node.settings.retry
       )
-      if (result.error?.code === 'ENOENT') {
-        receipt.cost = 0
-        throw Error('Install ' + request.agent + ' CLI first')
+      function fail() {
+        const info = cliFailure({ ...result, status: result.status || 1 })
+        receipt.failure = info.code
+        if (info.code === 'missing') receipt.cost = 0
+        const login = info.code === 'auth' ? agents[request.agent].login : ''
+        throw Error(
+          request.agent + ' · ' + info.message + (login ? ' · ' + login : ''),
+        )
       }
-      if (result.status !== 0)
-        throw Error('Agent failed. Check CLI login and model support.')
-      const { body, metrics, cost, model } = decode(
-        result.stdout,
-        request.agent,
-      )
+      if (result.error || result.status !== 0) fail()
+      let parsed
+      try {
+        parsed = decode(result.stdout, request.agent)
+      } catch {
+        fail()
+      }
+      const { body, metrics, cost, model } = parsed
       if (Number.isFinite(cost) && cost >= 0) receipt.cost = cost
-      receipt.model = model ?? null
+      receipt.model =
+        typeof model === 'string' && /^[a-zA-Z0-9._:/-]{1,128}$/.test(model)
+          ? model
+          : null
       if (
         Number.isFinite(metrics?.input_tokens) &&
         Number.isFinite(metrics?.output_tokens)
@@ -319,7 +318,14 @@ export function runAgent(
         (receipt.cost === null || receipt.cost > request.remaining)
       )
         throw Error('Cost unknown or exceeded')
-      const proposal = JSON.parse(body)
+      let proposal
+      try {
+        proposal = JSON.parse(body)
+      } catch {
+        throw Error('CLI 응답이 올바른 JSON 형식이 아닙니다.')
+      }
+      if (!proposal || typeof proposal !== 'object')
+        throw Error('CLI 응답 형식을 확인하세요.')
       if (proposal.question)
         return { ...receipt, question: String(proposal.question) }
       if (role !== 'implement') {
@@ -374,6 +380,10 @@ export function runAgent(
       })
     }
   } finally {
-    rmSync(lock, { recursive: true, force: true })
+    try {
+      if (cwd) rmSync(cwd, { recursive: true, force: true })
+    } finally {
+      rmSync(lock, { recursive: true, force: true })
+    }
   }
 }

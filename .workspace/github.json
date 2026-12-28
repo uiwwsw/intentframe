@@ -1,4 +1,4 @@
 {
-  "description": "Plan websites and installable web apps in Markdown. Resume saved requests, compare screenshots and verify changes in Chrome. Share project context over MCP.",
+  "description": "Run a local coding CLI per project. Keep requirements and QA history in the repo, resume work across agents and verify changes in Chrome.",
   "homepage": "https://intentframe-studio.vercel.app/"
 }

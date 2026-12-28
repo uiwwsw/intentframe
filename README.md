@@ -25,6 +25,35 @@ Basic mode edits prose and attachments. Advanced mode exposes Markdown, settings
 
 Committed briefs and attachments are visible to repository readers. Use private repositories for team material. Back up ignored local QA history separately.
 
+## Develop from the terminal
+
+Run `npx intent init --agent codex --brief "List upcoming shows"` after installation. Existing projects show a draft first. Review it and run `npx intent migrate --accept --agent codex` to import. Generated apps are already initialized.
+
+```sh
+npx intent doctor
+npx intent agent codex
+npx intent run
+npx intent run --execute
+npx intent status --json
+```
+
+Preview the queue with `run`. Add `--execute` to plan, implement and verify with the same workflow as Studio. Use `npx intent pause` in another terminal to stop after the current page. To switch providers and continue, run the following commands.
+
+```sh
+npx intent agent claude
+npx intent resume --execute
+npx intent fix "Enable booking after selecting a date" --page routes
+npx intent add --plan ./booking.md --page routes
+npx intent history routes
+npx intent qa routes
+```
+
+- `fix` and `add` save notes locally. Append `--execute` to apply a request, or use `npx intent fix --from <key> --page routes --execute` later. Only executed requests enter agent context. `qa` replays existing tests.
+- Select one `agent` in `intent.md`. Remove legacy agent overrides from page briefs. Changing the agent with `intent agent` resets the project model to its default. Page model overrides still apply. Each CLI receives the current brief, implementation context and up to five recent executed requests for that page. Private chat sessions stay with their provider.
+- Sign in through your CLI. Use `doctor` to check Codex and Claude login status. Experimental adapters for Gemini CLI (requires admin policy support) and OpenCode 1.x detect installation only. Only Codex receives images. API key environment variables are excluded from the runner environment. A local CLI runs with your account permissions and can read its own configuration. Usage and cost are reported locally when available.
+- To use `custom`, set `INTENTFRAME_CUSTOM_CLI` to an absolute executable path outside the project. Use a trusted program. It receives one JSON task over stdin and returns `{"files":{"allowed path":"full source"}}` for implementation or `{"items":[...]}` for planning and review on stdout.
+- Use `--json --non-interactive` for automation. A full execution exits with 0 after complete verification, 1 on failure or interruption, and 2 for outstanding QA. Use `npx intent dev` to inspect the same project in Studio.
+
 ## Scaffold a new app
  Node 22.18+ and npm are required. QA uses installed Google Chrome.
 
@@ -94,8 +123,8 @@ Create the files you reference. Repeat design, plan, api, reference, policy, dep
 
 - The workspace tracks implementation separately from manually verified acceptance criteria.
 - `npx intent plan --json` shows resolved settings, sources, affected routes and pending implementations.
-- `npx intent run routes/login` previews the command and blockers. Studio's AI button or `--execute` invokes the installed Codex or Claude CLI. This can incur charges and sends the project and page text, linked text evidence and owned source to that provider. Codex also receives attached PNG, JPEG and WebP designs. Claude receives text only. PDFs and remote URLs require separate interpretation. Do not include secrets. Use trusted projects and CLI installations only.
-- The host accepts JSON file edits within a route's allowed paths. Review the diff before executing generated code. A model can ask a question instead. The strategy is prompt guidance. Retry applies to temporary process startup failures only. Unsupported hard token limits block both CLIs. Dollar caps require Claude's budget option. Provider charges are not guaranteed by local accounting. `npx intent usage` shows receipts and distinguishes requested settings from reported usage.
+- `npx intent run routes/login` previews the command and blockers. Studio's AI button or `--execute` invokes the selected local CLI. This can incur charges and sends the project and page text, linked text evidence and owned source to that provider. Codex also receives attached PNG, JPEG and WebP designs. Claude receives text only. PDFs and remote URLs require separate interpretation. Do not include secrets. Use trusted projects and CLI installations only.
+- The host accepts JSON file edits within a route's allowed paths. Review the diff before executing generated code. A model can ask a question instead. The strategy is prompt guidance. Retry applies to temporary process startup failures only. Unsupported hard token limits block all adapters. Dollar caps require Claude's budget option. Provider charges are not guaranteed by local accounting. `npx intent usage` shows receipts and distinguishes requested settings from reported usage.
 - `npx intent sync` reports drift. After reviewing the whole change, `npx intent sync --accept` updates .intentframe/intent.lock.json. `npx intent verify --base HEAD --scope routes/login` checks local changes against existing base ownership. Use a base SHA for committed work. Set INTENT_SCOPE in GitHub for CI (default routes). New routes and ownership changes require project-level review.
 - `npm run build` requires clean checks. Sources live in .intentframe/app, with dist or .next beneath it. Keep the implementation and .intentframe/manifest.json in Git. Manifest owners use paths relative to the app. Switching frameworks requires migrating those files. For trusted custom projects set framework = custom and supply dev, verify and build as JSON argument arrays in intent.md. Custom capture is unsupported.
 

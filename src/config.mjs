@@ -1,3 +1,4 @@
+import { checkAgent } from './local-cli.mjs'
 import { readFileSync } from 'node:fs'
 import { targets } from './targets.mjs'
 import { document } from './spec.mjs'
@@ -25,7 +26,6 @@ const permissions = ['deny', 'ask', 'allow']
 const page = {
   loading: choice('auto', 'skeleton', 'spinner', 'previous'),
   retry: integer(0, 10),
-  agent: name,
   model: name,
   reasoning: choice('minimal', 'low', 'medium', 'high', 'xhigh'),
   strategy: choice('economy', 'balanced', 'quality', 'custom'),
@@ -53,6 +53,7 @@ const page = {
   ...Object.fromEntries(limits.map((k) => [k, choice(...permissions)])),
 }
 const project = {
+  agent: name,
   ...page,
   output: choice(...Object.keys(targets)),
   purpose: (v) => (v.length <= 240 && !/[\x00-\x1f]/.test(v) ? v : undefined),
@@ -256,7 +257,7 @@ export function patch(text, key, value) {
   return lines.join('\n')
 }
 
-export function setGoal(text, { output = 'web', purpose = '' } = {}) {
+export function setGoal(text, { output = 'web', purpose = '', agent } = {}) {
   if (typeof output !== 'string' || !Object.hasOwn(targets, output))
     throw Error('결과물 유형을 확인하세요.')
   if (typeof purpose !== 'string' || !project.purpose(purpose || ' '))
@@ -270,6 +271,7 @@ export function setGoal(text, { output = 'web', purpose = '' } = {}) {
       .split('\n')
       .filter((_, i) => i !== rows[0].line - 1)
       .join('\n')
+  if (agent !== undefined) updated = setAgent(updated, agent)
   const doc = readDocument(updated, 'intent.md')
   if (
     doc.settings.output !== output ||
@@ -277,4 +279,24 @@ export function setGoal(text, { output = 'web', purpose = '' } = {}) {
   )
     throw Error('프로젝트 설정의 Markdown 구분자를 확인하세요.')
   return updated
+}
+
+export function setAgent(text, agent) {
+  const current = readDocument(text, 'intent.md')
+  let next = patch(text, 'agent', checkAgent(agent))
+  if (current.settings.agent !== agent && current.own.model)
+    next = patch(next, 'model', 'default')
+  return next
+}
+
+// Changing the local runner alone must not turn a finished page back into a new task.
+export function projectInputs(text) {
+  const lines = text.split('\n')
+  for (const { key, line } of document(text).entries) {
+    if (key === 'agent')
+      lines[line - 1] =
+        'agent = codex' + (lines[line - 1].endsWith('\r') ? '\r' : '')
+    if (key === 'model') lines[line - 1] = undefined
+  }
+  return lines.filter((l) => l !== undefined).join('\n')
 }

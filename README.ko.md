@@ -33,6 +33,36 @@ npx intent dev
 
 **공유 범위** 스튜디오는 로컬에서 실행됩니다. 명세와 첨부는 Git에 커밋하면 저장소 열람자와 공유되므로 팀 전용 자료는 비공개 저장소에 보관하세요. 로컬 이력은 별도로 백업해야 다른 환경에서도 볼 수 있습니다.
 
+## 터미널에서 개발하기
+
+설치한 프로젝트에서 `npx intent doctor`로 로컬 CLI 상태를 확인하세요. 새 프로젝트는 `npx intent init --agent codex --brief "공연 목록을 보여 주세요"`로 시작합니다. 기존 코드가 있으면 초안을 보여 주고 멈춥니다. 검토한 후 `npx intent migrate --accept --agent codex`로 가져오세요. 생성기로 만든 프로젝트는 이미 초기화되어 있습니다.
+
+```sh
+npx intent doctor
+npx intent agent codex
+npx intent run
+npx intent run --execute
+npx intent status --json
+```
+
+`run`은 실행할 페이지를 보여 줍니다. `--execute`를 붙이면 Studio와 같은 순서로 요구사항 분석, 구현, 브라우저 검사와 검수를 진행합니다. 다른 터미널에서 `npx intent pause`를 실행하면 현재 페이지를 마친 뒤 멈춥니다. 실행 중에는 다른 작업을 중복으로 시작할 수 없습니다.
+
+```sh
+npx intent agent claude
+npx intent resume --execute
+npx intent fix "날짜를 고른 뒤 예매 버튼을 활성화해 주세요" --page routes
+npx intent add --plan ./booking.md --page routes
+npx intent history routes
+npx intent qa routes
+```
+
+- `fix`와 `add`는 기본적으로 요청만 보관합니다. `--execute`를 붙이면 현재 페이지에 반영합니다. 저장한 요청은 `npx intent fix --from <요청 키> --page routes --execute`로 이어 가세요. 보관한 요청은 직접 실행할 때까지 AI에 전달하지 않습니다. `qa`는 기존 테스트를 재생합니다.
+- `intent.md`의 `agent`에 프로젝트당 하나를 지정합니다. 이전 버전의 `page.md`에 `agent`가 있다면 해당 줄을 제거하고 프로젝트에서 선택하세요. `intent agent`로 변경하면 프로젝트 모델은 기본값으로 돌아가며 페이지에 지정한 모델은 유지됩니다. CLI의 개인 대화 내역은 이전하지 않습니다. 현재 명세와 소스, 같은 페이지에서 실행한 최근 요청 최대 5건을 다음 CLI에 전달합니다.
+- `codex`와 `claude`는 로그인 상태를 확인할 수 있습니다. `gemini`와 `opencode`는 실험적 연동이며 설치만 확인합니다. Gemini는 관리자 정책 옵션을 지원하는 버전, OpenCode는 1.x를 사용하세요. 이미지 전송은 Codex만 지원합니다.
+- `custom`은 환경변수 `INTENTFRAME_CUSTOM_CLI`에 지정한 프로젝트 외부의 실행 파일을 사용합니다. 명령 문자열과 인수는 받지 않습니다. 신뢰할 수 있는 프로그램만 연결하세요. 표준 입력으로 JSON 작업 하나를 받고 표준 출력으로 구현은 `{"files":{"허용된 경로":"전체 소스"}}`, 분석과 검수는 `{"items":[...]}`를 반환합니다.
+- 각 CLI에서 직접 로그인합니다. IntentFrame은 인증 키를 입력받지 않으며 일반적인 API 키 환경변수를 전달하지 않습니다. 연결한 CLI는 사용자 계정의 설정과 권한으로 실행됩니다. 해당 CLI가 보고한 사용량만 로컬에 기록합니다. 실행 이력과 요구사항에 비밀값을 넣지 마세요.
+- 자동화에서는 `--json --non-interactive`를 사용하세요. 전체 실행의 종료 코드는 검증 완료 시 0, 중단·오류 시 1, 검수할 항목이 남으면 2입니다. 같은 프로젝트의 Studio는 `npx intent dev`로 열 수 있습니다.
+
 ## 새 앱 생성
 
 Node.js 22.18 이상과 npm이 필요합니다. 화면 캡처에는 설치된 Google Chrome을 사용합니다.
@@ -97,13 +127,13 @@ acceptance = 비밀번호 오류가 입력란 아래에 표시된다
 acceptance = 키보드로 로그인 버튼까지 이동할 수 있다
 ```
 
-연결한 파일은 실제 경로에 두세요. 페이지 설정은 공통 설정을 상속하며 더 엄격한 예산과 권한을 지정할 수 있습니다. 예산은 `budget = $5`, 일일 한도는 `dailyBudget = $2`, 토큰은 프로젝트에서 tokensPerPage, 페이지에서 tokens를 정수로 적습니다. 한도를 지원하지 않는 실행기는 실행을 차단합니다. 현재 두 CLI 모두 강제 토큰 상한을 지원하지 않고 달러 예산은 Claude에서만 사용합니다.
+연결한 파일은 실제 경로에 두세요. 페이지 설정은 공통 설정을 상속하며 더 엄격한 예산과 권한을 지정할 수 있습니다. 예산은 `budget = $5`, 일일 한도는 `dailyBudget = $2`, 토큰은 프로젝트에서 tokensPerPage, 페이지에서 tokens를 정수로 적습니다. 한도를 지원하지 않는 실행기는 실행을 차단합니다. 현재 모든 어댑터가 강제 토큰 상한을 지원하지 않고 달러 예산은 Claude에서만 사용합니다.
 
 ## 구현과 검토
 
 1. 구현 현황과 직접 확인한 완료 조건은 별도로 집계합니다.
 2. `npx intent plan --json`으로 적용 설정, 변경 영향과 구현 대기를 봅니다.
-3. `npx intent run routes/login`은 실행 인자와 차단 사유를 보여줍니다. Studio의 AI 실행 또는 `--execute`로 설치된 Codex나 Claude를 호출합니다. 명세, 연결된 텍스트 자료와 해당 소스가 제공자에게 전송되며 요금이 발생할 수 있습니다. 비밀값을 넣지 마세요. Codex에는 로컬 PNG·JPEG·WebP 디자인 이미지도 전송합니다. Claude에는 텍스트만 전달합니다. PDF 내용과 외부 링크는 자동 해석하지 않습니다.
+3. `npx intent run routes/login`은 실행 인자와 차단 사유를 보여줍니다. Studio의 AI 실행 또는 `--execute`로 선택한 로컬 CLI를 호출합니다. 명세, 연결된 텍스트 자료와 해당 소스가 제공자에게 전송되며 요금이 발생할 수 있습니다. 비밀값을 넣지 마세요. Codex에는 로컬 PNG·JPEG·WebP 디자인 이미지도 전송합니다. Claude에는 텍스트만 전달합니다. PDF 내용과 외부 링크는 자동 해석하지 않습니다.
 4. `.intentframe/app`의 변경을 검토합니다. 소유 경로는 `.intentframe/manifest.json`에서 관리합니다. 앱과 관리 파일을 함께 Git에 보관하세요.
 5. `npx intent sync --accept`로 검토한 변경을 기록한 뒤 `npm run verify`와 `npm run build`를 실행합니다. `npx intent usage`에서 요청 모델과 실제 보고된 사용량을 확인합니다. 사용량은 이 프로젝트 사본 기준이며 일일 한도는 UTC 기준입니다.
 

@@ -1,0 +1,271 @@
+import { basename, relative, resolve } from 'node:path'
+import { createInterface } from 'node:readline/promises'
+import { randomUUID } from 'node:crypto'
+import { readFileSync, writeFileSync, renameSync, statSync } from 'node:fs'
+import { safe } from './guard.mjs'
+import { checkAgent, doctor, installed } from './local-cli.mjs'
+import { setupPlan, setup } from './projects.mjs'
+import { setAgent, readDocument, loadProject } from './config.mjs'
+import { workflow } from './flow.mjs'
+import {
+  acceptAgentChoice,
+  state,
+  implement,
+  snapshotPage,
+  submitFeedback,
+} from './studio.mjs'
+import { evidence, history } from './history.mjs'
+import { requestStatus } from './request-status.mjs'
+
+export const localCommands = [
+  'init',
+  'migrate',
+  'fix',
+  'add',
+  'doctor',
+  'agent',
+  'status',
+  'pause',
+  'resume',
+  'history',
+]
+const print = (value) => console.log(JSON.stringify(value, null, 2))
+async function select(root, v) {
+  if (v.agent) return checkAgent(v.agent)
+  if (!process.stdin.isTTY || v.json || v['non-interactive']) return 'codex'
+  const rows = await doctor(root)
+  const selected =
+    rows.find((r) => r.auth === 'ready')?.id ||
+    rows.find((r) => r.installed)?.id ||
+    'codex'
+  console.log(
+    rows.map((r) => r.id + ' · ' + r.name + ' · ' + r.label).join('\n'),
+  )
+  const rl = createInterface({ input: process.stdin, output: process.stdout })
+  try {
+    return checkAgent(
+      (await rl.question('프로젝트 CLI [' + selected + '] ')).trim() ||
+        selected,
+    )
+  } finally {
+    rl.close()
+  }
+}
+
+export async function command(root, cmd, target, v) {
+  if (target && !['agent', 'history', 'doctor', 'add', 'fix'].includes(cmd))
+    throw Error('명령 인수를 확인하세요.')
+  if (cmd === 'doctor') {
+    const list = await doctor(root, target)
+    if (target && (!list[0].installed || list[0].auth === 'login'))
+      process.exitCode = 1
+    if (v.json) return print(list)
+    for (const row of list)
+      console.log(
+        [row.id, row.name, row.label, row.auth !== 'ready' && row.login]
+          .filter(Boolean)
+          .join(' · '),
+      )
+    return
+  }
+  if (cmd === 'init' || cmd === 'migrate') {
+    const plan = setupPlan(root)
+    if (!plan || plan.issue)
+      throw Error(
+        plan?.issue ||
+          '이미 설정된 프로젝트입니다. intent agent 로 CLI를 변경하세요.',
+      )
+    if (plan.existing && !v.accept)
+      return print({
+        existing: true,
+        drafts: plan.drafts,
+        next: 'intent migrate --accept --agent <cli>',
+      })
+    if (!plan.existing && cmd === 'migrate')
+      throw Error('가져올 화면이 없습니다. intent init 을 사용하세요.')
+    const agent = await select(root, v)
+    setup(root, plan.signature, plan.drafts, {
+      agent,
+      brief: v.brief,
+      purpose: v.purpose,
+      output: v.output,
+    })
+    return print({
+      agent,
+      existing: plan.existing,
+      next:
+        plan.existing || v.brief
+          ? 'intent plan'
+          : 'routes/page.md에 첫 요구사항을 적어 주세요.',
+    })
+  }
+  const flow = workflow(root, () => state(root), implement)
+  if (cmd === 'agent') {
+    const current = loadProject(root).settings.agent
+    if (!target) return print({ agent: current, options: installed(root) })
+    if (flow.busy) throw Error('진행 중인 작업을 먼저 일시정지하세요.')
+    const path = safe(root, 'intent.md')
+    const original = readFileSync(path, 'utf8')
+    const next = setAgent(original, target)
+    const doc = readDocument(next, 'intent.md')
+    if (doc.errors.length) throw Error(doc.errors.join('\n'))
+    if (next !== original) {
+      const tmp = path + '.' + randomUUID()
+      writeFileSync(tmp, next, {
+        flag: 'wx',
+        mode: statSync(path).mode & 0o777,
+      })
+      if (readFileSync(path, 'utf8') !== original || flow.busy)
+        throw Error('파일 또는 실행 상태가 변경됐습니다.')
+      renameSync(tmp, path)
+      acceptAgentChoice(root, original, next, target)
+    }
+    return print({
+      previous: current,
+      agent: target,
+      model: doc.settings.model,
+      installed: installed(root).find((r) => r.id === target).installed,
+    })
+  }
+  if (cmd === 'pause') flow.pause()
+  const initial = flow.snapshot()
+  if (cmd === 'fix' || cmd === 'add') {
+    if (flow.busy) throw Error('진행 중인 작업을 먼저 일시정지하세요.')
+    const id = v.page || 'routes'
+    let n = initial.nodes.find((p) => p.qa && p.id === id)
+    if (!n) throw Error('페이지 ID를 확인하세요.')
+    const previous =
+      v.from &&
+      history(root, id).find((r) => r.type === 'feedback' && r.key === v.from)
+    if (v.from && !previous) throw Error('원본 요청을 확인하세요.')
+    const additions = (previous?.additions || []).map((a) => ({
+      name: a.name,
+      text: evidence(root, id, a.digest).toString('utf8'),
+    }))
+    for (const arg of v.plan || []) {
+      const path = safe(root, relative(root, resolve(root, arg)))
+      const stat = statSync(path)
+      if (!stat.isFile() || stat.size > 256000)
+        throw Error('기획서 크기와 형식을 확인하세요.')
+      additions.push({ name: basename(path), text: readFileSync(path, 'utf8') })
+    }
+    const message =
+      target ||
+      previous?.message ||
+      (additions.length
+        ? '추가 기획서 반영 · ' + additions.map((a) => a.name).join(', ')
+        : '')
+    if (!message.trim() || additions.length > 5)
+      throw Error('요청을 적거나 기획서를 최대 5개까지 지정하세요.')
+    let current = initial
+    const variant = n.designs.includes(previous?.variant)
+      ? previous.variant
+      : n.designs[0] || ''
+    function selection() {
+      return variant ? n.variants[n.designs.indexOf(variant)] : n.qa
+    }
+    let captureFailed = false
+    if (!selection().capture && n.settings.capture) {
+      try {
+        await snapshotPage(root, current, n, variant)
+      } catch {
+        captureFailed = true
+      }
+      current = flow.snapshot()
+      if (current.revision !== initial.revision || flow.busy)
+        throw Error('프로젝트가 변경됐습니다.')
+      n = current.nodes.find((p) => p.id === id)
+    }
+    const execute = !!v.execute && !captureFailed
+    const shot = selection().capture
+    const result = await submitFeedback(
+      root,
+      flow,
+      {},
+      current,
+      n,
+      variant,
+      selection(),
+      {
+        execute,
+        updateBrief: execute,
+        message,
+        additions,
+        kind:
+          previous?.kind ||
+          (cmd === 'add' ? (additions.length ? 'plan' : 'feature') : 'qa'),
+        originRequest: previous?.key,
+        captureFailed,
+        record: shot?.record,
+        point:
+          shot && previous?.capture === shot.record ? previous.point : null,
+      },
+    )
+    const warning = captureFailed
+      ? '기준 화면 캡처 실패 · 요청만 보관했습니다.'
+      : result.warning
+    if (warning) process.exitCode = 1
+    return print({
+      page: id,
+      request: result.request,
+      executed: execute,
+      warning,
+    })
+  }
+  if (cmd === 'history') {
+    const pages = initial.nodes.filter(
+      (n) => n.qa && (!target || target === n.id),
+    )
+    if (!pages.length) throw Error('페이지 ID를 확인하세요.')
+    return print(
+      pages.flatMap((n) => {
+        const rows = history(root, n.id)
+        return rows
+          .filter((r) => r.type === 'feedback')
+          .map((r) => ({
+            page: n.id,
+            key: r.key,
+            at: r.at,
+            origin: r.originRequest,
+            base: r.baseVersion,
+            message: r.message,
+            ...requestStatus(r, rows),
+            files: r.additions?.map((f) => f.name),
+            result: rows.find((x) => x.request === r.key && x.type === 'result')
+              ?.version,
+          }))
+      }),
+    )
+  }
+  const summary = (s) => ({
+    agent: s.nodes[0].settings.agent,
+    ...s.flow,
+    pages: s.nodes
+      .filter((n) => n.qa)
+      .map((n) => ({
+        id: n.id,
+        implemented: n.implemented,
+        passed: n.verification.passed,
+        total: n.verification.total,
+        complete: n.verification.complete,
+      })),
+  })
+  if (['status', 'pause'].includes(cmd)) return print(summary(initial))
+  if (initial.flow.phase === 'blocked') process.exitCode = 1
+  if (!v.execute || !['ready', 'paused'].includes(initial.flow.phase)) {
+    if (v.execute && initial.flow.phase === 'running')
+      throw Error('이미 실행 중입니다.')
+    return print({ ...summary(initial), executed: false })
+  }
+  const pause = () => flow.pause()
+  process.once('SIGINT', pause)
+  try {
+    await flow.start(initial.revision)
+  } finally {
+    process.off('SIGINT', pause)
+  }
+  const result = flow.snapshot()
+  if (result.flow.phase !== 'done')
+    process.exitCode = result.flow.phase === 'qa' ? 2 : 1
+  print({ ...summary(result), executed: true })
+}

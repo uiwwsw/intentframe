@@ -81,6 +81,13 @@ try {
     try {
       await page.goto('http://127.0.0.1:' + setupServer.address().port)
       assert.equal(await page.locator('#output').inputValue(), 'web')
+      await page.locator('#projectAgent').selectOption('gemini')
+      await page.locator('#checkAgent').click()
+      await page
+        .locator('#agentHint')
+        .filter({ hasText: 'Gemini CLI' })
+        .waitFor()
+      await page.locator('#projectAgent').selectOption('claude')
       await page.locator('#output').selectOption('mobile-web')
       await page.locator('#purpose').fill('공연 예매')
       if (existing) {
@@ -128,10 +135,21 @@ try {
           .click()
         assert.equal(await page.locator('#output').inputValue(), 'mobile-web')
         assert.equal(await page.locator('#purpose').inputValue(), '공연 예매')
+        assert.equal(await page.locator('#projectAgent').inputValue(), 'claude')
+        await page.locator('#projectAgent').selectOption('gemini')
+        await page.locator('#checkAgent').click()
+        await page
+          .locator('#agentHint')
+          .filter({ hasText: 'Gemini CLI' })
+          .waitFor()
         await page.locator('#output').selectOption('ios')
         await page.locator('#purpose').fill('공연 예매와 취소')
         await page.locator('#save').click()
         await page.locator('#prototype').waitFor()
+        assert.match(
+          readFileSync(join(dir, 'intent.md'), 'utf8'),
+          /agent = gemini/,
+        )
         assert.match(
           readFileSync(join(dir, 'intent.md'), 'utf8'),
           /output = ios\npurpose = 공연 예매와 취소/,

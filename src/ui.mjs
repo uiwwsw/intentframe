@@ -14,21 +14,49 @@ function client(token, compose, setupEvidence, makeIndicator, requestStatus) {
     busy = false
   const text = $('text')
   const goal = () => ({
+    agent: $('projectAgent').value,
     purpose: $('purpose').value,
     output: $('output').value,
   })
   let goalChanged = false
+  function cliHint() {
+    const option = $('projectAgent').selectedOptions[0]
+    $('agentHint').textContent =
+      option?.value === 'custom'
+        ? '이 컴퓨터에서 INTENTFRAME_CUSTOM_CLI로 지정한 신뢰하는 실행 파일만 사용합니다.'
+        : (option?.dataset.installed === 'true'
+            ? '기존 CLI 로그인을 사용합니다.'
+            : '이 컴퓨터에서 실행 파일을 찾지 못했습니다.') +
+          ' CLI를 바꾸면 프로젝트 모델은 기본값으로 돌아갑니다.'
+  }
+  bind('checkAgent', async () => {
+    const [r] = await api('doctor', { agent: $('projectAgent').value })
+    $('agentHint').textContent = [
+      r.name,
+      r.label,
+      r.auth !== 'ready' && r.login,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  })
   function fillGoal(settings) {
+    $('projectAgent').value = settings.agent
+    cliHint()
     $('output').value = settings.output
     $('purpose').value = settings.purpose || ''
     $('outputHint').textContent =
       $('output').selectedOptions[0]?.dataset.hint || ''
   }
-  $('output').onchange = $('purpose').oninput = () => {
-    goalChanged = true
-    $('outputHint').textContent = $('output').selectedOptions[0].dataset.hint
-    text.oninput()
-  }
+  $('projectAgent').onchange =
+    $('output').onchange =
+    $('purpose').oninput =
+      () => {
+        cliHint()
+        goalChanged = true
+        $('outputHint').textContent =
+          $('output').selectedOptions[0].dataset.hint
+        text.oninput()
+      }
   const status = (s, bad = false) => {
     $('message').textContent = s
     $('footer').classList.toggle('bad', bad)
@@ -347,11 +375,15 @@ function client(token, compose, setupEvidence, makeIndicator, requestStatus) {
     $('form').replaceChildren()
     for (const [key, title, list] of [
       ['loading', '로딩 방식', ['auto', 'skeleton', 'spinner', 'previous']],
-      ['agent', '에이전트', ['codex', 'claude']],
+
       ['model', '모델'],
       ['reasoning', '추론 강도', ['minimal', 'low', 'medium', 'high', 'xhigh']],
       ['strategy', '전략', ['economy', 'balanced', 'quality', 'custom']],
     ]) {
+      if (key === 'reasoning' && !['codex', 'claude'].includes(settings.agent))
+        continue
+      if (key === 'reasoning' && settings.agent === 'claude')
+        list.splice(0, list.length, 'low', 'medium', 'high')
       const label = el('label', title, $('form'))
       const field = el(list ? 'select' : 'input', '', label)
       if (list)
@@ -1082,7 +1114,7 @@ function client(token, compose, setupEvidence, makeIndicator, requestStatus) {
     await render(initial, initial.nodes.find((p) => p.qa)?.id)
   })
 }
-export function html(nonce, compose = false) {
+export function html(nonce, compose = false, root) {
   return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IntentFrame Studio</title><style>${theme}${historyTheme}${studioTheme}${goalStyle}#goal[hidden]{display:none}#prototype{color:#82410e;background:#fff2da;padding:12px;border-radius:8px;line-height:1.6}</style><body>
 <header><strong><span aria-hidden="true">[ ]</span>IntentFrame Studio</strong><b id="project"></b><small id="framework"></small><span id="headline" role="status"></span><button class="primary" id="next" hidden></button></header>
 <main>
@@ -1093,7 +1125,7 @@ export function html(nonce, compose = false) {
 <p id="summary" hidden></p>
 <p id="prototype" hidden></p><details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
 <details id="brief"><summary id="file">요구사항</summary>
-<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields()}<div class="row"><label for="request">어떤 기능이 필요한가요?</label><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></div><textarea id="request" placeholder="예: 이메일로 로그인하고 원래 보던 페이지로 돌아가게 해 주세요."></textarea></div><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div class="attachments"><div id="linked"></div><div class="row"><select id="kind" aria-label="자료 종류"><option value="design">디자인</option><option value="plan">기획</option><option value="references">참고</option></select><input id="attachments" aria-label="자료 첨부" type="file" multiple></div><small>파일당 최대 20MB · 구현 시 텍스트와 디자인 이미지(Codex)가 AI에 전달됩니다.</small><small>요구사항과 첨부는 Git에 커밋하면 공유됩니다. 저장 이력과 QA 기록은 로컬에 남습니다.</small></div></section>
+<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields(root)}<div class="row"><label for="request">어떤 기능이 필요한가요?</label><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></div><textarea id="request" placeholder="예: 이메일로 로그인하고 원래 보던 페이지로 돌아가게 해 주세요."></textarea></div><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div class="attachments"><div id="linked"></div><div class="row"><select id="kind" aria-label="자료 종류"><option value="design">디자인</option><option value="plan">기획</option><option value="references">참고</option></select><input id="attachments" aria-label="자료 첨부" type="file" multiple></div><small>파일당 최대 20MB · 구현 시 텍스트와 디자인 이미지(Codex)가 AI에 전달됩니다.</small><small>요구사항과 첨부는 Git에 커밋하면 공유됩니다. 저장 이력과 QA 기록은 로컬에 남습니다.</small></div></section>
 <aside id="inspector"><h2>적용 설정</h2><div id="form" class="inspector"></div><div id="limits"></div><h2>실행 기록</h2><div id="history"></div></aside>
 <div class="row actions"><button id="run" hidden>이 페이지만 실행</button><button id="check">검증</button><button id="save">저장</button></div></fieldset></details>
 <style>
