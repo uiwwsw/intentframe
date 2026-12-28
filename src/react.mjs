@@ -15,7 +15,11 @@ export const reactFiles = {
 </html>`,
   'src/main.tsx': `import React from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
+import Home from './App.tsx';
+const pages = import.meta.glob<{default: React.ComponentType}>('./pages/**/index.tsx', { eager:true });
+const route = decodeURIComponent(location.pathname).replace(/\\/$/, '');
+const App = route ? pages['./pages'+route+'/index.tsx']?.default : Home;
+if (!App) throw new Error('Unknown page');
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
@@ -83,8 +87,8 @@ export default function App() {
             paddingLeft: 0,
             color: '#475569'
           }}>
-            <li style={{ marginBottom: '0.5rem' }}>Edit the brief in routes/home/page.md.</li>
-            <li style={{ marginBottom: '0.5rem' }}>Update the layout in src/App.tsx.</li>
+            <li style={{ marginBottom: '0.5rem' }}>Edit the brief in routes/page.md.</li>
+            <li style={{ marginBottom: '0.5rem' }}>Update the layout in .intentframe/app/src/.</li>
           </ul>
         </details>
       </div>

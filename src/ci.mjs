@@ -17,9 +17,9 @@ jobs:
       - name: Check scope against the base revision
         env:
           BASE: \${{ github.event.pull_request.base.sha }}
-          SCOPE: \${{ vars.INTENT_SCOPE || 'routes/home' }}
+          SCOPE: \${{ vars.INTENT_SCOPE || 'routes' }}
         run: |
-          git archive "$BASE" .intentframe | tar -x -C "$RUNNER_TEMP"
+          git archive "$BASE" .intentframe/bin .intentframe/src | tar -x -C "$RUNNER_TEMP"
           node "$RUNNER_TEMP/.intentframe/bin/intent.mjs" plan --base "$BASE" --scope "$SCOPE"
       - run: npm ci --ignore-scripts
       - run: npm run build

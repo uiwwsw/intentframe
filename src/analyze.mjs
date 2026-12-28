@@ -1,9 +1,17 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { dirname, posix } from 'node:path'
-import { parse } from './spec.mjs'
-import { digest, files, safe } from './guard.mjs'
+import { loadProject, readDocument } from './config.mjs'
+import {
+  digest,
+  files,
+  safe,
+  appDir,
+  expected,
+  manifestFile,
+  lockFile,
+} from './guard.mjs'
 
-const groups = ['routes', 'components', 'services', 'policies']
+const groups = ['routes']
 const idOf = (f) => f.replace(/\/page\.md$|\.md$/, '')
 const match = (s, re) => s?.match(re)?.[1]
 const clean = (s) =>
@@ -27,172 +35,196 @@ function metadata(html) {
   return result
 }
 
-export function analyze(root, config = {}) {
+export function analyze(root, config = loadProject(root)) {
   const read = (f) => readFileSync(safe(root, f), 'utf8')
   const has = (f) => existsSync(safe(root, f))
-  const errors = [],
+  const errors = [...config.errors],
     nodes = [],
     owners = new Map(),
-    paths = new Map()
-  const tracked = new Set()
-  for (const f of ['project.md', 'intent.config.ts']) if (has(f)) tracked.add(f)
-  for (const group of groups)
-    for (const file of files(root, group)) {
-      if (
-        file.includes('/resources/') ||
-        !(group === 'routes' ? file.endsWith('/page.md') : file.endsWith('.md'))
-      )
-        continue
-      const id = idOf(file),
-        fields = parse(read(file)),
-        status = {},
-        resources = []
-      const node = {
-        id,
-        file,
-        fields,
-        status,
-        resources,
-        dependencies: (fields.dependencies ?? []).map(idOf),
-      }
-      nodes.push(node)
-      tracked.add(file)
-      function problem(key, state, message) {
+    paths = new Map(),
+    pending = []
+  const manifest = JSON.parse(read(manifestFile))
+  if (config.adapter !== 'custom' && config.adapter !== manifest.framework)
+    errors.push('Framework changed. Migrate implementation and manifest first.')
+  const tracked = new Set(['intent.md', manifestFile])
+  const shared = (file) =>
+    file.startsWith('routes/_shared/') &&
+    file.endsWith('.md') &&
+    !file.includes('/resources/')
+  const briefs = files(root, 'routes').filter(
+    (f) => shared(f) || (!f.includes('/resources/') && f.endsWith('/page.md')),
+  )
+  for (const file of ['intent.md', ...briefs]) {
+    const global = file === 'intent.md'
+    const id = global ? 'project' : idOf(file)
+    const doc = global
+      ? config
+      : readDocument(read(file), file, config.settings)
+    if (!global) errors.push(...doc.errors)
+    const fields = doc.fields,
+      status = {},
+      resources = []
+    if (fields.owns) errors.push(file + ' Ownership belongs in the manifest')
+    const managed = Object.hasOwn(manifest.owners, id)
+      ? manifest.owners[id]
+      : shared(file) || global
+        ? []
+        : expected(id, config.adapter)
+    fields.owns = managed.map((f) => {
+      safe(safe(root, appDir), f)
+      return appDir + '/' + f
+    })
+    const node = {
+      id,
+      file,
+      fields,
+      status,
+      resources,
+      settings: doc.settings,
+      overrides: doc.own,
+      dependencies: (fields.dependencies ?? []).map(idOf),
+    }
+    nodes.push(node)
+    tracked.add(file)
+    function problem(key, state, message) {
+      status[key] = state
+      errors.push(id + ' ' + state + ' ' + key + ': ' + message)
+    }
+    for (const key of Object.keys(fields)) status[key] = 'Provided'
+    for (const key of ['conflict', 'missing', '충돌', '누락'])
+      if (fields[key]?.length)
+        problem(
+          key,
+          ['missing', '누락'].includes(key) ? 'Missing' : 'Conflict',
+          fields[key].join(', '),
+        )
+    if (fields.inferred || fields['추론']) status.inferred = 'Inferred'
+    function required(key) {
+      if (!fields[key]?.length) problem(key, 'Missing', 'required')
+    }
+    function single(key, fallback, state = 'Default') {
+      if (!fields[key]?.length && fallback) {
+        fields[key] = [fallback]
         status[key] = state
-        errors.push(id + ' ' + state + ' ' + key + ': ' + message)
       }
-      for (const key of Object.keys(fields)) status[key] = 'Provided'
-      for (const key of ['conflict', 'missing', '충돌', '누락'])
-        if (fields[key]?.length)
-          problem(
-            key,
-            ['missing', '누락'].includes(key) ? 'Missing' : 'Conflict',
-            fields[key].join(', '),
-          )
-      if (fields.inferred || fields['추론']) status.inferred = 'Inferred'
-      function required(key) {
-        if (!fields[key]?.length) problem(key, 'Missing', 'required')
-      }
-      function single(key, fallback, state = 'Default') {
-        if (!fields[key]?.length && fallback) {
-          fields[key] = [fallback]
-          status[key] = state
-        }
-        required(key)
-        if (new Set(fields[key]).size > 1)
-          problem(key, 'Conflict', fields[key].join(' / '))
-        return fields[key]?.[0]
-      }
-      for (const key of [
-        'requirements',
-        'design',
-        'api',
-        'policy',
-        'references',
-        'acceptance',
-      ]) {
-        for (const value of fields[key] ?? []) {
-          const links = [...value.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map(
-            (m) => m[1],
-          )
-          for (const ref of links.length
-            ? links
-            : [value.replace(/^[^:]+:\s+(?=https?:\/\/|\.\/)/, '')]) {
-            if (/^https?:\/\//i.test(ref)) {
-              try {
-                new URL(ref)
-                resources.push({ key, url: ref })
-              } catch {
-                problem(key, 'Conflict', 'invalid URL ' + ref)
-              }
-            } else if (
-              /^(?:\.{1,2}\/|assets\/|resources\/|routes\/|components\/|policies\/|services\/)/.test(
-                ref,
+      required(key)
+      if (new Set(fields[key]).size > 1)
+        problem(key, 'Conflict', fields[key].join(' / '))
+      return fields[key]?.[0]
+    }
+    for (const key of [
+      'requirements',
+      'design',
+      'plan',
+      'api',
+      'policy',
+      'references',
+      'acceptance',
+    ]) {
+      for (const value of fields[key] ?? []) {
+        const links = [...value.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map(
+          (m) => m[1],
+        )
+        for (const ref of links.length
+          ? links
+          : [value.replace(/^[^:]+:\s+(?=https?:\/\/|\.\/)/, '')]) {
+          if (/^https?:\/\//i.test(ref)) {
+            try {
+              new URL(ref)
+              resources.push({ key, url: ref })
+            } catch {
+              problem(key, 'Conflict', 'invalid URL ' + ref)
+            }
+          } else if (
+            /^(?:\.{1,2}\/|assets\/|resources\/|routes\/|components\/|policies\/|services\/)/.test(
+              ref,
+            )
+          ) {
+            const path = posix.normalize(
+              /^(?:\.|resources\/)/.test(ref)
+                ? posix.join(dirname(file), ref)
+                : ref,
+            )
+            if (!has(path)) problem(key, 'Missing', path)
+            else {
+              resources.push({ key, file: path })
+              tracked.add(path)
+              if (
+                path.endsWith('.md') &&
+                !path.includes('/resources/') &&
+                briefs.includes(path)
               )
-            ) {
-              const path = posix.normalize(
-                /^(?:\.|resources\/)/.test(ref)
-                  ? posix.join(dirname(file), ref)
-                  : ref,
-              )
-              if (!has(path)) problem(key, 'Missing', path)
-              else {
-                resources.push({ key, file: path })
-                tracked.add(path)
-                if (
-                  path.endsWith('.md') &&
-                  !path.includes('/resources/') &&
-                  groups.includes(path.split('/')[0])
-                )
-                  node.dependencies.push(idOf(path))
-              }
+                node.dependencies.push(idOf(path))
             }
           }
         }
       }
-      for (const owned of fields.owns ?? []) {
-        if (!has(owned)) problem('owns', 'Missing', owned)
-        else tracked.add(owned)
-        if (owners.has(owned))
-          problem(
-            'owns',
-            'Conflict',
-            owned + ' also owned by ' + owners.get(owned),
+    }
+    for (const owned of fields.owns ?? []) {
+      if (!has(owned)) pending.push({ id, file: owned })
+      else tracked.add(owned)
+      if (owners.has(owned))
+        problem(
+          'owns',
+          'Conflict',
+          owned + ' also owned by ' + owners.get(owned),
+        )
+      owners.set(owned, id)
+    }
+    if (global || shared(file)) continue
+    if (!fields.requirements?.length && fields.heading)
+      fields.requirements = fields.heading
+    required('requirements')
+    const path = single('path', id === 'routes' ? '/' : id.slice(6), 'Inferred')
+    if (!/^\/(?:[\p{L}\p{N}_~\[\]-]+(?:\/[\p{L}\p{N}_~\[\]-]+)*)?$/u.test(path))
+      problem('path', 'Conflict', path)
+    if (paths.has(path))
+      problem('path', 'Conflict', 'also used by ' + paths.get(path))
+    paths.set(path, id)
+    const explicitTitle = fields.title?.length
+    const title = single(
+      'title',
+      fields.heading?.[0] ?? fields.requirements?.[0]?.slice(0, 65) ?? path,
+      'Inferred',
+    )
+    const visibility = single('visibility', 'public')
+    const priv = /^(private|비공개( 페이지)?|회원 전용)$/i.test(visibility)
+    if (!priv && !/^(public|공개( 페이지)?)$/i.test(visibility))
+      problem('visibility', 'Conflict', visibility)
+    const indexing = single('robots', priv ? 'noindex' : 'index')
+    const robots =
+      { 허용: 'index', '허용하지 않음': 'noindex', 비허용: 'noindex' }[
+        indexing
+      ] ?? indexing
+    if (!['index', 'noindex'].includes(robots) || (priv && robots === 'index'))
+      problem('robots', 'Conflict', indexing)
+    const description = fields.description?.length
+      ? single('description')
+      : undefined
+    if (!fields.design?.length) {
+      fields.design = config.fields.design ?? ['Use project styles']
+      status.design = 'Default'
+    }
+    if (config.adapter === 'vanilla' && status.path !== 'Conflict') {
+      const entry =
+        appDir + '/src' + path + (path === '/' ? '' : '/') + 'index.html'
+      if (!fields.owns?.includes(entry)) problem('owns', 'Missing', entry)
+      if (has(entry)) {
+        const meta = metadata(read(entry))
+        for (const [key, want] of Object.entries({
+          title: explicitTitle ? title : undefined,
+          description,
+          robots,
+        })) {
+          if (
+            want &&
+            (meta[key] ?? (key === 'robots' ? 'index' : undefined)) !== want
           )
-        owners.set(owned, id)
-      }
-      if (group !== 'routes') continue
-      for (const key of ['requirements', 'acceptance', 'owns']) required(key)
-      const path = single(
-        'path',
-        id === 'routes/home' ? '/' : id.slice(6),
-        'Inferred',
-      )
-      if (!/^\/(?:[\p{L}\p{N}_~-]+(?:\/[\p{L}\p{N}_~-]+)*)?$/u.test(path))
-        problem('path', 'Conflict', path)
-      if (paths.has(path))
-        problem('path', 'Conflict', 'also used by ' + paths.get(path))
-      paths.set(path, id)
-      const title = single('title')
-      const visibility = single('visibility', 'public')
-      const priv = /^(private|비공개( 페이지)?|회원 전용)$/i.test(visibility)
-      if (!priv && !/^(public|공개( 페이지)?)$/i.test(visibility))
-        problem('visibility', 'Conflict', visibility)
-      const indexing = single('robots', priv ? 'noindex' : 'index')
-      const robots =
-        { 허용: 'index', '허용하지 않음': 'noindex', 비허용: 'noindex' }[
-          indexing
-        ] ?? indexing
-      if (
-        !['index', 'noindex'].includes(robots) ||
-        (priv && robots === 'index')
-      )
-        problem('robots', 'Conflict', indexing)
-      const description =
-        robots === 'index' ? single('description') : fields.description?.[0]
-      if (!fields.design?.length) {
-        fields.design = ['Use project styles']
-        status.design = 'Default'
-      }
-      if (config.adapter === 'vanilla' && status.path !== 'Conflict') {
-        const entry = 'src' + path + (path === '/' ? '' : '/') + 'index.html'
-        if (!fields.owns?.includes(entry)) problem('owns', 'Missing', entry)
-        if (has(entry)) {
-          const meta = metadata(read(entry))
-          for (const [key, want] of Object.entries({
-            title,
-            description,
-            robots,
-          })) {
-            if (
-              want &&
-              (meta[key] ?? (key === 'robots' ? 'index' : undefined)) !== want
-            )
-              problem(key, 'Conflict', entry + ' metadata differs')
-          }
+            problem(key, 'Conflict', entry + ' metadata differs')
         }
       }
     }
+  }
   if (!paths.size) errors.push('Missing routes/*/page.md')
   const byId = new Map(nodes.map((n) => [n.id, n]))
   const done = new Set(),
@@ -214,19 +246,17 @@ export function analyze(root, config = {}) {
   }
   nodes.forEach((n) => visit(n.id))
   if (config.adapter !== 'custom')
-    for (const file of files(root, 'src')) {
+    for (const file of files(root, appDir + '/src')) {
       if (!owners.has(file)) errors.push('Unowned implementation: ' + file)
     }
   const lock = Object.fromEntries(
     [...tracked].sort().map((file) => [file, digest(root, file)]),
   )
-  const previous = has('intent.lock.json')
-    ? JSON.parse(read('intent.lock.json'))
-    : {}
+  const previous = has(lockFile) ? JSON.parse(read(lockFile)) : {}
   const drift = [
     ...new Set([...Object.keys(previous), ...Object.keys(lock)]),
   ].filter((f) => previous[f] !== lock[f])
-  return { nodes, errors, drift, lock }
+  return { nodes, errors, drift, lock, pending, settings: config.settings }
 }
 
 export function impact(report, target) {
@@ -243,12 +273,13 @@ export function impact(report, target) {
         (i) =>
           i === node.id ||
           files.includes(i) ||
-          ['project.md', 'intent.config.ts'].includes(i),
+          ['intent.md', manifestFile].includes(i),
       )
     )
       ids.add(node.id)
   }
   if (target && !ids.size) throw Error('Unknown target: ' + target)
+  if (ids.has('project')) for (const n of report.nodes) ids.add(n.id)
   for (const id of ids)
     for (const n of report.nodes) if (n.dependencies.includes(id)) ids.add(n.id)
   return [...ids]

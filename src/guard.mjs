@@ -5,7 +5,14 @@ import { resolve, relative, sep } from 'node:path'
 
 export function safe(root, file) {
   const parts = file.split('/')
-  if (parts.some((p) => !p || p.startsWith('.') || /[\\:\0]/.test(p)))
+  if (
+    parts.some(
+      (p, i) =>
+        !p ||
+        (p.startsWith('.') && !(i === 0 && p === '.intentframe')) ||
+        /[\\:\0]/.test(p),
+    )
+  )
     throw Error('Unsafe path: ' + file)
   let path = root
   for (const part of parts) {
@@ -62,31 +69,51 @@ export function changes(root, base) {
 }
 
 // PR scope comes from the trusted invocation, never a file in the proposed change.
-export function enforce(root, base, scope, parse) {
+export const appDir = '.intentframe/app'
+export const manifestFile = '.intentframe/manifest.json'
+export const lockFile = '.intentframe/intent.lock.json'
+
+export function expected(id, framework) {
+  const path = id.slice('routes'.length)
+  if (framework === 'vanilla') return ['src' + path + '/index.html']
+  if (framework === 'next') return ['src/app' + path + '/page.tsx']
+  if (framework === 'react')
+    return [path ? 'src/pages' + path + '/index.tsx' : 'src/App.tsx']
+  return []
+}
+
+export function enforce(root, base, scope) {
   if (!base || !scope) throw Error('Supply both --base and --scope')
   const { paths, read } = changes(root, base)
-  const allowed = new Set(['intent.lock.json'])
-  const prefixes = ['changes/']
+  const manifest = JSON.parse(read(manifestFile))
+  const allowed = new Set([lockFile])
+  const assetDirs = []
   for (const id of scope.split(',')) {
-    if (
-      !/^(routes|components|services|policies)\/[\w-]+(?:\/[\w-]+)*$/.test(id)
-    )
+    if (!/^routes(?:\/[\p{L}\p{N}_\[\]-]+)*$/u.test(id))
       throw Error('Invalid scope ' + id)
-    const spec = id + (id.startsWith('routes/') ? '/page.md' : '.md')
-    const before = parse(read(spec))
-    const after = parse(readFileSync(safe(root, spec), 'utf8'))
-    if (JSON.stringify(before.owns) !== JSON.stringify(after.owns))
-      throw Error('Ownership changed: ' + id)
+    const shared = id.startsWith('routes/_shared/')
+    const spec = id + (shared ? '.md' : '/page.md')
+    read(spec)
     allowed.add(spec)
-    prefixes.push(id + '/resources/')
-    for (const file of before.owns ?? []) {
-      safe(root, file)
-      allowed.add(file)
+    assetDirs.push(id + '/')
+    for (const f of Object.hasOwn(manifest.owners, id)
+      ? manifest.owners[id]
+      : shared
+        ? []
+        : expected(id, manifest.framework)) {
+      safe(safe(root, appDir), f)
+      allowed.add(appDir + '/' + f)
     }
   }
-  const blocked = paths.filter(
-    (p) => !allowed.has(p) && !prefixes.some((dir) => p.startsWith(dir)),
-  )
+  const blocked = paths.filter((p) => {
+    if (allowed.has(p) || p.startsWith('.intentframe/changes/')) return false
+    return !assetDirs.some(
+      (d) =>
+        p.startsWith(d) &&
+        !p.endsWith('/page.md') &&
+        (!p.slice(d.length).includes('/') || p.startsWith(d + 'resources/')),
+    )
+  })
   if (blocked.length) throw Error('Outside scope: ' + blocked.join(', '))
   return paths
 }

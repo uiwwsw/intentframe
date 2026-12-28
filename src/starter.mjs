@@ -1,46 +1,4 @@
 export const starter = {
-  'routes/home/page.md': `# IntentFrame
-
-## Basic
-
-- Path: /
-- Title: IntentFrame
-- Description: A minimal vanilla JavaScript framework for building intent-driven web applications
-- Robots: index
-- Visibility: public
-
-## Requirements
-
-- Vanilla JavaScript (no external dependencies)
-- Responsive design
-- Accessible interactive components
-
-## Design
-
-Clean, minimal aesthetic with focus on usability.
-
-## Owns
-
-- src/index.html
-- src/style.css
-
-## Acceptance
-
-- HTML \`<title>IntentFrame</title>\` matches page.md title
-- Meta description and robots tag present and correct
-- No external dependencies
-- Functional button toggling "Next steps" panel via inline JS
-
-## Implementation
-
-The welcome page should feature:
-- Clear headline introducing IntentFrame
-- Brief description of the framework
-- Call-to-action button
-- Collapsible "Next steps" panel that reveals additional information when clicked
-- Mobile-responsive layout
-- Keyboard-accessible navigation
-`,
   'src/index.html': `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -61,7 +19,7 @@ The welcome page should feature:
     <section id="next-steps" hidden>
       <h2>Next Steps</h2>
       <ul>
-        <li>Create your first route in <code>routes/home/page.md</code></li>
+        <li>Create your first route in <code>routes/page.md</code></li>
         <li>Run the development server to see your changes</li>
         <li>Build and deploy your application</li>
       </ul>
@@ -166,23 +124,4 @@ code {
     font-size: 1.5rem;
   }
 }`,
-  'project.md': `# IntentFrame Starter
-
-A minimal vanilla JavaScript framework for building intent-driven web applications.
-
-## Overview
-
-IntentFrame is a lightweight framework that focuses on creating web applications driven by user intent. This starter provides a basic welcome page demonstrating key concepts.
-
-## Structure
-
-\`src/\` - Application source files
-\`routes/\` - Page content and routing
-
-## Getting Started
-
-1. Open \`src/index.html\` in a browser
-2. Click the "Show Next Steps" button
-3. Use screen reader navigation or keyboard tab to test accessibility
-`,
 }

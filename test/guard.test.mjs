@@ -38,48 +38,47 @@ test('base ownership, untracked edits and escalation', (t) => {
     '-qm',
     'Base',
   )
-  const check = () => enforce(root, 'HEAD', 'routes/home', parse)
-  appendFileSync(join(root, 'src/style.css'), '\n')
-  assert.deepEqual(check(), ['src/style.css'])
-  writeFileSync(join(root, 'services/other.md'), '# Other')
+  const check = () => enforce(root, 'HEAD', 'routes', parse)
+  appendFileSync(join(root, '.intentframe/app/src/style.css'), '\n')
+  assert.deepEqual(check(), ['.intentframe/app/src/style.css'])
+  writeFileSync(join(root, 'other.md'), '# Other')
   assert.throws(check, /Outside scope/)
-  appendFileSync(
-    join(root, 'routes/home/page.md'),
-    '\n## Owns\n- services/other.md',
-  )
-  assert.throws(check, /Ownership changed/)
+  rmSync(join(root, 'other.md'))
+  appendFileSync(join(root, '.intentframe/manifest.json'), ' ')
+  assert.throws(check, /Outside scope/)
 })
 test('graph impact, mixed references, default and conflict states', (t) => {
   const root = app(t)
-  const report = () => analyze(root, { adapter: 'vanilla' })
+  const report = () => analyze(root)
   const add = (file, data) => appendFileSync(join(root, file), data)
-  add('services/login.md', '## Requirements\nLog in')
-  add('components/header.md', '## Dependencies\n- services/login.md')
+  mkdirSync(join(root, 'routes/_shared'))
+  add('routes/_shared/login.md', '## Requirements\nLog in')
+  add('routes/_shared/header.md', '## Dependencies\n- routes/_shared/login.md')
   add(
-    'routes/home/page.md',
-    '\n## Dependencies\n- components/header.md\n## Design\n- ./resources/start.png\n- [UI](https://figma.com/file/example)',
+    'routes/page.md',
+    '\n## Dependencies\n- routes/_shared/header.md\n## Design\n- ./start.png\n- [UI](https://figma.com/file/example)',
   )
   assert.match(report().errors.join(), /Missing design/)
-  add('routes/home/resources/start.png', 'example')
+  add('routes/start.png', 'example')
   const state = report()
   assert.deepEqual(state.errors, [])
-  assert.deepEqual(impact(state, 'services/login'), [
-    'services/login',
-    'components/header',
-    'routes/home',
+  assert.deepEqual(impact(state, 'routes/_shared/login'), [
+    'routes/_shared/login',
+    'routes/_shared/header',
+    'routes',
   ])
-  assert.equal(state.nodes[0].resources.length, 2)
-  add('services/login.md', '\n## Dependencies\ncomponents/header.md')
-  add('routes/home/page.md', '\n## Basic\n- Title: Other')
+  assert.equal(state.nodes.find((n) => n.id === 'routes').resources.length, 2)
+  add('routes/_shared/login.md', '\n## Dependencies\nroutes/_shared/header.md')
+  add('routes/page.md', '\n## Basic\n- Title: Other')
   assert.match(report().errors.join(), /cycle/)
   assert.match(report().errors.join(), /Conflict title/)
 })
 test('static preview handles missing and malformed requests, rejects links and unmanaged output', async (t) => {
   const root = app(t)
-  const server = await serve(root, 0)
+  const server = await serve(join(root, '.intentframe/app'), 0)
   t.after(() => server.close())
   const url = 'http://127.0.0.1:' + server.address().port
-  symlinkSync(join(root, 'routes'), join(root, 'src/leak'))
+  symlinkSync(join(root, 'routes'), join(root, '.intentframe/app/src/leak'))
   for (const path of [
     '/missing',
     '/%zz',
@@ -88,10 +87,10 @@ test('static preview handles missing and malformed requests, rejects links and u
   ])
     assert.equal((await fetch(url + path)).status, 404)
   assert.match(await (await fetch(url)).text(), /<title>IntentFrame/)
-  assert.throws(() => build(root), /Unsupported/)
-  rmSync(join(root, 'src/leak'))
-  mkdirSync(join(root, 'dist'))
-  assert.throws(() => build(root), /Unmanaged/)
+  assert.throws(() => build(join(root, '.intentframe/app')), /Unsupported/)
+  rmSync(join(root, '.intentframe/app/src/leak'))
+  mkdirSync(join(root, '.intentframe/app/dist'))
+  assert.throws(() => build(join(root, '.intentframe/app')), /Unmanaged/)
 })
 test('custom adapter runs verification before the build', (t) => {
   const root = app(t)
@@ -100,14 +99,12 @@ test('custom adapter runs verification before the build', (t) => {
     '-e',
     "require('node:fs').appendFileSync('order','" + key + "')",
   ]
-  const config = {
-    adapter: 'custom',
-    verify: cmd('check'),
-    build: cmd('build'),
-  }
   writeFileSync(
-    join(root, 'intent.config.ts'),
-    'export default ' + JSON.stringify(config),
+    join(root, 'intent.md'),
+    'framework = custom\nverify = ' +
+      JSON.stringify(cmd('check')) +
+      '\nbuild = ' +
+      JSON.stringify(cmd('build')),
   )
   const run = (...args) =>
     execFileSync(process.execPath, ['.intentframe/bin/intent.mjs', ...args], {
@@ -115,5 +112,110 @@ test('custom adapter runs verification before the build', (t) => {
     })
   run('sync', '--accept')
   run('build')
-  assert.equal(readFileSync(join(root, 'order'), 'utf8'), 'checkbuild')
+  assert.equal(
+    readFileSync(join(root, '.intentframe/app/order'), 'utf8'),
+    'checkbuild',
+  )
+})
+
+import { runAgent, usage } from '../src/agent.mjs'
+import { progress, saveQA } from '../src/qa.mjs'
+test('one-line brief is valid and pending until implementation; settings reach provider', (t) => {
+  const root = app(t)
+  for (const file of [
+    'src',
+    'changes',
+    'components',
+    'services',
+    'policies',
+    'assets',
+    'intent.config.ts',
+    'project.md',
+  ])
+    assert.throws(() => readFileSync(join(root, file)), /ENOENT/)
+  mkdirSync(join(root, 'routes/login'))
+  const path = join(root, 'routes/login/page.md')
+  writeFileSync(path, '로그인 페이지임.')
+  const report = analyze(root)
+  assert.deepEqual(report.errors, [])
+  assert.equal(report.pending[0].id, 'routes/login')
+  assert.equal(
+    report.nodes.find((n) => n.id === 'routes/login').fields.path[0],
+    '/login',
+  )
+  appendFileSync(
+    path,
+    '\nagent = claude\nreasoning = high\nmodel = example\nbudget = $2\n',
+  )
+  const output = '.intentframe/app/src/login/index.html'
+  let count = 0
+  const invoke = (agent, args, opts) => {
+    assert.equal(agent, 'claude')
+    assert.deepEqual(args.slice(-6), [
+      '--model',
+      'example',
+      '--effort',
+      'high',
+      '--max-budget-usd',
+      '2',
+    ])
+    assert.equal(JSON.parse(opts.input).files[output], null)
+    count++
+    return {
+      status: 0,
+      stdout: JSON.stringify({
+        result: JSON.stringify({ files: { [output]: '<main>Login</main>' } }),
+        total_cost_usd: 2,
+        usage: { input_tokens: 120, output_tokens: 20 },
+        modelUsage: { example: {} },
+      }),
+    }
+  }
+  const run = () => runAgent(root, 'routes/login', { execute: true, invoke })
+  assert.equal(run().applied, true)
+  assert.equal(usage(root)[0].tokens, 140)
+  assert.equal(readFileSync(join(root, output), 'utf8'), '<main>Login</main>')
+  assert.throws(run, /Budget exhausted/)
+  assert.equal(count, 1)
+  assert.deepEqual(analyze(root).pending, [])
+})
+test('agent proposal cannot target another route or project config', (t) => {
+  const root = app(t)
+  const invoke = () => ({
+    status: 0,
+    stdout: JSON.stringify({
+      item: {
+        type: 'agent_message',
+        text: JSON.stringify({ files: { 'intent.md': 'bad' } }),
+      },
+    }),
+  })
+  assert.throws(
+    () => runAgent(root, 'routes', { execute: true, invoke }),
+    /out-of-scope/,
+  )
+  assert.equal(usage(root)[0].applied, false)
+  assert.equal(usage(root)[0].tokens, null)
+})
+test('QA evidence expires when a source file changes', (t) => {
+  const root = app(t)
+  const read = () => {
+    const report = analyze(root)
+    return progress(
+      root,
+      report,
+      report.nodes.find((n) => n.id === 'routes'),
+    )
+  }
+  assert.equal(read().percent, 60)
+  saveQA(
+    root,
+    read(),
+    { capture: { width: 900, height: 600 }, checked: [0] },
+    Buffer.from('fixture'),
+  )
+  assert.equal(read().percent, 100)
+  appendFileSync(join(root, '.intentframe/app/src/style.css'), '\n')
+  assert.equal(read().percent, 40)
+  assert.equal(read().capture, undefined)
 })
