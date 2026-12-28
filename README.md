@@ -19,7 +19,7 @@ npm install -D github:uiwwsw/intentframe
 npx intent dev
 ```
 
-Start a first page in an empty project or review the migration for an existing static index.html, Vite React src/App or static Next.js App Router pages. Setup preserves source files and scripts. Describe existing behavior and acceptance criteria yourself. Add a version label and append the next request, then save to retain both revisions. Labels group requirements without creating Git releases.
+For existing projects, review editable Markdown drafts from static HTML pages, Vite React src/App or static Next.js App Router pages. Import keeps the original code and scripts intact. Run the import again from a connected page to append newly detected checks. Static analysis finds literal labels, headings, links and controls. Document dynamic content, backend behavior and business rules separately. Existing routes or setup files block the initial import to avoid overwrites.
 
 Basic mode edits prose and attachments. Advanced mode exposes Markdown, settings and a QA loading simulation. Set `loading = auto`, skeleton, spinner or previous globally or per page. Generated templates handle slow initial renders. Use window.intentFrame.load with a stable user identity and request key for scoped reuse and call window.intentFrame.reset() on account changes. Migrated apps receive loading instructions during implementation without runtime injection.
 
@@ -111,3 +111,15 @@ Run npm ci, npm run lint, npm test and npm run build. Run npm run test:studio fo
 The feature capture switch defaults to on and is saved locally for all pages and designs. It applies to the next manual or automatic capture. Review the result of each configured interaction, re-entry and, when available, failures in QA history. Turning it off keeps the checks, result logs, main screenshot, comparison and existing history. Manual acceptance items and random actions do not produce individual screenshots.
 
 Select required checks per design and run to persist them locally. Recapture clears manual sign-off. Strict pixel comparison checks every original RGBA pixel including antialiasing and rejects downscaled designs. An opt-in correction loop makes up to three paid attempts, stopping on an exact match or execution error. The 50-action monkey test uses offline keyboard, scrolling and button actions after rendering and logs the seed and sequence. Use test data. Required plan checks extract up to ten button scenarios from local Markdown or text plans up to 1 MB each. Write one per line, such as `Open → Settings → Open`. The optional third label is checked on re-entry. Missing or unsupported scenarios cannot satisfy the requirement.
+
+## Verification and handoff
+
+Studio stores versioned criteria and browser checks as JSON under .intentframe/requirements and .intentframe/tests. Planning, implementation and review can each send code, briefs and screenshots to the selected provider and incur charges. Generated browser programs only allow same-origin GET and HEAD requests. Missing evidence stays unverified. Manual sign-off applies to one version.
+
+Set `mode = manual` in intent.md or page.md to skip automated planning, review and repairs. Use `reviewer = off` to skip the review call alone. Automatic repair defaults to three attempts and stops on regression or stalled progress. Set `maxRepairAttempts` from 0 to 5.
+
+Run `npx intent test routes` to replay saved checks without AI. Passing checks can still leave uncovered requirements. Export revision history and open items with `npx intent handoff routes > handoff.json` and import with `npx intent restore routes --accept < handoff.json`. Optional `--evidence` includes potentially sensitive screenshots. Verify imported work again. For scaffolded projects, preview runtime updates with the newly installed CLI's `intent upgrade`, then run `intent upgrade --accept`.
+
+## Connect an MCP client
+
+Copy the JSON from Studio project settings or run `npx intent mcp-config`. Add the intentframe entry to your client's mcpServers. Keep machine-specific paths out of version control. The local stdio server exposes read-only `list_pages`, `get_requirements` and `get_changes` tools. Connected clients can see requirement text, verification reasons and the latest 20 change requests for a selected page.

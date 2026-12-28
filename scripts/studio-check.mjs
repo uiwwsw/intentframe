@@ -80,9 +80,27 @@ try {
     const setupServer = await studio(dir, 0)
     try {
       await page.goto('http://127.0.0.1:' + setupServer.address().port)
+      if (existing) {
+        const draft = page.locator('textarea[name="routes"]')
+        assert.match(await draft.inputValue(), /Original/)
+        await draft.fill(
+          (await draft.inputValue()).replace(
+            '## 요구사항',
+            '## 요구사항\n- 이전 동작 유지',
+          ),
+        )
+      }
       await page
-        .getByText(existing ? '마이그레이션 시작' : '시작하기', { exact: true })
+        .getByText(existing ? 'Markdown으로 가져오기' : '시작하기', {
+          exact: true,
+        })
         .click()
+      if (existing) await page.locator('#request').waitFor()
+      if (existing)
+        assert.match(
+          readFileSync(join(dir, 'routes/page.md'), 'utf8'),
+          /이전 동작 유지/,
+        )
       await page.locator('#request').fill('첫 기능')
       await page.locator('#version').fill('1.1')
       await page.locator('#extend').click()
@@ -99,8 +117,23 @@ try {
         .locator('#savedBriefs pre')
         .filter({ hasText: '[버전 1.1]' })
         .waitFor()
-      if (existing)
+      if (existing) {
         assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), app)
+        await page
+          .locator('#tree button')
+          .filter({ hasText: '프로젝트 설정' })
+          .click()
+        await page.locator('#mcp summary').click()
+        await page.waitForFunction(() =>
+          document.querySelector('#mcpText').value.includes('mcpServers'),
+        )
+        assert.equal(
+          JSON.parse(
+            await page.locator('#mcpText').inputValue(),
+          ).mcpServers.intentframe.args.at(-1),
+          dir,
+        )
+      }
     } finally {
       setupServer.close()
     }
@@ -174,7 +207,12 @@ try {
   await page.locator('#checks input:enabled').check()
   await page.getByText('전체 100% (5/5)').waitFor()
   await page.reload()
-  await page.getByText('검수 완료', { exact: true }).waitFor()
+  // A manually checked acceptance line does not prove the rest of the brief.
+  await page.locator('#headline[data-phase=qa]').waitFor()
+  await page
+    .locator('#requirementsProgress summary')
+    .filter({ hasText: '0%' })
+    .waitFor()
   await page.locator('#tree button').last().click()
   await page.locator('#file').click()
   await page.locator('#advanced').click()
@@ -274,10 +312,19 @@ try {
     join(mock, 'codex'),
     `#!${process.execPath}
   const input=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+  if(input.role==='plan'||input.role==='review'){
+    const items=input.verification.map(({id})=>input.role==='review'
+      ? {id,status:'pass',reason:'fixture reviewed'}
+      : {id,criteria:[{title:'visible result',steps:input.page.trim()==='Sign in'?[['show','Signin']]:[]}]})
+    console.log(JSON.stringify({item:{type:'agent_message',text:JSON.stringify({items})}}))
+    process.exit(0)
+  }
   if(input.fields.title[0]==='IntentFrame' && (process.argv.filter(x=>x==='--image').length!==(input.revisionRequest?4:3) || !Object.values(input.evidence).some(x=>x.startsWith('Keep next steps'))))process.exit(2)
   const files=Object.fromEntries(Object.entries(input.files).map(([file,text])=>[file,text||'<main>Signin</main>']))
   if(!input.rendering)process.exit(3)
-  if(input.revisionRequest?.message.includes('픽셀')){
+  if(input.page.trim()==='Sign in'){
+    for(const f of Object.keys(files)) files[f]=input.revisionRequest?'<main>Signin</main>':'<main>Broken</main>'
+  }else if(input.revisionRequest?.message.includes('픽셀')){
     const css='.intentframe/app/src/style.css'
     files[css]=files[css].split('body{background:#f2f5ff}')[0]
   }else if(input.revisionRequest){
@@ -298,14 +345,29 @@ try {
   cli.kill()
   await page.goto(await launch('dev'))
   await page.getByText('이어서 구현', { exact: true }).click()
-  await page.locator('#headline[data-phase=qa]').waitFor()
+  await page.locator('#headline[data-phase=qa]').waitFor({ timeout: 120000 })
   const history = readFileSync(join(root, '.intentframe/usage.jsonl'), 'utf8')
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
-  assert.equal(history.length, 2)
+  assert.equal(history.filter((r) => r.role === 'plan').length, 2)
+  assert.equal(history.filter((r) => r.role === 'review').length, 3)
+  assert.equal(history.filter((r) => r.applied).length, 3)
   assert.equal(new Set(history.map((r) => r.id)).size, 2)
-  assert.ok(history.every((r) => r.applied))
+  assert.ok(
+    history.filter((r) => r.role !== 'implement').every((r) => !r.applied),
+  )
+  const decisions = records(root, 'routes/signin')
+    .filter((r) => r.type === 'verification')
+    .map((r) => r.summary)
+  assert.ok(decisions.some((r) => r.failed.length && r.attempts === 0))
+  assert.ok(decisions.some((r) => r.complete && r.attempts === 1))
+  const rerun = JSON.parse(
+    run('.intentframe/bin/intent.mjs', 'test', 'routes/signin'),
+  )
+  assert.equal(rerun[0].pass, true)
+  const verification = await page.locator('#requirementsProgress').count()
+  assert.equal(verification, 1)
   assert.equal(await page.locator('#final').isVisible(), false)
   await page.locator('#qa').waitFor()
   await page.setViewportSize({ width: 1320, height: 920 })
@@ -345,7 +407,10 @@ try {
   await page.reload()
   await page.locator('#qaTab').click()
   await page.locator('#proof summary').click()
-  await page.getByText('제목을 빨갛게 바꿔 주세요', { exact: true }).waitFor()
+  await page
+    .locator('#events')
+    .getByText('제목을 빨갛게 바꿔 주세요', { exact: true })
+    .waitFor()
   const card = page
     .locator('.entry')
     .filter({ hasText: '제목을 빨갛게 바꿔 주세요' })
@@ -386,8 +451,10 @@ try {
   assert.equal(
     readFileSync(join(root, '.intentframe/usage.jsonl'), 'utf8')
       .trim()
-      .split('\n').length,
-    4,
+      .split('\n')
+      .map((s) => JSON.parse(s))
+      .filter((r) => r.applied).length,
+    5,
   )
   const pageFile = join(root, 'routes/page.md')
   const planRef = readFileSync(pageFile, 'utf8').match(
@@ -414,6 +481,7 @@ try {
     .waitFor()
   assert.ok(
     await page
+      .locator('#events')
       .getByText('제목을 빨갛게 바꿔 주세요', { exact: true })
       .isVisible(),
   )

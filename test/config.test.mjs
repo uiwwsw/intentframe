@@ -77,6 +77,38 @@ describe('config', () => {
       assert.ok(Array.isArray(result.fields.requirements))
       assert.ok(result.fields.requirements.length >= 2)
     })
+
+    it('parses new settings correctly', () => {
+      const text = `
+mode = manual
+reviewer = off
+requirementsMode = manual
+functionalTest = false
+monkeyCount = 100
+maxRepairAttempts = 5
+`
+      const result = readDocument(text, 'intent.md')
+      assert.equal(result.settings.mode, 'manual')
+      assert.equal(result.settings.reviewer, 'off')
+      assert.equal(result.settings.requirementsMode, 'manual')
+      assert.equal(result.settings.functionalTest, false)
+      assert.equal(result.settings.monkeyCount, 100)
+      assert.equal(result.settings.maxRepairAttempts, 5)
+    })
+
+    it('detects readDocument page override with third argument defaults', () => {
+      const text = 'mode = manual'
+      const base = { budget: 100, externalNetwork: 'deny' }
+      const result = readDocument(text, 'page.md', base)
+      assert.equal(result.settings.mode, 'manual')
+      assert.equal(result.settings.projectBudget, 100)
+    })
+
+    it('detects invalid values for new settings', () => {
+      const text = 'mode = invalid\nmonkeyCount = 600\nmaxRepairAttempts = 10\n'
+      const result = readDocument(text, 'intent.md')
+      assert.ok(result.errors.some((e) => e.includes('invalid value')))
+    })
   })
 
   describe('patch', () => {

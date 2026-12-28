@@ -78,7 +78,9 @@ export function evidenceUI({ $, el, task, api, render, status }) {
       execute &&
       !confirm(
         page.settings.agent +
-          '에 수정 요청, 명세, 기획서와 소스를 전송합니다. 요청과 첨부는 페이지 명세에 저장됩니다. Codex에는 시안과 현재 화면도 전송합니다. 비용이 발생할 수 있습니다. 수정 후 앱을 실행해 다시 캡처할까요?',
+          '에 요청, 명세, 기획서와 소스를 전송합니다. Codex에는 디자인과 화면 캡처도 전송합니다. 분석, 구현, 독립 검수와 최대 ' +
+          (page.settings.autoRepair ? page.settings.maxRepairAttempts : 0) +
+          '회 자동 수정에 비용이 발생할 수 있습니다. 계속할까요?',
       )
     )
       return
@@ -149,6 +151,11 @@ export function evidenceUI({ $, el, task, api, render, status }) {
       })
     }
     const names = {
+      transfer: '가져온 인계 기록',
+      analysis: '검증 기준 저장',
+      verification: '요구사항 검증',
+      verificationCapture: '캡처 없이 검사',
+      attest: '요구사항 직접 확인',
       capture: '화면 캡처',
       feedback: '수정 요청',
       review: '완료 조건 확인',
@@ -287,13 +294,27 @@ export function evidenceUI({ $, el, task, api, render, status }) {
       if (r.actual) preview(tools, '실제 화면', r.actual)
       const back = after?.returnImage || r.returnImage
       if (back) preview(tools, '재진입 화면', back)
+      for (const test of life?.tests || []) {
+        const label =
+          (test.status === 'pass'
+            ? '통과'
+            : test.status === 'blocked'
+              ? '환경 확인'
+              : '실패') +
+          ' · ' +
+          test.title
+        if (test.image) preview(tools, label, test.image)
+        else el('p', label, tools)
+      }
       if (life?.monkey) {
         const info = el('details', '', row)
         el(
           'summary',
           '몽키 테스트 ' +
             life.monkey.completed +
-            '/50 · ' +
+            '/' +
+            (life.monkey.count ?? 50) +
+            ' · ' +
             (life.monkey.pass ? '통과' : '미통과'),
           info,
         )
@@ -338,6 +359,37 @@ export function evidenceUI({ $, el, task, api, render, status }) {
           if (step.failureImage)
             preview(tools, step.button + ' 실패 화면', step.failureImage)
         }
+      }
+      if (r.type === 'transfer') {
+        for (const change of r.changes) {
+          el(
+            'p',
+            change.message +
+              ' · ' +
+              change.from.slice(0, 8) +
+              ' → ' +
+              change.to.slice(0, 8),
+            row,
+          )
+          if (change.before) preview(tools, '인계 전 화면', change.before)
+          if (change.after) preview(tools, '인계 후 화면', change.after)
+        }
+        for (const open of r.pending) el('p', '미해결 · ' + open, row)
+      }
+      for (const entry of [r, ...children]) {
+        if (entry.contract) file(tools, 'verification.json', entry.contract)
+        if (entry.summary)
+          el(
+            'p',
+            entry.summary.passed +
+              '/' +
+              entry.summary.total +
+              ' · 수정 ' +
+              entry.summary.attempts +
+              '회 · ' +
+              entry.summary.reason,
+            row,
+          )
       }
       const pair = after?.pair || r.pair
       if (pair) {

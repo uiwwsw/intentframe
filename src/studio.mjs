@@ -1,3 +1,13 @@
+import { mcpConfig } from './mcp.mjs'
+import {
+  readContract,
+  prepareContract,
+  contractInput,
+  atomic,
+  loadJSON,
+} from './contract.mjs'
+import { verdict, repairDecision } from './verdict.mjs'
+import { assess } from './reviewer.mjs'
 import { planSteps, testPolicy } from './final-tests.mjs'
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
@@ -17,6 +27,7 @@ import { progress, saveQA, capture, preview } from './qa.mjs'
 import { usage, runAgent } from './agent.mjs'
 import { archive, brief, event, history, evidence } from './history.mjs'
 import { workflow, execute } from './flow.mjs'
+import { draftPage } from './reverse.mjs'
 import { setupPlan, setup, welcome } from './projects.mjs'
 import { html } from './ui.mjs'
 
@@ -40,7 +51,20 @@ function recording(root, enabled) {
   return enabled
 }
 
-function state(root) {
+function reportFile(page) {
+  return '.intentframe/qa/report-' + page.qa.key + '.json'
+}
+function stamp(page) {
+  return hash(
+    JSON.stringify(
+      (page.variants.length ? page.variants : [page.qa]).map((q) => [
+        q.capture?.record,
+        q.policy,
+      ]),
+    ),
+  )
+}
+export function state(root) {
   const report = analyze(root)
   const nodes = report.nodes.map((n) => {
     const text = readFileSync(safe(root, n.file), 'utf8')
@@ -75,7 +99,7 @@ function state(root) {
         .filter((c) => c.pass && c.index !== undefined)
         .map((c) => c.index)
     }
-    return {
+    const pageState = {
       ...n,
       text,
       rev: hash(text),
@@ -84,6 +108,22 @@ function state(root) {
       qa,
       variants,
     }
+    if (page) {
+      const saved = loadJSON(root, reportFile(pageState))
+      const input = contractInput(
+        root,
+        { ...report.nodes[0], rev: report.lock['intent.md'] },
+        pageState,
+      )
+      const items = input.items.map((x) => ({ ...x, status: 'unknown' }))
+      pageState.verification = { ...verdict(items), items }
+      if (saved?.stamp === stamp(pageState) && saved.key === input.key) {
+        const live = readContract(root, n.id)
+        if (live && saved.fingerprint === hash(JSON.stringify(live)))
+          pageState.verification = saved
+      }
+    }
+    return pageState
   })
   return {
     nodes,
@@ -97,7 +137,7 @@ function state(root) {
   }
 }
 
-async function snapshotPage(root, current, node, variant, request) {
+async function snapshotPage(root, current, node, variant, request, contract) {
   const qa = variant ? node.variants[node.designs.indexOf(variant)] : node.qa
   if (!qa?.checks[1].pass) throw Error('구현 파일을 먼저 생성하세요.')
   const policy = qa.policy
@@ -105,13 +145,23 @@ async function snapshotPage(root, current, node, variant, request) {
     ? planSteps(root, [...current.nodes[0].resources, ...node.resources])
     : { scenarios: [] }
   const proof = {
-    recordFeatures: current.recordFeatures,
+    recordFeatures:
+      current.recordFeatures &&
+      node.settings.captureInteractions &&
+      node.settings.capture,
+    tests: node.settings.functionalTest ? contract?.tests : [],
+    monkeyCount: node.settings.monkeyCount,
     policy,
     plan,
     scenarios: [
       ...new Set([...(node.fields.scenario || []), ...plan.scenarios]),
     ],
   }
+  const testImages = []
+  if (proof.recordFeatures)
+    proof.recordTest = (index, bytes) => {
+      testImages[index] = archive(root, node.id, bytes)
+    }
   let design
   if (variant) {
     const path = safe(root, variant)
@@ -127,6 +177,8 @@ async function snapshotPage(root, current, node, variant, request) {
   }
   function archiveSteps() {
     if (!proof.recordFeatures) return
+    for (const [index, test] of (proof.lifecycle?.tests || []).entries())
+      if (testImages[index]) test.image = testImages[index]
     for (const { index, kind, image } of proof.interactions || []) {
       if (!['image', 'failureImage', 'returnedImage'].includes(kind)) continue
       proof.lifecycle.steps[index][kind] = archive(root, node.id, image)
@@ -158,6 +210,18 @@ async function snapshotPage(root, current, node, variant, request) {
   if (state(root).revision !== current.revision)
     throw Error('캡처 중 파일 변경')
   const { width, height, score, lifecycle } = proof
+  if (contract && !node.settings.capture) {
+    const record = event(root, node.id, {
+      type: 'verificationCapture',
+      variant,
+      request,
+      lifecycle,
+      score,
+      revision: current.revision,
+    })
+    saveQA(root, qa, { checked: [], capture: null })
+    return record
+  }
   const returnImage =
     proof.recordFeatures && proof.returnImage
       ? archive(root, node.id, proof.returnImage)
@@ -198,29 +262,204 @@ async function snapshotPage(root, current, node, variant, request) {
   return record
 }
 
-async function implement(root, id, revision, feedback) {
-  const result = await execute(root, id, revision, feedback)
-  if (result.problem) return result
-  const latest = state(root)
-  if (latest.revision !== result.revision) throw Error('작업 중 파일 변경')
-  const page = latest.nodes.find((n) => n.id === id)
-  const failures = []
+// CI executes only previously frozen, validated programs, never a provider.
+export async function regression(root, current, page) {
+  const contract = readContract(root, page.id)
+  const input = contractInput(root, current.nodes[0], page)
+  if (contract && contract.key !== input.key)
+    throw Error(
+      page.id + ' · 오래된 검증 기준입니다. 스튜디오에서 다시 검증하세요.',
+    )
+  const cases = page.settings.functionalTest ? (contract?.tests ?? []) : []
+  const checks = []
   for (const variant of page.designs.length ? page.designs : ['']) {
-    try {
-      const record = await snapshotPage(
-        root,
-        latest,
-        page,
-        variant,
-        feedback?.key,
-      )
-      if (!record.lifecycle.pass)
-        failures.push((variant || page.id) + ' · 렌더링 검사 확인 필요')
-    } catch (e) {
-      failures.push(e.message)
+    const proof = {
+      tests: cases,
+      scenarios: page.fields.scenario || [],
+      recordFeatures: false,
+      policy: {
+        pixels: page.settings.pixelPerfect,
+        monkey: page.settings.monkeyTest,
+      },
+      monkeyCount: page.settings.monkeyCount,
     }
+    if (variant) {
+      proof.url =
+        'data:' +
+        types[extname(variant).toLowerCase()] +
+        ';base64,' +
+        readFileSync(safe(root, variant)).toString('base64')
+      proof.density = Number(variant.match(/@([234])x[.]\w+$/i)?.[1] || 1)
+    }
+    await capture(
+      root,
+      page.settings.framework,
+      page.fields.path[0],
+      1280,
+      800,
+      proof,
+    )
+    const { lifecycle: l, score } = proof
+    checks.push({
+      variant,
+      tests: l.tests,
+      steps: l.steps,
+      pass:
+        l.pass &&
+        (!proof.policy.pixels || score?.exact) &&
+        l.monkey?.pass !== false &&
+        (l.tests || []).every((t) => t.status === 'pass'),
+    })
   }
-  return { ...result, failures, version: page.qa.key }
+  return {
+    page: page.id,
+    checks,
+    untested: input.items
+      .filter((i) => i.origin !== 'policy' && !cases.some((c) => c.id === i.id))
+      .map((i) => i.id),
+    pass: checks.every((c) => c.pass),
+  }
+}
+export async function implement(root, id, revision, feedback, control = {}) {
+  const initial = state(root)
+  if (revision !== initial.revision) throw Error('작업 전 프로젝트 변경')
+  const node = initial.nodes.find((n) => n.id === id)
+  const settings = node.settings
+  const stage = (name) => control.stage?.(name)
+  const ask = async (task) => {
+    const result = await execute(root, id, revision, undefined, task)
+    if (result.problem || !Array.isArray(result.items))
+      throw Error(result.problem || '검증 응답 누락')
+    return result.items
+  }
+  stage('요구사항 분석')
+  const input = contractInput(root, initial.nodes[0], node)
+  const prior = control.single && readContract(root, id)
+  const contract = control.single
+    ? prior?.key === input.key
+      ? prior
+      : { ...input, tests: [] }
+    : await prepareContract(root, initial.nodes[0], node, ask)
+  const fingerprint = hash(JSON.stringify(contract))
+  const checkContract = () => {
+    if (
+      !control.single &&
+      hash(JSON.stringify(readContract(root, id))) !== fingerprint
+    )
+      throw Error('작업 중 검증 기준이 변경됐습니다.')
+  }
+  const cycle = event(root, id, {
+    type: 'analysis',
+    revision,
+    request: feedback?.key,
+    contract: archive(root, id, Buffer.from(JSON.stringify(contract))),
+  })
+  let attempts = 0,
+    previous = null,
+    correction = feedback
+  for (;;) {
+    checkContract()
+    if (!control.verifyOnly || attempts) {
+      stage(
+        attempts
+          ? '자동 수정 ' + attempts + '/' + settings.maxRepairAttempts
+          : '구현',
+      )
+      const result = await execute(root, id, revision, correction, {
+        role: 'implement',
+        data: contract,
+      })
+      if (result.problem) return result
+      revision = result.revision
+    }
+    checkContract()
+    const latest = state(root)
+    if (latest.revision !== revision) throw Error('작업 중 파일 변경')
+    const page = latest.nodes.find((n) => n.id === id)
+    stage('브라우저 검사')
+    const records = []
+    for (const variant of page.designs.length ? page.designs : ['']) {
+      try {
+        records.push(
+          await snapshotPage(
+            root,
+            latest,
+            page,
+            variant,
+            feedback?.key,
+            contract,
+          ),
+        )
+      } catch (e) {
+        records.push({ variant, error: e.message.slice(0, 400) })
+      }
+    }
+    if (control.single)
+      return {
+        revision,
+        version: page.qa.key,
+        failures: records.filter((r) => r.error).map((r) => r.error),
+      }
+    stage('결과 검수')
+    const items = await assess(contract, records, settings, ask)
+    checkContract()
+    const final = state(root)
+    if (final.revision !== revision) throw Error('검수 중 파일 변경')
+    const fresh = final.nodes.find((n) => n.id === id)
+    const result = verdict(items)
+    const decision = repairDecision(items, settings, attempts, previous)
+    const retry = !control.single && !control.paused?.() && decision.retry
+    const reason = result.complete
+      ? '모든 요구사항 확인 완료'
+      : control.paused?.()
+        ? '자동 수정 일시정지'
+        : !result.failed.length && result.status !== 'blocked'
+          ? '직접 확인이 필요한 조건이 있습니다.'
+          : decision.reason
+    const summary = {
+      ...result,
+      items,
+      attempts,
+      reason,
+      key: contract.key,
+      stamp: stamp(fresh),
+      fingerprint,
+      cycle: cycle.key,
+      version: page.qa.key,
+      at: new Date().toISOString(),
+    }
+    atomic(root, reportFile(fresh), summary)
+    event(root, id, {
+      type: 'verification',
+      request: feedback?.key,
+      summary,
+      revision,
+      records: records.map((r) => r.key),
+    })
+    const failed = items.filter(
+      (i) => i.status === 'fail' || i.status === 'blocked',
+    )
+    if (!retry)
+      return {
+        revision,
+        version: page.qa.key,
+        failures: failed.map((item) => item.text + ' · ' + item.reason),
+      }
+    const shot = records.find((r) => r.actual)
+    correction = {
+      key: feedback?.key || cycle.key,
+      before: shot?.actual,
+      variant: shot?.variant,
+      message:
+        '검증 기준을 유지하고 실패한 조건만 수정하세요. ' +
+        JSON.stringify(
+          failed.map(({ id, text, reason }) => ({ id, text, reason })),
+        ),
+      preserve: items.filter((i) => i.status === 'pass').map((i) => i.id),
+    }
+    previous = items
+    attempts++
+  }
 }
 export function studio(root, port, compose = false) {
   const nonce = randomBytes(24).toString('hex')
@@ -282,11 +521,12 @@ export function studio(root, port, compose = false) {
       }
       const b = JSON.parse(data)
       if (b.action === 'setup') {
-        setup(root, b.signature)
+        setup(root, b.signature, b.drafts)
         return send({ ok: true })
       }
       flow ??= workflow(root, () => state(root), implement)
       const current = flow.snapshot()
+      if (b.action === 'mcpConfig') return send(mcpConfig(root))
       if (b.action === 'state') return send(current)
       if (b.action === 'pause') {
         flow.pause()
@@ -320,6 +560,15 @@ export function studio(root, port, compose = false) {
       const n = current.nodes.find((n) => n.id === b.id)
       if (!n || n.rev !== b.rev || b.revision !== current.revision)
         throw Error('파일이 변경됐습니다. 새로고침 후 다시 시도하세요.')
+      if (b.action === 'reverse' && n.existing && n.qa) {
+        const file = n.fields.owns[0]
+        const path = safe(root, file)
+        if (statSync(path).size > 1024 * 1024)
+          throw Error('1MB 이하의 파일만 분석합니다.')
+        return send({
+          draft: draftPage(n.id, file, readFileSync(path, 'utf8')),
+        })
+      }
       if (b.action === 'history') return send(history(root, n.id))
       if (b.action === 'evidence')
         return send({
@@ -424,6 +673,56 @@ export function studio(root, port, compose = false) {
           live ??= await preview(root, current.nodes[0].settings.framework)
           expiry = setTimeout(stopPreview, 30 * 60 * 1000)
           return send({ url: 'http://127.0.0.1:' + live.port + path })
+        } finally {
+          context.busy = false
+        }
+      }
+      if (b.action === 'attest') {
+        const report = n.verification
+        const item = report?.items.find((i) => i.id === b.item)
+        if (
+          !report?.cycle ||
+          report.cycle !== b.cycle ||
+          report.at !== b.at ||
+          !item ||
+          (!item.attested && !['unknown', 'review'].includes(item.status))
+        )
+          throw Error('현재 확인 가능한 요구사항을 선택하세요.')
+        if (item.attested) {
+          Object.assign(item, item.attested)
+          delete item.attested
+        } else {
+          item.attested = { status: item.status, reason: item.reason }
+          item.status = 'pass'
+          item.reason = '직접 확인'
+        }
+        Object.assign(report, verdict(report.items), {
+          at: new Date().toISOString(),
+          reason: '직접 확인 반영',
+        })
+        atomic(root, reportFile(n), report)
+        event(root, n.id, {
+          type: 'attest',
+          message: item.text + ' · ' + item.reason,
+          version: n.qa.key,
+        })
+        return send(flow.snapshot())
+      }
+      if (b.action === 'verifyPage') {
+        if (!n.qa || b.execute !== true)
+          throw Error('검증 실행 동의가 필요합니다.')
+        stopPreview()
+        context.busy = true
+        try {
+          const result = await implement(
+            root,
+            n.id,
+            current.revision,
+            undefined,
+            { verifyOnly: true },
+          )
+          if (result.problem) throw Error(result.problem)
+          return send(flow.snapshot())
         } finally {
           context.busy = false
         }
@@ -566,16 +865,22 @@ export function studio(root, port, compose = false) {
               revision,
             })
           }
-          const result = await implement(root, n.id, revision, {
-            key,
-            addedPlans: additions.map((a) => a.name),
-            width,
-            height,
-            message,
-            point,
-            variant,
-            before: shot.actual,
-          })
+          const result = await implement(
+            root,
+            n.id,
+            revision,
+            {
+              key,
+              addedPlans: additions.map((a) => a.name),
+              width,
+              height,
+              message,
+              point,
+              variant,
+              before: shot.actual,
+            },
+            { single: b.updateBrief !== true },
+          )
           if (result.problem) throw Error(result.problem)
           event(root, n.id, {
             type: 'result',
