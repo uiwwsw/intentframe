@@ -1,8 +1,16 @@
-# IntentFrame
+# IntentFrame Studio
 
-[한국어 사용법](README.ko.md)
+[한국어](README.ko.md) · [Try the interactive demo](https://movvcorp.duckdns.org/services/intentframe/demo/) · [Quick start](#start-in-a-repository)
 
-IntentFrame Studio keeps feature requests, agent settings and browser QA evidence in the project so beginners and experienced developers can continue work across agent sessions.
+**Keep building after the agent session ends.**
+
+IntentFrame is a local framework for maintaining web apps with AI. In Studio, organize requirements, designs and briefs by page. The Markdown files and attachments stay in your project.
+
+Start with “Build a ticket page.” During QA, ask “Move the booking button above the date.” For the next release, add “Show the remaining seats.” Compare the screens and trace each request from its starting version to the change that followed.
+
+The demo uses preset examples. Studio runs locally and sends implementation requests to the coding agent you choose.
+
+![IntentFrame Studio showing a working app beside a change request](docs/studio.webp)
 
 ## Start in a repository
 
