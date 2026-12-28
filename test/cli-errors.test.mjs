@@ -1,8 +1,8 @@
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
 import { strict as assert } from 'node:assert/strict'
 import { cliFailure } from '../src/cli-errors.mjs'
 
-test('cliFailure', () => {
+describe('cliFailure', () => {
   const cases = [
     {
       name: 'ENOENT returns missing',
@@ -192,12 +192,18 @@ test('cliFailure', () => {
     })
   }
 
+  test('do not persist command output in error reports', () => {
+    const error = cliFailure({ status: 1, stderr: '429 secret-account-data' })
+    assert.equal(error.code, 'limit')
+    assert.doesNotMatch(JSON.stringify(error), /secret-account-data/)
+  })
+
   test('Status 0 returns null', () => {
     const failure = cliFailure({
       error: null,
       status: 0,
       stderr: '',
-      stdout: 'Success',
+      stdout: 'Success 429',
     })
     assert.equal(failure, null)
   })
