@@ -1,3 +1,4 @@
+import { doctor } from './local-cli.mjs'
 import { mcpConfig } from './mcp.mjs'
 import {
   readContract,
@@ -23,7 +24,7 @@ import { dirname, extname } from 'node:path'
 import { analyze } from './analyze.mjs'
 import { hash, safe, lockFile } from './guard.mjs'
 import { targetFor } from './targets.mjs'
-import { setGoal, patch, readDocument } from './config.mjs'
+import { setAgent, setGoal, patch, readDocument } from './config.mjs'
 import { progress, saveQA, capture, preview } from './qa.mjs'
 import { usage, runAgent } from './agent.mjs'
 import { archive, brief, event, history, evidence } from './history.mjs'
@@ -138,7 +139,14 @@ export function state(root) {
   }
 }
 
-async function snapshotPage(root, current, node, variant, request, contract) {
+export async function snapshotPage(
+  root,
+  current,
+  node,
+  variant,
+  request,
+  contract,
+) {
   const qa = variant ? node.variants[node.designs.indexOf(variant)] : node.qa
   if (!qa?.checks[1].pass) throw Error('구현 파일을 먼저 생성하세요.')
   const policy = qa.policy
@@ -504,8 +512,8 @@ export function studio(root, port, compose = false) {
           .writeHead(200, { 'Content-Type': 'text/html;charset=utf-8' })
           .end(
             plan
-              ? welcome(plan, nonce)
-              : html(nonce, compose || req.url === '/?edit'),
+              ? welcome(plan, nonce, root)
+              : html(nonce, compose || req.url === '/?edit', root),
           )
       } catch (e) {
         return res
@@ -531,6 +539,7 @@ export function studio(root, port, compose = false) {
         if (data.length > 30000000) throw Error('문서가 너무 큽니다.')
       }
       const b = JSON.parse(data)
+      if (b.action === 'doctor') return send(await doctor(root, b.agent))
       if (b.action === 'setup') {
         setup(root, b.signature, b.drafts, b.goal)
         return send({ ok: true })
@@ -615,6 +624,7 @@ export function studio(root, port, compose = false) {
         if (errors.length) throw Error(errors.join('\n'))
         return send({
           text,
+          agent: settings.agent,
           output: settings.output,
           purpose: settings.purpose || '',
         })
@@ -653,6 +663,8 @@ export function studio(root, port, compose = false) {
           })
         renameSync(tmp, dest)
         if (text !== n.text) {
+          if (n.id === 'project' && b.goal?.agent)
+            acceptAgentChoice(root, n.text, text, b.goal.agent)
           const next = state(root)
           const saved = next.nodes.find((p) => p.id === n.id)
           event(root, n.id, {
@@ -763,211 +775,19 @@ export function studio(root, port, compose = false) {
       if (n.designs.length ? !n.designs.includes(variant) : variant !== '')
         throw Error('디자인을 선택하세요.')
       const selected = variant ? n.variants[n.designs.indexOf(variant)] : n.qa
-      if (b.action === 'feedback') {
-        const message = b.message
-        if (
-          typeof message !== 'string' ||
-          !message.trim() ||
-          message.length > 4000
-        )
-          throw Error('수정 내용을 1~4000자로 적어 주세요.')
-        const shot = selected.capture
-        if (
-          shot?.record !== b.record ||
-          (!shot &&
-            n.settings.capture !== false &&
-            !(b.captureFailed === true && b.execute !== true))
-        )
-          throw Error('최신 화면을 다시 캡처하세요.')
-        const point = b.point ? { x: b.point.x, y: b.point.y } : null
-        if (
-          point &&
-          (!shot ||
-            !Number.isInteger(point.x) ||
-            !Number.isInteger(point.y) ||
-            point.x < 0 ||
-            point.y < 0 ||
-            point.x >= shot.width ||
-            point.y >= shot.height)
-        )
-          throw Error('화면 위치를 확인하세요.')
-        const before = shot && evidence(root, n.id, shot.actual)
-        if (
-          shot &&
-          hash(before) !==
-            hash(
-              readFileSync(
-                safe(root, '.intentframe/qa/' + selected.key + '.png'),
-              ),
-            )
-        )
-          throw Error('화면이 변경됐습니다.')
-        const plans = b.additions ?? []
-        if (!Array.isArray(plans) || plans.length > 5)
-          throw Error('추가 기획서는 최대 5개입니다.')
-        for (const file of plans) {
-          if (
-            typeof file?.name !== 'string' ||
-            !/^[- @\p{L}\p{N}_.()]{1,60}\.(md|markdown|txt|json|csv)$/iu.test(
-              file.name,
-            ) ||
-            typeof file.text !== 'string' ||
-            !file.text.trim() ||
-            file.text.length > 64000 ||
-            file.text.includes('\0')
-          )
-            throw Error(
-              '기획서는 파일당 64,000자 이하의 텍스트 파일을 사용하세요.',
-            )
-        }
-        const originRequest = b.originRequest
-        if (
-          originRequest !== undefined &&
-          (typeof originRequest !== 'string' ||
-            !history(root, n.id).some(
-              (x) => x.type === 'feedback' && x.key === originRequest,
-            ))
-        )
-          throw Error('이전 요청을 찾지 못했습니다.')
-        const kind = b.kind ?? (plans.length ? 'plan' : 'qa')
-        if (!['qa', 'plan', 'feature'].includes(kind))
-          throw Error('요청 종류를 확인하세요.')
-        const additions = plans.map((file) => ({
-          name: file.name,
-          digest: archive(root, n.id, Buffer.from(file.text)),
-        }))
-        const request = event(root, n.id, {
-          type: 'feedback',
-          kind,
-          originRequest,
-          output: n.settings.output,
-          captureFailed: !shot && b.captureFailed === true,
-          baseVersion: n.qa.key,
-          additions,
-          message,
-          point,
-          variant,
-          before: shot?.actual,
-          capture: shot?.record,
-          width: shot?.width,
-          height: shot?.height,
-          revision: current.revision,
-          ...brief(root, current.nodes[0], n),
-          execute: b.execute === true,
-        })
-        if (b.execute !== true) return send({ state: current })
-        context.busy = true
-        try {
-          const { key, width, height } = request
-          let revision = current.revision
-          if (b.updateBrief === true) {
-            const lines = message
-              .split(/\r?\n/)
-              .filter((v) => v.trim())
-              .map((v) => 'requirements = ' + v.trim())
-              .filter((line) => !n.text.split(/\r?\n/).includes(line))
-            const freshPlans = plans.filter(
-              (file, index) =>
-                !plans.slice(0, index).some((p) => p.text === file.text) &&
-                !n.resources.some(
-                  (r) =>
-                    r.key === 'plan' &&
-                    r.file &&
-                    existsSync(safe(root, r.file)) &&
-                    hash(readFileSync(safe(root, r.file))) ===
-                      additions[index].digest,
-                ),
-            )
-            const refs = freshPlans.map(
-              (file) =>
-                './resources/' +
-                randomBytes(4).toString('hex') +
-                '-' +
-                file.name
-                  .replace(/[^@\p{L}\p{N}._-]/gu, '_')
-                  .replace(/\.[^.]+$/, (ext) => ext.toLowerCase()),
-            )
-            if (lines.length || refs.length) {
-              const newline = n.text.includes('\r\n') ? '\r\n' : '\n'
-              const updated = [
-                n.text,
-                ...lines,
-                ...refs.map((ref) => 'plan = ' + ref),
-                '',
-              ].join(newline)
-              const doc = readDocument(
-                updated,
-                n.file,
-                current.nodes[0].settings,
-              )
-              if (doc.errors.length) throw Error(doc.errors.join(' · '))
-              const dest = safe(root, n.file)
-              if (hash(readFileSync(dest)) !== n.rev)
-                throw Error('명세가 변경됐습니다.')
-              for (const [i, ref] of refs.entries()) {
-                const file = safe(root, dirname(n.file) + '/' + ref.slice(2))
-                mkdirSync(dirname(file), { recursive: true })
-                writeFileSync(file, freshPlans[i].text, { flag: 'wx' })
-              }
-              const tmp = dest + '.' + randomBytes(8).toString('hex')
-              writeFileSync(tmp, updated, { flag: 'wx' })
-              event(root, n.id, {
-                type: 'original',
-                ...brief(root, current.nodes[0], n),
-                revision,
-              })
-              renameSync(tmp, dest)
-              const next = state(root)
-              revision = next.revision
-              const saved = next.nodes.find((x) => x.id === n.id)
-              event(root, n.id, {
-                type: 'saved',
-                ...brief(root, next.nodes[0], saved),
-                revision,
-              })
-            }
-          }
-          const result = await implement(
+      if (b.action === 'feedback')
+        return send(
+          await submitFeedback(
             root,
-            n.id,
-            revision,
-            {
-              key,
-              addedPlans: additions.map((a) => a.name),
-              width,
-              height,
-              message,
-              point,
-              variant,
-              before: shot?.actual,
-              kind,
-              originRequest,
-            },
-            { single: b.updateBrief !== true },
-          )
-          if (result.problem) throw Error(result.problem)
-          event(root, n.id, {
-            type: 'result',
-            version: result.version,
-            request: key,
-            revision: result.revision,
-            failures: result.failures,
-          })
-          return send({
-            state: flow.snapshot(),
-            warning: result.failures.join(' · '),
-          })
-        } catch (e) {
-          event(root, n.id, {
-            type: 'failure',
-            request: request.key,
-            reason: e.message,
-          })
-          return send({ state: flow.snapshot(), warning: e.message })
-        } finally {
-          context.busy = false
-        }
-      }
+            flow,
+            context,
+            current,
+            n,
+            variant,
+            selected,
+            b,
+          ),
+        )
       if (b.action === 'picture') {
         const file = b.design
           ? n.designs.find((f) => f === b.design)
@@ -1029,4 +849,215 @@ export function studio(root, port, compose = false) {
   return new Promise((ok, fail) =>
     server.once('error', fail).listen(port, '127.0.0.1', () => ok(server)),
   )
+}
+
+export async function submitFeedback(
+  root,
+  flow,
+  context,
+  current,
+  n,
+  variant,
+  selected,
+  b,
+) {
+  const message = b.message
+  if (typeof message !== 'string' || !message.trim() || message.length > 4000)
+    throw Error('수정 내용을 1~4000자로 적어 주세요.')
+  const shot = selected.capture
+  if (
+    shot?.record !== b.record ||
+    (!shot &&
+      n.settings.capture !== false &&
+      !(b.captureFailed === true && b.execute !== true))
+  )
+    throw Error('최신 화면을 다시 캡처하세요.')
+  const point = b.point ? { x: b.point.x, y: b.point.y } : null
+  if (
+    point &&
+    (!shot ||
+      !Number.isInteger(point.x) ||
+      !Number.isInteger(point.y) ||
+      point.x < 0 ||
+      point.y < 0 ||
+      point.x >= shot.width ||
+      point.y >= shot.height)
+  )
+    throw Error('화면 위치를 확인하세요.')
+  const before = shot && evidence(root, n.id, shot.actual)
+  if (
+    shot &&
+    hash(before) !==
+      hash(readFileSync(safe(root, '.intentframe/qa/' + selected.key + '.png')))
+  )
+    throw Error('화면이 변경됐습니다.')
+  const plans = b.additions ?? []
+  if (!Array.isArray(plans) || plans.length > 5)
+    throw Error('추가 기획서는 최대 5개입니다.')
+  for (const file of plans) {
+    if (
+      typeof file?.name !== 'string' ||
+      !/^[- @\p{L}\p{N}_.()]{1,60}\.(md|markdown|txt|json|csv)$/iu.test(
+        file.name,
+      ) ||
+      typeof file.text !== 'string' ||
+      !file.text.trim() ||
+      file.text.length > 64000 ||
+      file.text.includes('\0')
+    )
+      throw Error('기획서는 파일당 64,000자 이하의 텍스트 파일을 사용하세요.')
+  }
+  const originRequest = b.originRequest
+  if (
+    originRequest !== undefined &&
+    (typeof originRequest !== 'string' ||
+      !history(root, n.id).some(
+        (x) => x.type === 'feedback' && x.key === originRequest,
+      ))
+  )
+    throw Error('이전 요청을 찾지 못했습니다.')
+  const kind = b.kind ?? (plans.length ? 'plan' : 'qa')
+  if (!['qa', 'plan', 'feature'].includes(kind))
+    throw Error('요청 종류를 확인하세요.')
+  const additions = plans.map((file) => ({
+    name: file.name,
+    digest: archive(root, n.id, Buffer.from(file.text)),
+  }))
+  const request = event(root, n.id, {
+    type: 'feedback',
+    kind,
+    originRequest,
+    output: n.settings.output,
+    captureFailed: !shot && b.captureFailed === true,
+    baseVersion: n.qa.key,
+    additions,
+    message,
+    point,
+    variant,
+    before: shot?.actual,
+    capture: shot?.record,
+    width: shot?.width,
+    height: shot?.height,
+    revision: current.revision,
+    ...brief(root, current.nodes[0], n),
+    execute: b.execute === true,
+  })
+  if (b.execute !== true) return { state: current, request: request.key }
+  context.busy = true
+  try {
+    const { key, width, height } = request
+    let revision = current.revision
+    if (b.updateBrief === true) {
+      const lines = message
+        .split(/\r?\n/)
+        .filter((v) => v.trim())
+        .map((v) => 'requirements = ' + v.trim())
+        .filter((line) => !n.text.split(/\r?\n/).includes(line))
+      const freshPlans = plans.filter(
+        (file, index) =>
+          !plans.slice(0, index).some((p) => p.text === file.text) &&
+          !n.resources.some(
+            (r) =>
+              r.key === 'plan' &&
+              r.file &&
+              existsSync(safe(root, r.file)) &&
+              hash(readFileSync(safe(root, r.file))) ===
+                additions[index].digest,
+          ),
+      )
+      const refs = freshPlans.map(
+        (file) =>
+          './resources/' +
+          randomBytes(4).toString('hex') +
+          '-' +
+          file.name
+            .replace(/[^@\p{L}\p{N}._-]/gu, '_')
+            .replace(/\.[^.]+$/, (ext) => ext.toLowerCase()),
+      )
+      if (lines.length || refs.length) {
+        const newline = n.text.includes('\r\n') ? '\r\n' : '\n'
+        const updated = [
+          n.text,
+          ...lines,
+          ...refs.map((ref) => 'plan = ' + ref),
+          '',
+        ].join(newline)
+        const doc = readDocument(updated, n.file, current.nodes[0].settings)
+        if (doc.errors.length) throw Error(doc.errors.join(' · '))
+        const dest = safe(root, n.file)
+        if (hash(readFileSync(dest)) !== n.rev)
+          throw Error('명세가 변경됐습니다.')
+        for (const [i, ref] of refs.entries()) {
+          const file = safe(root, dirname(n.file) + '/' + ref.slice(2))
+          mkdirSync(dirname(file), { recursive: true })
+          writeFileSync(file, freshPlans[i].text, { flag: 'wx' })
+        }
+        const tmp = dest + '.' + randomBytes(8).toString('hex')
+        writeFileSync(tmp, updated, { flag: 'wx' })
+        event(root, n.id, {
+          type: 'original',
+          ...brief(root, current.nodes[0], n),
+          revision,
+        })
+        renameSync(tmp, dest)
+        const next = state(root)
+        revision = next.revision
+        const saved = next.nodes.find((x) => x.id === n.id)
+        event(root, n.id, {
+          type: 'saved',
+          ...brief(root, next.nodes[0], saved),
+          revision,
+        })
+      }
+    }
+    const result = await implement(
+      root,
+      n.id,
+      revision,
+      {
+        key,
+        addedPlans: additions.map((a) => a.name),
+        width,
+        height,
+        message,
+        point,
+        variant,
+        before: shot?.actual,
+        kind,
+        originRequest,
+      },
+      { single: b.updateBrief !== true },
+    )
+    if (result.problem) throw Error(result.problem)
+    event(root, n.id, {
+      type: 'result',
+      version: result.version,
+      request: key,
+      revision: result.revision,
+      failures: result.failures,
+    })
+    return {
+      state: flow.snapshot(),
+      request: request.key,
+      warning: result.failures.join(' · '),
+    }
+  } catch (e) {
+    event(root, n.id, {
+      type: 'failure',
+      request: request.key,
+      reason: e.message,
+    })
+    return { state: flow.snapshot(), request: request.key, warning: e.message }
+  } finally {
+    context.busy = false
+  }
+}
+
+// Only synchronize an explicit CLI selection when the prior brief was clean.
+// All other edits, including unreviewed changes to the brief, remain pending.
+export function acceptAgentChoice(root, before, after, agent) {
+  if (before === after || setAgent(before, agent) !== after) return
+  const lock = loadJSON(root, lockFile)
+  if (lock?.['intent.md'] !== hash(before)) return
+  atomic(root, lockFile, { ...lock, 'intent.md': hash(after) })
 }

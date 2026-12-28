@@ -1,3 +1,4 @@
+import { projectInputs } from './config.mjs'
 import { deliveryAssets, inspectDelivery } from './delivery.mjs'
 import { checkSteps } from './test-runner.mjs'
 import { monkey, testPolicy } from './final-tests.mjs'
@@ -28,7 +29,16 @@ export function progress(root, report, node, design = '') {
       ...n.resources.map((r) => r.file).filter(Boolean),
     ]),
   ]
-  const base = hash(JSON.stringify(inputs.map((f) => [f, report.lock[f]])))
+  const base = hash(
+    JSON.stringify(
+      inputs.map((f) => [
+        f,
+        f === 'intent.md'
+          ? hash(projectInputs(readFileSync(safe(root, f), 'utf8')))
+          : report.lock[f],
+      ]),
+    ),
+  )
   const key = design ? hash(base + '/' + design) : base
   const path = safe(root, dir + '/' + key + '.json')
   const qa = existsSync(path)

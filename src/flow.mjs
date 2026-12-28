@@ -1,5 +1,12 @@
 import { Worker, parentPort, workerData } from 'node:worker_threads'
-import { readFileSync, existsSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  readFileSync,
+  existsSync,
+  renameSync,
+  writeFileSync,
+  mkdirSync,
+  unlinkSync,
+} from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { safe } from './guard.mjs'
 import { runAgent, requestFor } from './agent.mjs'
@@ -38,6 +45,36 @@ export function workflow(root, read, run = execute) {
   const file = safe(root, '.intentframe/flow.json')
   let previous = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
   let active = null
+  const dir = safe(root, '.intentframe/qa')
+  const lease = safe(root, '.intentframe/qa/workflow.json')
+  const pausePath = safe(root, '.intentframe/qa/pause.json')
+  function owner() {
+    if (!existsSync(lease)) return
+    let info
+    try {
+      info = JSON.parse(readFileSync(lease, 'utf8'))
+    } catch {
+      throw Error('실행 잠금을 확인하세요.')
+    }
+    if (!Number.isSafeInteger(info.pid) || info.pid < 1)
+      throw Error('실행 잠금을 확인하세요.')
+    try {
+      process.kill(info.pid, 0)
+      return info
+    } catch (e) {
+      if (e.code !== 'ESRCH') throw e
+    }
+  }
+  function paused() {
+    return (
+      active?.pause ||
+      !!(
+        active &&
+        existsSync(pausePath) &&
+        readFileSync(pausePath, 'utf8') === active.token
+      )
+    )
+  }
   function record(value) {
     const tmp = file + '.' + randomUUID()
     writeFileSync(tmp, JSON.stringify(value), { flag: 'wx' })
@@ -46,6 +83,9 @@ export function workflow(root, read, run = execute) {
   }
   function snapshot() {
     const state = read()
+    if (!active)
+      previous = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
+    const external = active ? undefined : owner()
     const pages = state.nodes.filter((p) => p.qa)
     const queue = []
     const seen = new Set()
@@ -70,6 +110,10 @@ export function workflow(root, read, run = execute) {
       if (!p.implemented) queue.push(p.id)
     }
     pages.forEach(visit)
+    // A provider can fail after writes but before review. Resume at verification.
+    const unfinished = pages.find((p) => p.id === previous.id && p.implemented)
+    if (!active && !external && previous.interrupted && unfinished)
+      queue.unshift(unfinished.id)
     const issues = state.errors.filter(
       (e) => !state.mismatches.some((m) => m.error === e),
     )
@@ -78,31 +122,38 @@ export function workflow(root, read, run = execute) {
       for (const issue of requestFor(node, state.usage).issues)
         issues.push(id + ' · ' + issue)
     }
-    const phase = active
-      ? 'running'
-      : issues.length
-        ? 'blocked'
-        : !queue.length
-          ? pages.every((p) =>
-              p.verification
-                ? p.verification.complete &&
-                  p.qa.checks.slice(0, 3).every((c) => c.pass)
-                : p.qa.percent === 100,
-            )
-            ? 'done'
-            : 'qa'
-          : previous.id
-            ? 'paused'
-            : 'ready'
+    const phase =
+      active || external
+        ? 'running'
+        : issues.length
+          ? 'blocked'
+          : !queue.length
+            ? pages.every((p) =>
+                p.verification
+                  ? p.verification.complete &&
+                    p.qa.checks.slice(0, 3).every((c) => c.pass)
+                  : p.qa.percent === 100,
+              )
+              ? 'done'
+              : 'qa'
+            : previous.id
+              ? 'paused'
+              : 'ready'
     return {
       ...state,
       flow: {
         phase,
         queue,
         issues,
-        current: active?.id,
-        stage: active?.stage,
-        pausing: !!active?.pause,
+        current: active?.id ?? (external ? previous.id : undefined),
+        stage: active?.stage ?? (external ? previous.stage : undefined),
+        pausing:
+          paused() ||
+          !!(
+            external &&
+            existsSync(pausePath) &&
+            readFileSync(pausePath, 'utf8') === external.token
+          ),
         reason:
           phase === 'paused'
             ? previous.reason || '이전 실행이 종료되었습니다.'
@@ -115,7 +166,12 @@ export function workflow(root, read, run = execute) {
     try {
       for (const id of queue) {
         active.id = id
-        record({ id })
+        const verifyOnly = !!(
+          previous.interrupted &&
+          previous.id === id &&
+          snapshot().nodes.find((p) => p.id === id)?.implemented
+        )
+        record({ id, interrupted: true })
         const { problem, revision: expected } = await run(
           root,
           id,
@@ -124,8 +180,10 @@ export function workflow(root, read, run = execute) {
           {
             stage: (s) => {
               active.stage = s
+              record({ ...previous, stage: s })
             },
-            paused: () => active.pause,
+            paused,
+            verifyOnly,
           },
         )
         if (problem) throw Error(problem)
@@ -134,25 +192,30 @@ export function workflow(root, read, run = execute) {
           throw Error('작업 중 파일이 바뀌었습니다.')
         if (next.flow.queue.includes(id)) throw Error('구현 파일을 확인하세요.')
         revision = next.revision
-        if (active.pause) {
+        if (paused()) {
           record({ id, reason: '현재 페이지까지 저장했습니다.' })
           return
         }
       }
       record({})
     } catch (e) {
-      record({ id: active.id, reason: e.message })
+      record({ id: active.id, interrupted: true, reason: e.message })
     } finally {
+      if (active && owner()?.token === active.token) unlinkSync(lease)
       active = null
     }
   }
   return {
     snapshot,
     get busy() {
-      return !!active
+      return !!(active || owner())
     },
     pause() {
       if (active) active.pause = true
+      else {
+        const runner = owner()
+        if (runner) writeFileSync(pausePath, runner.token, { mode: 0o600 })
+      }
     },
     start(revision) {
       const current = snapshot()
@@ -162,7 +225,14 @@ export function workflow(root, read, run = execute) {
         !['ready', 'paused'].includes(current.flow.phase)
       )
         throw Error('현재 상태를 새로 확인하세요.')
-      active = { pause: false }
+      mkdirSync(dir, { recursive: true })
+      const token = randomUUID()
+      if (existsSync(lease) && !owner()) unlinkSync(lease)
+      writeFileSync(lease, JSON.stringify({ pid: process.pid, token }), {
+        flag: 'wx',
+        mode: 0o600,
+      })
+      active = { pause: false, token }
       return loop(current.flow.queue, revision)
     },
   }

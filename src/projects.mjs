@@ -1,3 +1,4 @@
+import { installed } from './local-cli.mjs'
 import { basename, dirname, join } from 'node:path'
 import {
   existsSync,
@@ -134,6 +135,16 @@ export function setup(root, signature, edits, goal) {
   if (!plan || signature !== plan.signature || plan.issue)
     throw Error('폴더 상태가 변경됐습니다. 다시 확인하세요.')
   const { name, framework, existing, owners } = plan
+  const brief = goal?.brief
+  if (
+    brief !== undefined &&
+    (existing ||
+      typeof brief !== 'string' ||
+      !brief.trim() ||
+      brief.length > 4000 ||
+      /[\x00-\x1f]/.test(brief))
+  )
+    throw Error('새 프로젝트의 첫 요구사항은 한 줄, 4000자 이내로 작성하세요.')
   const intent = setGoal(
     '# ' + name.replace(/[\r\n]/g, ' ') + '\n\nframework = ' + framework + '\n',
     goal,
@@ -181,7 +192,14 @@ export function setup(root, signature, edits, goal) {
   }
   write('intent.md', intent)
   for (const id of Object.keys(owners))
-    write(id + '/page.md', existing ? drafts[id].trim() + '\n' : '')
+    write(
+      id + '/page.md',
+      existing
+        ? drafts[id].trim() + '\n'
+        : brief
+          ? 'requirements = ' + brief.trim() + '\n'
+          : '',
+    )
   write(
     manifestFile,
     JSON.stringify({ framework, existing, owners }, null, 2) + '\n',
@@ -195,9 +213,27 @@ function escape(text) {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
 }
-export function goalFields() {
+export function goalFields(root = process.cwd()) {
+  const options = installed(root)
+    .map(
+      (r) =>
+        '<option value="' +
+        r.id +
+        '" data-login="' +
+        (r.login || '') +
+        '" data-installed="' +
+        r.installed +
+        '">' +
+        r.name +
+        ' · ' +
+        (r.installed ? '설치됨' : '미설치') +
+        '</option>',
+    )
+    .join('')
   return (
-    '<div id="goal"><label for="output">최종 결과물</label><select id="output" aria-describedby="outputHint">' +
+    '<div id="goal"><label for="projectAgent">프로젝트 AI CLI</label><select id="projectAgent" aria-describedby="agentHint">' +
+    options +
+    '</select><small id="agentHint">이 컴퓨터의 CLI 로그인을 사용합니다. API 키를 입력할 필요가 없습니다.</small><button type="button" id="checkAgent">CLI 연결 확인</button><label for="output">최종 결과물</label><select id="output" aria-describedby="outputHint">' +
     Object.entries(targets)
       .map(
         ([value, t]) =>
@@ -219,8 +255,8 @@ export function goalFields() {
   )
 }
 export const goalStyle =
-  '#goal{display:grid;gap:8px;margin:0 0 20px;min-width:0}#goal select,#goal input{width:100%;min-width:0;padding:10px 12px;border:1px solid #cbd0dd;border-radius:8px;background:#fff;color:#191d31;font:inherit}#goal label{font-weight:650}#goal small{color:#565e73;line-height:1.55;font-weight:400}#outputHint{margin-bottom:6px;overflow-wrap:anywhere}'
-export function welcome(plan, nonce) {
+  '#goal{display:grid;gap:8px;margin:0 0 20px;min-width:0}#goal select,#goal input{width:100%;min-width:0;padding:10px 12px;border:1px solid #cbd0dd;border-radius:8px;background:#fff;color:#191d31;font:inherit}#goal #checkAgent{justify-self:start;margin:0 0 8px;padding:7px 11px;background:#f1f5ff;color:#2649a7;border:1px solid #cbd9ff;font:inherit;font-size:13px;border-radius:7px;cursor:pointer}#goal label{font-weight:650}#goal small{color:#565e73;line-height:1.55;font-weight:400}#outputHint{margin-bottom:6px;overflow-wrap:anywhere}'
+export function welcome(plan, nonce, root) {
   const { name, framework, existing, owners, issue, signature, drafts } = plan
   const sources = Object.values(owners).flat()
   return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>프로젝트 시작 · IntentFrame Studio</title><style>
@@ -229,7 +265,7 @@ export function welcome(plan, nonce) {
  ${
    issue
      ? ''
-     : goalFields() +
+     : goalFields(root) +
        (drafts
          ? Object.entries(drafts)
              .map(
@@ -245,7 +281,7 @@ export function welcome(plan, nonce) {
          : '<ul>' +
            sources.map((f) => '<li>' + escape(f) + '</li>').join('') +
            '</ul>') +
-       '<p>새로 만들 파일 · intent.md, routes/ 아래 페이지별 page.md, .intentframe/ 관리 파일</p><button>' +
+       '<p>새로 만들 파일 · intent.md, routes/ 아래 페이지별 page.md, .intentframe/ 관리 파일</p><button id="startProject">' +
        (drafts
          ? 'Markdown으로 가져오기'
          : existing
@@ -254,5 +290,35 @@ export function welcome(plan, nonce) {
        '</button>'
  }
  <p role="status"></p></article></main>
- <script nonce="${nonce}">const output=document.getElementById('output');if(output)output.onchange=()=>document.getElementById('outputHint').textContent=output.selectedOptions[0].dataset.hint;const button=document.querySelector('button');if(button)button.onclick=async()=>{button.disabled=true;try{const data={action:'setup',goal:{output:output.value,purpose:document.getElementById('purpose').value},signature:'${signature}'};if(${!!drafts}){data.drafts={};document.querySelectorAll('textarea').forEach(t=>data.drafts[t.name]=t.value)}const response=await fetch('/api',{method:'POST',headers:{'X-Studio':'${nonce}'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.error);location.replace('/?edit')}catch(e){document.querySelector('[role=status]').textContent=e.message;button.disabled=false}}</script></html>`
+ <script nonce="${nonce}">const output=document.getElementById('output');if(output)output.onchange=()=>document.getElementById('outputHint').textContent=output.selectedOptions[0].dataset.hint;const button=document.getElementById('startProject');if(button)(${setupDoctor.toString()})('${nonce}');if(button)button.onclick=async()=>{button.disabled=true;try{const data={action:'setup',goal:{agent:document.getElementById('projectAgent').value,output:output.value,purpose:document.getElementById('purpose').value},signature:'${signature}'};if(${!!drafts}){data.drafts={};document.querySelectorAll('textarea').forEach(t=>data.drafts[t.name]=t.value)}const response=await fetch('/api',{method:'POST',headers:{'X-Studio':'${nonce}'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.error);location.replace('/?edit')}catch(e){document.querySelector('[role=status]').textContent=e.message;button.disabled=false}}</script></html>`
+}
+
+function setupDoctor(token) {
+  const agent = document.getElementById('projectAgent'),
+    check = document.getElementById('checkAgent'),
+    hint = document.getElementById('agentHint')
+  agent.onchange = () =>
+    (hint.textContent =
+      agent.value === 'custom'
+        ? 'INTENTFRAME_CUSTOM_CLI에 신뢰할 수 있는 실행 파일의 절대 경로를 지정하세요.'
+        : '로컬 CLI에서 로그인하세요. API 키를 입력할 필요가 없습니다.')
+  check.onclick = async () => {
+    check.disabled = agent.disabled = true
+    try {
+      const res = await fetch('/api', {
+        method: 'POST',
+        headers: { 'X-Studio': token },
+        body: JSON.stringify({ action: 'doctor', agent: agent.value }),
+      })
+      if (!res.ok) throw Error('CLI 상태를 확인하지 못했습니다.')
+      const [r] = await res.json()
+      hint.textContent = [r.name, r.label, r.auth !== 'ready' && r.login]
+        .filter(Boolean)
+        .join(' · ')
+    } catch (e) {
+      hint.textContent = e.message
+    } finally {
+      check.disabled = agent.disabled = false
+    }
+  }
 }
