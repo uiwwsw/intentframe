@@ -30,7 +30,7 @@ async function main() {
   })
   if (v.help || !cmd)
     return console.log(
-      'intent studio | run <id> [--execute] | usage | dev [--port N] | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
+      'intent studio | run <id> [--execute] | usage | dev [--port N] | preview | generate | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
     )
   if (
     ![
@@ -38,6 +38,8 @@ async function main() {
       'run',
       'usage',
       'dev',
+      'preview',
+      'generate',
       'plan',
       'sync',
       'verify',
@@ -53,10 +55,11 @@ async function main() {
     enforce(root, v.base, v.scope)
   const config = loadProject(root)
   const app = safe(root, appDir)
-  if (cmd === 'studio') {
+  if (['studio', 'dev', 'generate'].includes(cmd)) {
     const server = await studio(
       root,
       Number(v.port ?? config.settings.studioPort ?? 3100),
+      cmd === 'generate',
     )
     console.log('http://127.0.0.1:' + server.address().port)
     return
@@ -91,7 +94,7 @@ async function main() {
     if (proc.status !== 0) throw Error(key + ' failed')
   }
   const report = analyze(root, config)
-  if (cmd === 'dev') {
+  if (cmd === 'preview') {
     if (report.errors.length) throw Error(report.errors.join('\n'))
     const port = Number(v.port ?? config.port ?? 3000)
     if (!Number.isInteger(port) || port < 0 || port > 65535)

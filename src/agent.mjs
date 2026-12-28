@@ -11,6 +11,7 @@ import {
 } from 'node:fs'
 import { dirname, join, extname } from 'node:path'
 import { safe, hash, appDir } from './guard.mjs'
+import { progress } from './qa.mjs'
 import { analyze } from './analyze.mjs'
 
 const ledger = '.intentframe/usage.jsonl'
@@ -108,9 +109,11 @@ function decode(result, agent) {
 export function runAgent(
   root,
   id,
-  { execute = false, invoke = spawnSync } = {},
+  { execute = false, invoke = spawnSync, revision } = {},
 ) {
   const report = analyze(root)
+  if (revision && revision !== hash(JSON.stringify(report.lock)))
+    throw Error('명세 또는 소스가 변경됐습니다.')
   const node = report.nodes.find((n) => n.id === id)
   if (!node || !node.fields.owns.length)
     throw Error('Select an implemented route or a new page')
@@ -123,12 +126,47 @@ export function runAgent(
   request.inputs = [...report.nodes[0].resources, ...node.resources].map(
     (r) => r.file ?? r.url,
   )
-  request.issues.push(...report.errors)
+  const designs = node.resources.some((r) => r.key === 'design')
+    ? node.resources
+    : report.nodes[0].resources
+  request.images =
+    request.agent === 'codex'
+      ? [
+          ...new Set(
+            designs
+              .filter(
+                (r) =>
+                  r.key === 'design' &&
+                  r.file &&
+                  /[.](png|jpe?g|webp)$/i.test(r.file),
+              )
+              .map((r) => r.file),
+          ),
+        ]
+      : []
+  request.issues.push(
+    ...report.errors.filter(
+      (e) => !report.mismatches.some((m) => m.error === e),
+    ),
+  )
   if (!execute) return request
   if (request.issues.length) throw Error(request.issues.join('\n'))
   const lock = safe(root, '.intentframe/running')
+  const owner = safe(root, '.intentframe/running/pid')
+  if (existsSync(owner)) {
+    const pid = Number(readFileSync(owner, 'utf8'))
+    if (Number.isSafeInteger(pid) && pid > 0) {
+      try {
+        process.kill(pid, 0)
+      } catch (e) {
+        if (e.code === 'ESRCH')
+          renameSync(lock, lock + '-interrupted-' + pid + '-' + Date.now())
+      }
+    }
+  }
   mkdirSync(lock)
   try {
+    writeFileSync(owner, String(process.pid), { flag: 'wx' })
     const cwd = mkdtempSync(join(lock, 'input-'))
     const read = (f) => readFileSync(safe(root, f), 'utf8')
     const current = Object.fromEntries(
@@ -145,6 +183,15 @@ export function runAgent(
         read(ref.file).length <= 64000
       )
         evidence[ref.file] = read(ref.file)
+    }
+    const args = [...request.args]
+    for (const [index, file] of request.images.entries()) {
+      const image = readFileSync(safe(root, file))
+      if (image.length > 20 * 1024 * 1024 || hash(image) !== report.lock[file])
+        throw Error('이미지 크기 또는 변경 여부를 확인하세요.')
+      const path = join(cwd, 'design-' + index + extname(file))
+      writeFileSync(path, image, { flag: 'wx' })
+      args.splice(1 + index * 2, 0, '--image', path)
     }
     const policy = {
       economy: 'Make the smallest sufficient edit.',
@@ -163,6 +210,7 @@ export function runAgent(
       dependencies: report.nodes
         .filter((n) => node.dependencies.includes(n.id))
         .map((n) => read(n.file)),
+      images: request.images,
       evidence,
       files: current,
     })
@@ -182,7 +230,7 @@ export function runAgent(
       let result
       do {
         receipt.attempts = (receipt.attempts ?? 0) + 1
-        result = invoke(request.agent, request.args, {
+        result = invoke(request.agent, args, {
           cwd,
           input: prompt,
           encoding: 'utf8',
@@ -241,6 +289,15 @@ export function runAgent(
         writeFileSync(temp, source, { flag: 'wx' })
         renameSync(temp, dest)
       }
+      const after = analyze(root)
+      const page = after.nodes.find((p) => p.id === id)
+      const errors = after.errors.filter(
+        (e) => !after.mismatches.some((m) => m.id !== id && m.error === e),
+      )
+      if (after.pending.some((p) => p.id === id) || errors.length)
+        throw Error(errors.join(' · ') || '구현 파일 누락')
+      receipt.key = progress(root, after, page).key
+      receipt.revision = hash(JSON.stringify(after.lock))
       receipt.applied = true
       return receipt
     } finally {

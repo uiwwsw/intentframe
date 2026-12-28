@@ -1,6 +1,6 @@
 {
   "name": "create-intentframe",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Scaffold and verify intent-driven web projects for coding agents",
   "type": "module",
   "engines": {

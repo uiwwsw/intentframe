@@ -8,7 +8,7 @@ import { serve } from './server.mjs'
 
 const require = createRequire(import.meta.url)
 const dir = '.intentframe/qa'
-export function progress(root, report, node) {
+export function progress(root, report, node, design = '') {
   const ids = new Set([node.id, 'project'])
   for (const id of ids)
     for (const d of report.nodes.find((n) => n.id === id)?.dependencies ?? [])
@@ -22,7 +22,8 @@ export function progress(root, report, node) {
       ...n.resources.map((r) => r.file).filter(Boolean),
     ]),
   ]
-  const key = hash(JSON.stringify(inputs.map((f) => [f, report.lock[f]])))
+  const base = hash(JSON.stringify(inputs.map((f) => [f, report.lock[f]])))
+  const key = design ? hash(base + '/' + design) : base
   const path = safe(root, dir + '/' + key + '.json')
   const qa = existsSync(path)
     ? JSON.parse(readFileSync(path, 'utf8'))
@@ -61,7 +62,8 @@ export function progress(root, report, node) {
     checks,
     count,
     percent: Math.floor((count * 100) / checks.length),
-    ...qa,
+    checked: qa.checked,
+    capture: qa.capture,
   }
 }
 
@@ -130,9 +132,12 @@ async function preview(root, framework) {
 
 export async function capture(root, framework, path, width, height) {
   if (
-    ![width, height].every((n) => Number.isInteger(n) && n >= 240 && n <= 3000)
+    ![width, height].every(
+      (n) => Number.isInteger(n) && n >= 1 && n <= 12000,
+    ) ||
+    width * height > 12000000
   )
-    throw Error('뷰포트 범위 240–3000 px')
+    throw Error('시안 크기가 캡처 범위를 초과합니다.')
   if (!/^\/(?!\/)[\p{L}\p{N}_~/-]*$/u.test(path))
     throw Error('실제 페이지 경로를 입력하세요.')
   const { chromium } = await import('playwright-core')

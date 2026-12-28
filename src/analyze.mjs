@@ -38,6 +38,7 @@ function metadata(html) {
 export function analyze(root, config = loadProject(root)) {
   const read = (f) => readFileSync(safe(root, f), 'utf8')
   const has = (f) => existsSync(safe(root, f))
+  const mismatches = []
   const errors = [...config.errors],
     nodes = [],
     owners = new Map(),
@@ -219,8 +220,10 @@ export function analyze(root, config = loadProject(root)) {
           if (
             want &&
             (meta[key] ?? (key === 'robots' ? 'index' : undefined)) !== want
-          )
+          ) {
             problem(key, 'Conflict', entry + ' metadata differs')
+            mismatches.push({ id, error: errors.at(-1) })
+          }
         }
       }
     }
@@ -256,7 +259,15 @@ export function analyze(root, config = loadProject(root)) {
   const drift = [
     ...new Set([...Object.keys(previous), ...Object.keys(lock)]),
   ].filter((f) => previous[f] !== lock[f])
-  return { nodes, errors, drift, lock, pending, settings: config.settings }
+  return {
+    nodes,
+    errors,
+    mismatches,
+    drift,
+    lock,
+    pending,
+    settings: config.settings,
+  }
 }
 
 export function impact(report, target) {

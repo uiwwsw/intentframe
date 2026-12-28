@@ -44,7 +44,17 @@ const write = (file, data) => {
   writeFileSync(path, data, { flag: 'wx' })
 }
 const scripts = Object.fromEntries(
-  ['dev', 'plan', 'sync', 'verify', 'build', 'studio', 'run:agent'].map((k) => [
+  [
+    'dev',
+    'generate',
+    'preview',
+    'plan',
+    'sync',
+    'verify',
+    'build',
+    'studio',
+    'run:agent',
+  ].map((k) => [
     k,
     'node .intentframe/bin/intent.mjs ' + (k === 'run:agent' ? 'run' : k),
   ]),
@@ -132,13 +142,13 @@ write('.github/workflows/intent.yml', workflow)
 write('package.json', json(pkg))
 write(
   '.gitignore',
-  'node_modules/\ndist/\n.next/\nnext-env.d.ts\n*.tsbuildinfo\n.intentframe/usage.jsonl\n.intentframe/running/\n.intentframe/qa/\n',
+  'node_modules/\ndist/\n.next/\nnext-env.d.ts\n*.tsbuildinfo\n.intentframe/usage.jsonl\n.intentframe/running/\n.intentframe/running-interrupted-*/\n.intentframe/qa/\n.intentframe/flow.json\n',
 )
 write(
   '.intentframe/package.json',
   json({
     name: 'create-intentframe',
-    version: '0.2.0',
+    version: '0.3.0',
     private: true,
     type: 'module',
     bin: { intent: 'bin/intent.mjs' },
@@ -156,6 +166,7 @@ for (const file of [
   'src/theme.mjs',
   'src/qa.mjs',
   'src/spec.mjs',
+  'src/flow.mjs',
 ]) {
   const dest = resolve(root, '.intentframe', file)
   mkdirSync(dirname(dest), { recursive: true })
@@ -170,5 +181,5 @@ console.log(
     root +
     ' (' +
     template +
-    '). Enter the directory, then run npm install and npm run studio.',
+    '). Enter the directory, then run npm install and npm run dev.',
 )
