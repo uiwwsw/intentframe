@@ -1,6 +1,6 @@
 # IntentFrame Studio
 
-[English](README.md) · [데모 체험하기](https://movvcorp.duckdns.org/services/intentframe/demo/) · [시작하기](#현재-저장소에서-시작하기)
+[English](README.md) · [데모 체험하기](https://intentframe-studio.vercel.app/) · [시작하기](#현재-저장소에서-시작하기)
 
 **AI 대화가 끝나도, 다음 수정은 이어지도록.**
 

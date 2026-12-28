@@ -1,6 +1,6 @@
 # IntentFrame Studio
 
-[한국어](README.ko.md) · [Try the interactive demo](https://movvcorp.duckdns.org/services/intentframe/demo/) · [Quick start](#start-in-a-repository)
+[한국어](README.ko.md) · [Try the interactive demo](https://intentframe-studio.vercel.app/) · [Quick start](#start-in-a-repository)
 
 **Keep building after the agent session ends.**
 

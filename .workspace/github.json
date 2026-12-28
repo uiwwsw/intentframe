@@ -1,4 +1,4 @@
 {
-  "description": "Turn existing screens into Markdown briefs, verify requirements in the browser and share project context with coding agents through MCP.",
-  "homepage": ""
+  "description": "Turn existing screens into Markdown briefs, verify requirements in the browser and share project context through MCP. Try the interactive demo on Vercel.",
+  "homepage": "https://intentframe-studio.vercel.app/"
 }

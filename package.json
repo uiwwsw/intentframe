@@ -16,10 +16,12 @@
     "README.ko.md"
   ],
   "scripts": {
-    "lint": "for file in bin/*.mjs scripts/*.mjs src/*.mjs test/*.mjs; do node --check \"$file\" || exit 1; done",
+    "lint": "for file in demo/*.mjs bin/*.mjs scripts/*.mjs src/*.mjs test/*.mjs; do node --check \"$file\" || exit 1; done",
     "test": "node --test",
     "test:studio": "node scripts/studio-check.mjs",
-    "build": "npm pack --dry-run"
+    "build": "npm run build:demo && npm pack --dry-run",
+    "build:demo": "node scripts/build-demo.mjs",
+    "test:demo": "npm run build:demo && node scripts/check-demo.mjs"
   },
   "repository": {
     "type": "git",
@@ -27,5 +29,6 @@
   },
   "dependencies": {
     "playwright-core": "^1.66.1"
-  }
+  },
+  "homepage": "https://intentframe-studio.vercel.app/"
 }

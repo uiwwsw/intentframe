@@ -23,12 +23,16 @@
   },
   "links": [
     {
+      "platform": "web",
+      "url": "https://intentframe-studio.vercel.app/"
+    },
+    {
       "platform": "source",
       "url": "https://github.com/uiwwsw/intentframe"
     }
   ],
   "evidence": {
     "verifiedAt": "2026-12-28",
-    "note": "Local Studio, generated tests and version review verified with a mock agent. npm publication pending."
+    "note": "Studio and standalone demo tested locally in Chrome. The demo uses preset requests. npm publication pending."
   }
 }
