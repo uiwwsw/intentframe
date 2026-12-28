@@ -1,0 +1,27 @@
+{
+  "name": "create-intentframe",
+  "version": "0.1.0",
+  "description": "Scaffold and verify intent-driven web projects for coding agents",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "bin": {
+    "create-intentframe": "bin/create.mjs",
+    "intent": "bin/intent.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.ko.md"
+  ],
+  "scripts": {
+    "lint": "for file in bin/*.mjs src/*.mjs test/*.mjs; do node --check \"$file\" || exit 1; done",
+    "test": "node --test",
+    "build": "npm pack --dry-run"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uiwwsw/intentframe.git"
+  }
+}
