@@ -1,19 +1,63 @@
 export const panel = `
 <div class="feedback">
-<div class="row"><h3>무엇을 바꿀까요?</h3><small id="basis"></small></div>
-<textarea id="requestText" maxlength="4000" aria-label="수정 요청" placeholder="예: 로그인 버튼을 입력란 아래로 옮겨 주세요."></textarea>
-<div class="row planRow"><label for="newPlan">기획서 추가</label><input id="newPlan" type="file" multiple accept=".md,.txt,.csv,.json"><small>글이나 기획서 중 하나만 있어도 됩니다. 최대 5개 · 파일당 64,000자</small></div>
+<div class="row"><h3>무엇을 바꿀까요?</h3><select id="requestKind" aria-label="요청 종류"><option value="">자동 분류</option><option value="qa">QA 수정</option><option value="feature">신규 기능</option><option value="plan">추가 기획</option></select><small id="basis"></small></div>
+<p id="originNote" hidden></p><textarea id="requestText" maxlength="4000" aria-label="수정 요청" placeholder="예: 로그인 버튼을 입력란 아래로 옮겨 주세요."></textarea>
+<div class="row planRow"><label for="newPlan">기획서 추가</label><input id="newPlan" type="file" multiple accept=".md,.markdown,.txt,.csv,.json"><small>글이나 기획서 중 하나만 있어도 됩니다. 최대 5개 · 파일당 64,000자</small><div id="planQueue"></div></div><small id="requestHelp"></small>
 <div class="row"><button id="location" title="선택한 위치 해제">화면을 눌러 위치 지정</button><button id="note">기록만 남기기</button><button class="primary" id="fix">수정 요청</button></div>
 <p id="feedbackStatus" role="status"></p>
 </div>
-<div id="historyPanel"><details id="proof"><summary>버전별 요청과 검수 기록</summary><div id="events"></div></details></div>`
+<div id="historyPanel"><details id="proof"><summary>버전별 요청과 검수 기록</summary><select id="historyFilter" aria-label="기록 필터"><option value="all">모든 기록</option><option value="changes">요청만 보기</option><option value="pending">보관 중인 요청</option></select><div id="events"></div></details></div>`
 
-export function evidenceUI({ $, el, task, api, render, status }) {
+export function evidenceUI({
+  $,
+  el,
+  task,
+  api,
+  render,
+  status,
+  requestStatus,
+}) {
   let page, variant, shot, point, scope
   const draft = new Map()
   const fileDrafts = new Map()
+  const kinds = new Map(),
+    origins = new Map()
+  $('requestKind').onchange = () => kinds.set(scope, $('requestKind').value)
+  function filesInDraft(files) {
+    const dt = new DataTransfer()
+    const box = $('planQueue')
+    box.replaceChildren()
+    files.forEach((file, i) => {
+      dt.items.add(file)
+      const row = el('div', '', box)
+      el('small', file.name, row)
+      const del = el('button', '빼기', row)
+      del.setAttribute('aria-label', file.name + ' 빼기')
+      del.onclick = () => {
+        if (!$('newPlan').disabled)
+          filesInDraft(files.filter((_, j) => j !== i))
+      }
+    })
+    $('newPlan').files = dt.files
+    fileDrafts.set(scope, files)
+  }
   $('newPlan').onchange = () =>
-    fileDrafts.set(scope, Array.from($('newPlan').files))
+    filesInDraft([...(fileDrafts.get(scope) || []), ...$('newPlan').files])
+  function showOrigin() {
+    const r = origins.get(scope)
+    $('originNote').hidden = !r
+    if (r)
+      $('originNote').textContent =
+        '이전 요청 ' +
+        r.key.slice(-8) +
+        ' · ' +
+        (r.baseVersion || r.revision || '').slice(0, 8) +
+        ' → 현재 버전 ' +
+        page.qa.key.slice(0, 8) +
+        (r.point && r.capture !== shot?.record
+          ? ' · 화면이 바뀌어 위치는 다시 선택해 주세요.'
+          : '')
+  }
   const score = (s) =>
     !s
       ? '비교 시안 없음'
@@ -58,7 +102,10 @@ export function evidenceUI({ $, el, task, api, render, status }) {
     if (files.length > 5) throw Error('기획서는 최대 5개까지 첨부하세요.')
     const additions = []
     for (const file of files) {
-      if (file.size > 256000 || !/[.](md|txt|csv|json)$/i.test(file.name))
+      if (
+        file.size > 256000 ||
+        !/[.](md|markdown|txt|csv|json)$/i.test(file.name)
+      )
         throw Error(
           '기획서는 64,000자 이하 MD, TXT, CSV, JSON 파일을 사용하세요.',
         )
@@ -73,7 +120,8 @@ export function evidenceUI({ $, el, task, api, render, status }) {
         ? '추가 기획서 반영 · ' + additions.map((a) => a.name).join(', ')
         : ''
     if (!message) throw Error('수정할 내용을 적거나 기획서를 첨부하세요.')
-    if (!shot?.record) throw Error('먼저 화면을 캡처하세요.')
+    const capture = page.settings.capture !== false
+    let captureFailed = false
     if (
       execute &&
       !confirm(
@@ -88,19 +136,41 @@ export function evidenceUI({ $, el, task, api, render, status }) {
       ? '요청을 기록하고 수정 중입니다…'
       : '기록 중입니다…'
     $('requestText').readOnly = true
-    $('newPlan').disabled = true
+    $('requestKind').disabled = $('newPlan').disabled = true
     $('fix').disabled = $('note').disabled = true
     try {
+      if (!shot?.record && capture) {
+        try {
+          const state = await api('capture', { variant })
+          const current = state.nodes.find((n) => n.id === page.id)
+          const selected = variant
+            ? current.variants[current.designs.indexOf(variant)]
+            : current.qa
+          if (!selected.capture?.record)
+            throw Error('기준 화면을 캡처하지 못했습니다.')
+          shot = selected.capture
+        } catch {
+          execute = false
+          captureFailed = true
+        }
+      }
       const result = await api('feedback', {
+        captureFailed,
+        originRequest: origins.get(scope)?.key,
+        kind: $('requestKind').value || (files.length ? 'plan' : 'qa'),
         message,
         additions,
         updateBrief: execute,
         point,
         variant,
         execute,
-        record: shot.record,
+        record: shot?.record,
       })
-      $('newPlan').value = ''
+      filesInDraft([])
+      origins.delete(scope)
+      kinds.delete(scope)
+      $('requestKind').value = ''
+      showOrigin()
       draft.delete(scope)
       fileDrafts.delete(scope)
       $('requestText').value = ''
@@ -109,17 +179,21 @@ export function evidenceUI({ $, el, task, api, render, status }) {
       const label = result.warning
         ? '요청 기록됨 · ' + result.warning
         : execute
-          ? '수정 후 캡처 완료 · 결과를 확인하세요.'
-          : '수정 요청을 기록했습니다.'
+          ? capture
+            ? '수정 후 캡처 완료 · 결과를 확인하세요.'
+            : '수정 후 검수 기록을 확인하세요.'
+          : captureFailed
+            ? '기준 화면 캡처 실패 · 요청과 첨부만 보관했습니다. 기록에서 이어서 요청하세요.'
+            : '수정 요청을 기록했습니다.'
       $('feedbackStatus').textContent = label
-      status(label, !!result.warning)
+      status(label, !!result.warning || captureFailed)
     } catch (e) {
       $('feedbackStatus').textContent = e.message
       throw e
     } finally {
       $('requestText').readOnly = false
-      $('newPlan').disabled = !shot?.record
-      $('fix').disabled = $('note').disabled = !shot?.record
+      $('requestKind').disabled = $('newPlan').disabled = false
+      $('fix').disabled = $('note').disabled = false
     }
   }
   $('note').onclick = () => task(() => submit(false))
@@ -165,7 +239,8 @@ export function evidenceUI({ $, el, task, api, render, status }) {
       captureFailure: '캡처 실패',
       result: '수정 반영',
     }
-    if (!records.length) el('p', '아직 기록이 없습니다.', box)
+    const filter = $('historyFilter').value
+    const entries = new Map()
     for (const r of records) {
       if (['saved', 'original'].includes(r.type)) continue
       if (
@@ -179,8 +254,15 @@ export function evidenceUI({ $, el, task, api, render, status }) {
         )
       )
         continue
+      const info = r.type === 'feedback' ? requestStatus(r, records) : null
+      if (
+        (filter === 'changes' && !info) ||
+        (filter === 'pending' && !info?.pending)
+      )
+        continue
       const row = el('article', '', box)
       row.className = 'entry'
+      if (info) entries.set(r.key, row)
       const children = records.filter((x) => x.request === r.key)
       const after = children.find(
         (x) => x.type === 'capture' && x.variant === r.variant,
@@ -189,18 +271,15 @@ export function evidenceUI({ $, el, task, api, render, status }) {
         (x) => x.type === 'failure' || x.type === 'captureFailure',
       )
       const execution = children.find((x) => x.receipt)?.receipt || r.receipt
-      const label =
-        r.type === 'feedback'
-          ? !r.execute
-            ? '기록만 저장'
-            : error
-              ? '확인 필요'
-              : after
-                ? '수정 후 캡처 완료'
-                : '결과 미확인'
-          : ''
-      el('h3', names[r.type] + (label ? ' · ' + label : ''), row)
+      el('h3', info ? info.kind + ' · ' + info.label : names[r.type], row)
       const versionDisplay = []
+      if (info) {
+        versionDisplay.push('요청 ' + r.key.slice(-8))
+        if (r.originRequest)
+          versionDisplay.push('이전 요청 ' + r.originRequest.slice(-8))
+        if (!r.before)
+          versionDisplay.push(r.captureFailed ? '기준 캡처 실패' : '캡처 없음')
+      }
       if (r.type === 'feedback') {
         if (r.baseVersion || r.revision) {
           versionDisplay.push(
@@ -228,7 +307,13 @@ export function evidenceUI({ $, el, task, api, render, status }) {
         row,
       )
       if (r.message) el('p', r.message, row)
-      const life = after?.lifecycle || error?.lifecycle || r.lifecycle
+      const life =
+        after?.lifecycle ||
+        children.find(
+          (x) => x.type === 'verificationCapture' && x.variant === r.variant,
+        )?.lifecycle ||
+        error?.lifecycle ||
+        r.lifecycle
       if (life) {
         const values = [
           life.pass ? '렌더링 통과' : '확인 필요 · ' + life.stage,
@@ -283,6 +368,29 @@ export function evidenceUI({ $, el, task, api, render, status }) {
         )
       const tools = el('div', '', row)
       tools.className = 'recordTools'
+      if (info) {
+        const jump = (key, label) =>
+          button(tools, label, async () => {
+            let target = entries.get(key)
+            if (!target) {
+              $('historyFilter').value = 'changes'
+              const rows = await list()
+              target = rows.get(key)
+            }
+            if (!target) throw Error('연결된 요청을 찾지 못했습니다.')
+            target.tabIndex = -1
+            target.focus({ preventScroll: true })
+            target.scrollIntoView({ block: 'center' })
+          })
+        if (r.originRequest) jump(r.originRequest, '원본 요청 보기')
+        for (const child of records.filter(
+          (x) => x.originRequest === r.key && x.type === 'feedback',
+        ))
+          jump(
+            child.key,
+            (child.execute ? '실행 요청 ' : '후속 기록 ') + child.key.slice(-8),
+          )
+      }
       const img = el('img', '', row)
       img.hidden = true
       if (r.before) {
@@ -364,11 +472,13 @@ export function evidenceUI({ $, el, task, api, render, status }) {
         for (const change of r.changes) {
           el(
             'p',
-            change.message +
+            [change.kind, change.label, change.message, ...(change.files || [])]
+              .filter(Boolean)
+              .join(' · ') +
               ' · ' +
               change.from.slice(0, 8) +
               ' → ' +
-              change.to.slice(0, 8),
+              (change.to.slice(0, 8) || '반영 버전 없음'),
             row,
           )
           if (change.before) preview(tools, '인계 전 화면', change.before)
@@ -396,11 +506,11 @@ export function evidenceUI({ $, el, task, api, render, status }) {
         preview(tools, '시안과 결과', pair)
         file(tools, 'comparison.png', pair)
       }
-      if (r.message && r.variant === variant)
-        button(tools, '다시 작성', async () => {
+      if (r.message && info)
+        button(tools, info.pending ? '이어서 요청' : '다시 작성', async () => {
           if (
-            $('requestText').value &&
-            !confirm('작성 중인 문구를 교체할까요?')
+            ($('requestText').value || $('newPlan').files.length || point) &&
+            !confirm('작성 중인 내용과 첨부 파일을 이전 요청으로 교체할까요?')
           )
             return
           const files = new DataTransfer()
@@ -411,12 +521,22 @@ export function evidenceUI({ $, el, task, api, render, status }) {
             )
             files.items.add(new File([bytes], item.name))
           }
-          $('newPlan').files = files.files
-          $('newPlan').onchange()
+          filesInDraft(Array.from(files.files))
+          $('requestKind').value =
+            r.kind || (files.files.length ? 'plan' : 'qa')
+          $('requestKind').onchange()
+          origins.set(scope, r)
+          showOrigin()
           $('requestText').value = r.message
           $('requestText').oninput()
-          if (r.point && shot?.width === r.width && shot?.height === r.height)
-            mark(r.point)
+          mark(
+            r.point &&
+              r.capture &&
+              shot?.record === r.capture &&
+              r.variant === variant
+              ? r.point
+              : null,
+          )
           $('requestText').focus()
         })
       if (r.brief) file(tools, 'page.md', r.brief)
@@ -431,7 +551,17 @@ export function evidenceUI({ $, el, task, api, render, status }) {
         }
       }
     }
+    if (!box.children.length)
+      el(
+        'p',
+        filter === 'pending'
+          ? '보관 중인 요청이 없습니다.'
+          : '아직 기록이 없습니다.',
+        box,
+      )
+    return entries
   }
+  $('historyFilter').onchange = () => task(list)
   $('proof').ontoggle = () => {
     if ($('proof').open) task(list)
   }
@@ -440,20 +570,23 @@ export function evidenceUI({ $, el, task, api, render, status }) {
     variant = design
     $('basis').textContent = '기준 버전 ' + node.qa.key.slice(0, 8)
     const next = node.id + '|' + design + '|' + node.qa.key
-    if (scope !== next) {
-      const files = new DataTransfer()
-      for (const file of fileDrafts.get(next) || []) files.items.add(file)
-      $('newPlan').files = files.files
-    }
     if (scope !== next || shot?.record !== q.capture?.record) {
       scope = next
+      filesInDraft(fileDrafts.get(scope) || [])
+      $('requestKind').value = kinds.get(scope) || ''
       mark(null)
       $('requestText').value = draft.get(scope) || ''
       $('feedbackStatus').textContent = ''
     }
     shot = q.capture
-    $('note').disabled = $('fix').disabled = !shot?.record
-    $('requestText').disabled = $('newPlan').disabled = !shot?.record
+    showOrigin()
+    $('requestHelp').textContent =
+      (shot
+        ? '현재 버전의 기본 캡처를 첨부합니다. '
+        : page.settings.capture === false
+          ? '캡처 없이 기록합니다. '
+          : '요청 시 기본 화면을 자동 캡처합니다. ') +
+      '기록만 남기면 아래 기록에서 나중에 이어서 요청할 수 있습니다.'
     $('visual').textContent = shot ? score(shot.score) : '캡처 대기'
     $('renderState').textContent = !shot?.lifecycle
       ? '렌더링 미확인'

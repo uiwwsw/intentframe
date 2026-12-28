@@ -52,13 +52,14 @@ export function readContract(root, id) {
     )
   return { ...plan, tests: suite.tests }
 }
-export function freeze(root, id, key, items, tests) {
+export function freeze(root, id, key, items, tests, goal) {
   const suite = { page: id, key, tests }
   const plan = {
     schema: 1,
     page: id,
     key,
     items,
+    goal,
     digest: hash(JSON.stringify(suite)),
   }
   if (
@@ -95,6 +96,9 @@ export async function prepareContract(root, project, node, ask) {
   if (previous?.key === key) return previous
   const tests = []
   const settings = node.settings
+  const goal = hash(
+    JSON.stringify([settings.output || 'web', settings.purpose || '']),
+  )
   const todo = []
   const auto =
     settings.mode === 'auto' &&
@@ -106,11 +110,19 @@ export async function prepareContract(root, project, node, ask) {
       tests.push({ id: item.id, title: item.text, steps: direct })
       continue
     }
-    if (['design', 'policy'].includes(item.origin) || !auto || item.manual)
+    if (
+      ['design', 'policy', 'delivery'].includes(item.origin) ||
+      !auto ||
+      item.manual
+    )
       continue
     // Preserve checks attached to unchanged, still-active source requirements.
     const prior = previous?.items.find((x) => x.id === item.id)
-    if (settings.regressionTest && prior?.criteria?.length) {
+    if (
+      settings.regressionTest &&
+      previous?.goal === goal &&
+      prior?.criteria?.length
+    ) {
       item.criteria = prior.criteria
       tests.push(...previous.tests.filter((t) => t.id === item.id))
     } else todo.push(item)
@@ -143,5 +155,5 @@ export async function prepareContract(root, project, node, ask) {
     throw Error(
       '페이지당 자동 테스트 120개 한도입니다. 검증 범위를 나눠 주세요.',
     )
-  return freeze(root, node.id, key, items, tests)
+  return freeze(root, node.id, key, items, tests, goal)
 }

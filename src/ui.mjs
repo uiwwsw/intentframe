@@ -1,9 +1,11 @@
+import { goalFields, goalStyle } from './projects.mjs'
+import { requestStatus } from './request-status.mjs'
 import { studioTheme } from './studio-theme.mjs'
 import { indicator } from './loading.mjs'
 import { panel, evidenceUI } from './evidence-ui.mjs'
 import { historyTheme } from './history-theme.mjs'
 import { theme } from './theme.mjs'
-function client(token, compose, setupEvidence, makeIndicator) {
+function client(token, compose, setupEvidence, makeIndicator, requestStatus) {
   const $ = (id) => document.getElementById(id)
   const bind = (id, fn) => ($(id).onclick = () => task(fn))
   let data,
@@ -11,6 +13,22 @@ function client(token, compose, setupEvidence, makeIndicator) {
     dirty = false,
     busy = false
   const text = $('text')
+  const goal = () => ({
+    purpose: $('purpose').value,
+    output: $('output').value,
+  })
+  let goalChanged = false
+  function fillGoal(settings) {
+    $('output').value = settings.output
+    $('purpose').value = settings.purpose || ''
+    $('outputHint').textContent =
+      $('output').selectedOptions[0]?.dataset.hint || ''
+  }
+  $('output').onchange = $('purpose').oninput = () => {
+    goalChanged = true
+    $('outputHint').textContent = $('output').selectedOptions[0].dataset.hint
+    text.oninput()
+  }
   const status = (s, bad = false) => {
     $('message').textContent = s
     $('footer').classList.toggle('bad', bad)
@@ -55,6 +73,9 @@ function client(token, compose, setupEvidence, makeIndicator) {
         id: n?.id,
         rev: n?.rev,
         revision: data?.revision,
+        ...(action === 'save' && goalChanged && n?.id === 'project'
+          ? { goal: goal() }
+          : {}),
         ...params,
       }),
     })
@@ -82,7 +103,15 @@ function client(token, compose, setupEvidence, makeIndicator) {
     await navigator.clipboard.writeText($('mcpText').value)
     status('MCP 설정을 복사했습니다.')
   })
-  const evidence = setupEvidence({ $, el, task, api, render, status })
+  const evidence = setupEvidence({
+    $,
+    el,
+    task,
+    api,
+    render,
+    status,
+    requestStatus,
+  })
 
   let advanced = false
   const request = $('request')
@@ -184,6 +213,16 @@ function client(token, compose, setupEvidence, makeIndicator) {
   }
   bind('advanced', async () => {
     if (!request.checkValidity()) return request.reportValidity()
+    if (n.id === 'project') {
+      const update = await api('goal', {
+        text: text.value,
+        goal: goalChanged ? goal() : undefined,
+      })
+      text.value = update.text
+      goalChanged = false
+      fillGoal(update)
+      numbers()
+    }
     advanced = !advanced
     $('brief').open = true
     controls()
@@ -415,6 +454,9 @@ function client(token, compose, setupEvidence, makeIndicator) {
         })
     }
     $('version').value = ''
+    goalChanged = false
+    $('goal').hidden = n.id !== 'project'
+    fillGoal(data.nodes[0].settings)
     text.value = n.text
     dirty = false
     numbers()
@@ -449,7 +491,12 @@ function client(token, compose, setupEvidence, makeIndicator) {
     $('qa').classList.toggle('hasShot', hasShot)
     $('external').hidden = true
     $('project').textContent = data.nodes[0].fields.heading?.[0] || '프로젝트'
-    $('framework').textContent = data.nodes[0].settings.framework
+    const kind = $('output').selectedOptions[0]
+    $('framework').textContent =
+      kind.textContent + ' · ' + data.nodes[0].settings.framework
+    $('framework').title = data.nodes[0].settings.purpose || kind.dataset.hint
+    $('prototype').hidden = !kind.dataset.prototype
+    $('prototype').textContent = kind.dataset.hint
     $('mcp').hidden = n.id !== 'project'
     $('monkeyCount').textContent = n.settings.monkeyCount
     const f = data.flow
@@ -1036,7 +1083,7 @@ function client(token, compose, setupEvidence, makeIndicator) {
   })
 }
 export function html(nonce, compose = false) {
-  return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IntentFrame Studio</title><style>${theme}${historyTheme}${studioTheme}</style><body>
+  return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IntentFrame Studio</title><style>${theme}${historyTheme}${studioTheme}${goalStyle}#goal[hidden]{display:none}#prototype{color:#82410e;background:#fff2da;padding:12px;border-radius:8px;line-height:1.6}</style><body>
 <header><strong><span aria-hidden="true">[ ]</span>IntentFrame Studio</strong><b id="project"></b><small id="framework"></small><span id="headline" role="status"></span><button class="primary" id="next" hidden></button></header>
 <main>
 <nav><div class="row"><b>페이지</b><button id="add" aria-label="페이지 추가">＋</button></div><div id="tree"></div>
@@ -1044,9 +1091,9 @@ export function html(nonce, compose = false) {
 <div id="work"><div class="wrap">
 <div class="row toolbar"><h1 id="qaFile"></h1><small id="urlPath"></small><button id="tryApp" hidden>직접 사용</button><button id="browserOpen" hidden>브라우저에서 열기 ↗</button><a id="external" target="_blank" rel="noopener" hidden>결과 열기 ↗</a></div>
 <p id="summary" hidden></p>
-<details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
+<p id="prototype" hidden></p><details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
 <details id="brief"><summary id="file">요구사항</summary>
-<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain"><div class="row"><label for="request">어떤 기능이 필요한가요?</label><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></div><textarea id="request" placeholder="예: 이메일로 로그인하고 원래 보던 페이지로 돌아가게 해 주세요."></textarea></div><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div class="attachments"><div id="linked"></div><div class="row"><select id="kind" aria-label="자료 종류"><option value="design">디자인</option><option value="plan">기획</option><option value="references">참고</option></select><input id="attachments" aria-label="자료 첨부" type="file" multiple></div><small>파일당 최대 20MB · 구현 시 텍스트와 디자인 이미지(Codex)가 AI에 전달됩니다.</small><small>요구사항과 첨부는 Git에 커밋하면 공유됩니다. 저장 이력과 QA 기록은 로컬에 남습니다.</small></div></section>
+<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields()}<div class="row"><label for="request">어떤 기능이 필요한가요?</label><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></div><textarea id="request" placeholder="예: 이메일로 로그인하고 원래 보던 페이지로 돌아가게 해 주세요."></textarea></div><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div class="attachments"><div id="linked"></div><div class="row"><select id="kind" aria-label="자료 종류"><option value="design">디자인</option><option value="plan">기획</option><option value="references">참고</option></select><input id="attachments" aria-label="자료 첨부" type="file" multiple></div><small>파일당 최대 20MB · 구현 시 텍스트와 디자인 이미지(Codex)가 AI에 전달됩니다.</small><small>요구사항과 첨부는 Git에 커밋하면 공유됩니다. 저장 이력과 QA 기록은 로컬에 남습니다.</small></div></section>
 <aside id="inspector"><h2>적용 설정</h2><div id="form" class="inspector"></div><div id="limits"></div><h2>실행 기록</h2><div id="history"></div></aside>
 <div class="row actions"><button id="run" hidden>이 페이지만 실행</button><button id="check">검증</button><button id="save">저장</button></div></fieldset></details>
 <style>
@@ -1065,5 +1112,5 @@ export function html(nonce, compose = false) {
 <iframe hidden title="실행 중인 앱" id="live" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe><div id="frames" class="solo"><figure><figcaption>디자인</figcaption><div><img id="designImage" hidden alt="원본 디자인"><p>비교할 이미지를 선택하세요.</p></div></figure><figure><figcaption>기준 화면 <small id="size"></small></figcaption><div id="surface"><img id="actual" hidden alt="실제 앱 캡처"><p>캡처를 눌러 화면을 확인하세요.</p><i id="pin" hidden></i></div></figure></div>${panel}
 </section></div></div></main>
 <footer id="footer"><span class="status"></span><span id="message" role="status">불러오는 중…</span><button id="changes" hidden></button><button id="accept" hidden>변경 승인</button></footer>
-<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()})</script></body></html>`
+<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()})</script></body></html>`
 }

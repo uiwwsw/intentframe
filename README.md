@@ -44,6 +44,19 @@ Open the local URL printed by Studio. Choose vanilla JavaScript, React (Vite + T
 - Write a follow-up or attach up to five UTF-8 MD, TXT, CSV or JSON plans (64,000 characters each). Recording a note only saves local history. Executing a request adds the brief to the page before the agent runs. History links each request to its baseline and resulting content hashes. The stored baseline is the captured page, not a recording of your live browsing session.
 - Expand the QA tools inline to compare designs and choose extra checks.
 
+## Set a project goal
+
+Choose a deliverable during setup or in project settings. The optional purpose is a single line of up to 240 characters. Both fields live in `intent.md` and guide planning, implementation and review. The CLI accepts `--output pwa --purpose "Book appointments on a phone"`.
+
+```ini
+purpose = Book appointments on a phone
+output = pwa
+```
+
+- `web` defaults to a responsive site. `mobile-web` checks viewport metadata and horizontal overflow.
+- `pwa` supplies a manifest and icons for new templates and checks Chrome installability. Existing apps supply their own manifest. Offline support requires separate implementation.
+- `ios`, `android` and `desktop` provide browser prototypes only. Native packaging is unavailable and device verification stays open.
+
 ## Two kinds of document
 
 Write project defaults in **intent.md**. Natural language describes the product. A standalone assignment configures a setting.
@@ -88,7 +101,7 @@ Create the files you reference. Repeat design, plan, api, reference, policy, dep
 
 ## QA
 
-Capture all designs or select one. Local PNG, JPEG and WebP images set the capture size automatically. Filename suffixes @2x, @3x and @4x set export density. Large images are scaled to fit 12,000 pixels per side and 12 megapixels total. The fallback is 1280×800. Export Figma designs as images first. Compare side by side or overlay and check acceptance separately for each design. Captures use a fresh browser with external requests blocked.
+Capture all designs or select one. Local PNG, JPEG and WebP images set the capture size automatically. Filename suffixes @2x, @3x and @4x set export density. Large images are scaled to fit 12,000 pixels per side and 12 megapixels total. Without an image, Studio uses 1280×800 for web, 1440×900 for desktop and 390×844 for the other targets. Export Figma designs as images first. Compare side by side or overlay and check acceptance separately for each design. Captures use a fresh browser with external requests blocked.
 
 Progress is the fraction of passed checks: brief validity, implementation files, reviewed hashes, browser render and each manually confirmed acceptance item (requirements when no acceptance list exists). The overall percentage uses all page checks. It does not measure pixel similarity or prove behavior. Changes to tracked inputs invalidate prior evidence. Screenshots, manual evidence and usage stay local.
 
@@ -98,7 +111,7 @@ Studio runs the local app in Chrome after implementation. Only run trusted proje
 
 Optionally add up to ten lines like `scenario = Show Next Steps → Next Steps → Show Next Steps` to a page brief. Each line specifies an exact button name, newly visible text after the click and optional text expected on return. Other acceptance criteria require human review.
 
-Select a position on the captured result and write a correction. Save a note locally or confirm a paid page-scoped revision. Codex also receives the previous screenshot. Studio captures all designs again after revision. Expand the evidence history for the original brief, plan attachments up to 20 MB each, request, coordinates, outcome, before and after images and downloadable side-by-side PNG. Remote references retain only the link. Exact pixel agreement requires identical RGBA values at the comparison size. This is separate from behavior checks.
+Write a QA request or attach a plan. You can change the automatic category or select a new feature. Saving a note leaves the brief untouched. Filter history to pending requests and resume one with its text and attachments. Select a new location if the capture has changed. Confirm a paid revision to update the page brief and link the request to its source and verification outcome. Studio captures the baseline if needed and sends it to Codex when available. If the baseline capture fails, Studio saves the request for later without starting the agent. Set `capture = false` to skip automatic screenshots. Expand the evidence history for the original brief, plan attachments up to 20 MB each, request, coordinates, outcome, before and after images and downloadable side-by-side PNG. Remote references retain only the link. Exact pixel agreement requires identical RGBA values at the comparison size. This is separate from behavior checks.
 
 Local evidence in `.intentframe/qa/` stays outside Git until manually removed. Avoid sensitive material.
 

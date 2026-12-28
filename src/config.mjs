@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { targets } from './targets.mjs'
 import { document } from './spec.mjs'
 import { safe } from './guard.mjs'
 
@@ -53,6 +54,8 @@ const page = {
 }
 const project = {
   ...page,
+  output: choice(...Object.keys(targets)),
+  purpose: (v) => (v.length <= 240 && !/[\x00-\x1f]/.test(v) ? v : undefined),
   framework: choice('vanilla', 'next', 'react', 'custom'),
   language: choice('javascript', 'typescript'),
   styling: name,
@@ -106,6 +109,7 @@ const fields = [
 export const defaults = {
   loading: 'auto',
   framework: 'vanilla',
+  output: 'web',
   agent: 'codex',
   model: 'default',
   reasoning: 'medium',
@@ -250,4 +254,27 @@ export function patch(text, key, value) {
   const suffix = lines[i].slice(prefix.length).match(/[ \t]*\r?$/)[0]
   lines[i] = prefix + value + suffix
   return lines.join('\n')
+}
+
+export function setGoal(text, { output = 'web', purpose = '' } = {}) {
+  if (typeof output !== 'string' || !Object.hasOwn(targets, output))
+    throw Error('결과물 유형을 확인하세요.')
+  if (typeof purpose !== 'string' || !project.purpose(purpose || ' '))
+    throw Error('목적은 한 줄, 240자 이내로 작성하세요.')
+  let updated = patch(text, 'output', output)
+  const rows = document(updated).entries.filter((e) => e.key === 'purpose')
+  if (rows.length > 1) throw Error('purpose 설정이 중복됐습니다.')
+  if (purpose.trim()) updated = patch(updated, 'purpose', purpose.trim())
+  else if (rows.length)
+    updated = updated
+      .split('\n')
+      .filter((_, i) => i !== rows[0].line - 1)
+      .join('\n')
+  const doc = readDocument(updated, 'intent.md')
+  if (
+    doc.settings.output !== output ||
+    doc.settings.purpose !== (purpose.trim() || undefined)
+  )
+    throw Error('프로젝트 설정의 Markdown 구분자를 확인하세요.')
+  return updated
 }

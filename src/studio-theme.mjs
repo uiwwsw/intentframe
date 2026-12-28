@@ -108,7 +108,13 @@ figure p{padding:35px;text-align:center}
 #surface{position:relative}
 #pin{transform:translate(-50%,-50%);pointer-events:none}
 #actual{cursor:crosshair}
-#qa:not(.hasShot) .feedback{display:none}
+#planQueue{display:grid;gap:4px;width:100%}#planQueue>div{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere}#planQueue button{margin-left:auto;font-size:12px;padding:5px 8px}
+#requestKind,#historyFilter{max-width:100%;padding:6px;border:1px solid #d9e1f0;border-radius:7px;background:white;color:#293450;font:inherit;font-size:13px}
+#requestHelp{margin:8px 0 0;line-height:1.5}
+#originNote{color:#25479b;font-size:13px}
+#historyFilter{margin:8px 0}
+.entry:focus{outline:2px solid var(--brand);outline-offset:-2px;background:#f7f9ff}
+
 .feedback{padding:16px 20px;box-shadow:0 2px 5px #273b6005}
 .feedback .row{justify-content:space-between}
 .feedback h3{font-size:16px;margin:0}

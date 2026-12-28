@@ -80,6 +80,9 @@ try {
     const setupServer = await studio(dir, 0)
     try {
       await page.goto('http://127.0.0.1:' + setupServer.address().port)
+      assert.equal(await page.locator('#output').inputValue(), 'web')
+      await page.locator('#output').selectOption('mobile-web')
+      await page.locator('#purpose').fill('공연 예매')
       if (existing) {
         const draft = page.locator('textarea[name="routes"]')
         assert.match(await draft.inputValue(), /Original/)
@@ -123,6 +126,19 @@ try {
           .locator('#tree button')
           .filter({ hasText: '프로젝트 설정' })
           .click()
+        assert.equal(await page.locator('#output').inputValue(), 'mobile-web')
+        assert.equal(await page.locator('#purpose').inputValue(), '공연 예매')
+        await page.locator('#output').selectOption('ios')
+        await page.locator('#purpose').fill('공연 예매와 취소')
+        await page.locator('#save').click()
+        await page.locator('#prototype').waitFor()
+        assert.match(
+          readFileSync(join(dir, 'intent.md'), 'utf8'),
+          /output = ios\npurpose = 공연 예매와 취소/,
+        )
+        await page.locator('#advanced').click()
+        assert.match(await page.locator('#text').inputValue(), /output = ios/)
+        await page.locator('#advanced').click()
         await page.locator('#mcp summary').click()
         await page.waitForFunction(() =>
           document.querySelector('#mcpText').value.includes('mcpServers'),
@@ -157,12 +173,24 @@ try {
   await page.locator('#qaTab').click()
   await toggle.waitFor()
   assert.equal(await toggle.isChecked(), false)
-  await page.locator('#capture').click()
+  await page.locator('#requestKind').selectOption('feature')
+  await page.locator('#requestText').fill('예약 목록에 필터 추가')
+  await page.locator('#note').click()
+  await page
+    .locator('#feedbackStatus')
+    .filter({ hasText: '수정 요청을 기록했습니다.' })
+    .waitFor()
   await page.locator('#actual').waitFor()
   const { history: records } = await load('history')
   const latestShot = () =>
     records(root, 'routes').find((r) => r.type === 'capture')
   const off = latestShot()
+  const firstRequest = records(root, 'routes').find(
+    (r) => r.type === 'feedback',
+  )
+  assert.equal(firstRequest.kind, 'feature')
+  assert.equal(firstRequest.capture, off.key)
+  assert.equal(firstRequest.before, off.actual)
   assert.ok(off.actual && off.pair && off.lifecycle.steps[0].pass)
   assert.equal(off.lifecycle.recordFeatures, false)
   assert.equal(off.returnImage, undefined)
@@ -399,6 +427,39 @@ try {
     mimeType: 'text/markdown',
     buffer: Buffer.from('Show Next Steps → Next Steps'),
   })
+  await page.getByRole('button', { name: '업데이트.md 빼기' }).click()
+  assert.equal(await page.locator('#planQueue button').count(), 0)
+  await page.locator('#newPlan').setInputFiles({
+    name: '업데이트.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('Show Next Steps → Next Steps'),
+  })
+  await page.locator('#requestText').fill('기획서와 제목 위치 검토')
+  const priorBrief = readFileSync(join(root, 'routes/page.md'), 'utf8')
+  await page.locator('#note').click()
+  await page
+    .locator('#feedbackStatus')
+    .filter({ hasText: '수정 요청을 기록했습니다.' })
+    .waitFor()
+  assert.equal(readFileSync(join(root, 'routes/page.md'), 'utf8'), priorBrief)
+  await page.reload()
+  await page.locator('#qaTab').click()
+  await page.locator('#proof summary').first().click()
+  await page.locator('#historyFilter').selectOption('pending')
+  const pending = page
+    .locator('.entry')
+    .filter({ hasText: '기획서와 제목 위치 검토' })
+  await pending.getByText('추가 기획 · 보관 중').waitFor()
+  await pending.getByRole('button', { name: '이어서 요청' }).click()
+  await page.getByRole('button', { name: '업데이트.md 빼기' }).waitFor()
+  assert.equal(await page.locator('#requestKind').inputValue(), 'plan')
+  assert.equal(
+    await page.locator('#requestText').inputValue(),
+    '기획서와 제목 위치 검토',
+  )
+  await page.locator('#historyFilter').selectOption('all')
+  await page.locator('#proof summary').first().click()
+  await page.locator('#requestText').fill('제목을 빨갛게 바꿔 주세요')
   await page.locator('#fix').click()
   await page
     .getByText('수정 후 캡처 완료 · 결과를 확인하세요.')
@@ -414,6 +475,12 @@ try {
   const card = page
     .locator('.entry')
     .filter({ hasText: '제목을 빨갛게 바꿔 주세요' })
+  await pending.getByText('추가 기획 · 실행 요청으로 연결됨').waitFor()
+  await card.getByText(/이전 요청 /).waitFor()
+  await card.getByRole('button', { name: '원본 요청 보기' }).click()
+  assert.ok(await pending.evaluate((e) => e === document.activeElement))
+  await pending.getByRole('button', { name: /^실행 요청 [a-f0-9]{8}/ }).click()
+  assert.ok(await card.evaluate((e) => e === document.activeElement))
   await card.getByText(/기준 버전 .+ → 반영 버전/).waitFor()
   await card.getByRole('button', { name: '업데이트.md', exact: true }).waitFor()
   assert.match(
@@ -494,6 +561,41 @@ try {
   assert.match(await page.locator('#finalResult').innerText(), /기획서 미통과/)
   assert.match(await page.locator('#finalResult').innerText(), /픽셀 미통과/)
   await save('final')
+  appendFileSync(pageFile, '\ncapture = false\n')
+  await page.reload()
+  await page.locator('#qaTab').click()
+  await page
+    .locator('#requestHelp')
+    .filter({ hasText: '캡처 없이 기록' })
+    .waitFor()
+  const last = latestShot().key
+  await page.locator('#requestText').fill('캡처 없이 기록하는 요구사항')
+  await page.locator('#note').click()
+  await page
+    .locator('#feedbackStatus')
+    .filter({ hasText: '수정 요청을 기록했습니다.' })
+    .waitFor()
+  const savedNote = records(root, 'routes').find((r) => r.type === 'feedback')
+  assert.equal(savedNote.before, undefined)
+  assert.equal(latestShot().key, last)
+  await page.locator('#requestText').fill('실패해도 남는 수정 요청')
+  await page.locator('#fix').click()
+  await page
+    .locator('#feedbackStatus')
+    .filter({ hasText: '요청 기록됨' })
+    .waitFor()
+  await page.reload()
+  await page.locator('#qaTab').click()
+  await page.locator('#proof summary').first().click()
+  await page
+    .locator('.entry')
+    .filter({ hasText: '실패해도 남는 수정 요청' })
+    .getByText('QA 수정 · 실행 실패')
+    .waitFor()
+  assert.match(
+    readFileSync(pageFile, 'utf8'),
+    /requirements = 실패해도 남는 수정 요청/,
+  )
   assert.deepEqual(errors, [])
   console.log('Studio regression passed', out ?? '')
 } finally {

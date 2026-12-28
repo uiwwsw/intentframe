@@ -1,4 +1,5 @@
 import { readFileSync, lstatSync } from 'node:fs'
+import { targetFor } from './targets.mjs'
 import { safe, hash } from './guard.mjs'
 
 export function collectRequirements(root, project, node) {
@@ -43,10 +44,11 @@ export function collectRequirements(root, project, node) {
         }
         const path = safe(root, r.file)
         const stats = lstatSync(path)
-        if (stats.size > 64000 || !stats.isFile()) throw new Error('Not a file')
+        if (stats.size > 256000 || !stats.isFile())
+          throw new Error('Not a file')
 
         const content = readFileSync(path, 'utf8')
-        if (Buffer.byteLength(content) > 64000) throw new Error('Oversized')
+        if (content.length > 64000) throw new Error('Oversized')
 
         let found = false
         content.split('\n').forEach((line) => {
@@ -71,6 +73,19 @@ export function collectRequirements(root, project, node) {
     }
   })
 
+  const output = node.settings?.output ?? 'web'
+  if (output !== 'web') {
+    const target = targetFor(output)
+    add(
+      'intent.md#output',
+      target.prototype
+        ? target.label + ' 네이티브 빌드 및 기기 검증'
+        : output === 'pwa'
+          ? '설치형 웹앱 매니페스트 및 아이콘 확인'
+          : '모바일 뷰포트와 가로 넘침 확인',
+      'delivery',
+    )
+  }
   // Default lifecycle
   if (
     node.settings?.pixelPerfect &&

@@ -1,3 +1,4 @@
+import { requestStatus } from './request-status.mjs'
 import {
   readFileSync,
   existsSync,
@@ -32,6 +33,10 @@ export function handoff(root, page, images = false) {
         images && d ? evidence(root, page.id, d).toString('base64') : undefined
       return {
         at: r.at,
+        request: r.key,
+        originRequest: r.originRequest,
+        ...requestStatus(r, records),
+        files: r.additions?.map((a) => a.name),
         message: r.message,
         from: r.baseVersion,
         to: after?.version,
@@ -72,6 +77,11 @@ export function restore(root, page, input) {
   }
   const changes = data.changes.map((c) => ({
     message: text(c.message),
+    kind: text(c.kind),
+    label: text(c.label),
+    request: text(c.request),
+    originRequest: text(c.originRequest),
+    files: Array.isArray(c.files) ? c.files.slice(0, 5).map(text) : [],
     from: text(c.from),
     to: text(c.to),
     before: picture(c.before),

@@ -2,6 +2,8 @@
 import { mcpConfig, serveMcp } from '../src/mcp.mjs'
 import { parseArgs } from 'node:util'
 import { resolve, delimiter } from 'node:path'
+import { deliveryAssets } from '../src/delivery.mjs'
+import { targetFor } from '../src/targets.mjs'
 import { loadProject } from '../src/config.mjs'
 import { runAgent, usage } from '../src/agent.mjs'
 import { readFileSync } from 'node:fs'
@@ -148,11 +150,21 @@ async function main() {
         'dev',
         v.port || config.port !== undefined ? ['--port', String(port)] : [],
       )
-    const server = await serve(app, port, source, report.existing)
+    const server = await serve(
+      app,
+      port,
+      source,
+      report.existing,
+      deliveryAssets(report),
+    )
     console.log('http://127.0.0.1:' + server.address().port)
     return
   }
 
+  if (cmd === 'build' && targetFor(config.settings.output).prototype)
+    throw Error(
+      '이 목표는 웹 시제품 미리보기만 지원합니다. 네이티브 패키지를 만들 수 없습니다.',
+    )
   const affected = impact(report, target)
   if (!report.errors.length && !report.pending.length && v.accept) {
     writeFileSync(
@@ -171,7 +183,8 @@ async function main() {
     }
     const source = prepareLoading(root, report)
     if (!vanilla || config.verify) run('verify')
-    if (cmd === 'build') vanilla ? build(app, source) : run('build')
+    if (cmd === 'build')
+      vanilla ? build(app, source, deliveryAssets(report)) : run('build')
   }
   if (v.json)
     console.log(
@@ -191,6 +204,15 @@ async function main() {
       ),
     )
   else {
+    if (cmd === 'plan')
+      console.log(
+        '목표 · ' +
+          targetFor(config.settings.output).label +
+          ' · ' +
+          (config.settings.purpose || '목적 미지정') +
+          ' · ' +
+          targetFor(config.settings.output).hint,
+      )
     if (cmd === 'plan')
       for (const n of nodes)
         console.log(

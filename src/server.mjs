@@ -17,6 +17,7 @@ const mime = {
   js: 'text/javascript',
   mjs: 'text/javascript',
   json: 'application/json',
+  webmanifest: 'application/manifest+json',
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -39,7 +40,7 @@ function content(file, source) {
   }
   return readFileSync(file)
 }
-export async function serve(root, port, source, existing = false) {
+export async function serve(root, port, source, existing = false, assets = {}) {
   const server = createServer((req, res) => {
     if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end()
     try {
@@ -70,6 +71,7 @@ export async function serve(root, port, source, existing = false) {
         existing &&
         ![
           '.html',
+          '.webmanifest',
           '.js',
           '.mjs',
           '.css',
@@ -83,6 +85,15 @@ export async function serve(root, port, source, existing = false) {
         ].includes(extname(name))
       )
         throw Error()
+      if (!existing && Object.hasOwn(assets, name)) {
+        const bytes = assets[name]
+        res.writeHead(200, {
+          'Content-Type': mime[extname(name).slice(1)],
+          'Content-Length': bytes.length,
+          'Cache-Control': 'no-store',
+        })
+        return res.end(req.method === 'HEAD' ? undefined : bytes)
+      }
       let file = existing
         ? safe(root, name)
         : safe(root, 'src' + (name ? '/' + name : ''))
@@ -107,9 +118,14 @@ export async function serve(root, port, source, existing = false) {
   )
 }
 
-export function build(root, source) {
+export function build(root, source, assets = {}) {
   const list = files(root, 'src')
   if (!list.length) throw Error('Empty src')
+  if (
+    Object.keys(assets).length &&
+    existsSync(safe(root, 'src/intentframe-pwa'))
+  )
+    throw Error('Reserved PWA output directory')
   const dist = safe(root, 'dist')
   const marker = safe(root, 'dist/intentframe-output.json')
   if (list.includes('src/intentframe-output.json'))
@@ -124,6 +140,11 @@ export function build(root, source) {
   }
   mkdirSync(dist)
   writeFileSync(marker, '{"intentframe":1}')
+  for (const [name, bytes] of Object.entries(assets)) {
+    const path = safe(dist, name)
+    mkdirSync(join(path, '..'), { recursive: true })
+    writeFileSync(path, bytes, { flag: 'wx' })
+  }
   for (const file of list) {
     const target = join(dist, file.slice(4))
     mkdirSync(join(target, '..'), { recursive: true })

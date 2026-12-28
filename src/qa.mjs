@@ -1,3 +1,4 @@
+import { deliveryAssets, inspectDelivery } from './delivery.mjs'
 import { checkSteps } from './test-runner.mjs'
 import { monkey, testPolicy } from './final-tests.mjs'
 import { createServer } from 'node:net'
@@ -70,6 +71,11 @@ export function progress(root, report, node, design = '') {
     ...testPolicy(root, node.id, design),
   }
   const life = qa.capture?.lifecycle
+  if (node.settings?.output && node.settings.output !== 'web')
+    checks.push({
+      name: life?.delivery?.reason || '결과물 유형 검증',
+      pass: life?.delivery?.pass === true,
+    })
   if (policy.pixels)
     checks.push({
       name: '원본 픽셀 차이 0개',
@@ -99,7 +105,13 @@ export async function preview(root, framework) {
   const app = report.existing ? root : safe(root, appDir)
   const source = report.existing ? undefined : prepareLoading(root, report)
   if (framework === 'vanilla') {
-    const server = await serve(app, 0, source, report.existing)
+    const server = await serve(
+      app,
+      0,
+      source,
+      report.existing,
+      deliveryAssets(report),
+    )
     return { port: server.address().port, close: () => server.close() }
   }
   if (framework === 'react') {
@@ -244,7 +256,7 @@ export async function capture(root, framework, path, width, height, proof) {
     throw Error('실제 페이지 경로를 입력하세요.')
   const { chromium } = await import('playwright-core')
   const server = await preview(root, framework)
-  let browser
+  let browser, profile
   try {
     browser = await chromium.launch({ channel: 'chrome', headless: true })
     let canvas
@@ -259,12 +271,23 @@ export async function capture(root, framework, path, width, height, proof) {
       }
     }
     if (proof) Object.assign(proof, { width, height })
-    const page = await browser.newPage({
+    const device = {
       viewport: { width, height },
       deviceScaleFactor: ratio,
+      hasTouch: ['ios', 'android', 'mobile-web', 'pwa'].includes(proof?.output),
       serviceWorkers: 'block',
       reducedMotion: 'reduce',
-    })
+    }
+    if (proof?.output === 'pwa') {
+      profile = await chromium.launchPersistentContext('', {
+        channel: 'chrome',
+        headless: true,
+        ...device,
+      })
+    }
+    const page = profile
+      ? (profile.pages()[0] ?? (await profile.newPage()))
+      : await browser.newPage(device)
     const origin = 'http://127.0.0.1:' + server.port
     await page.context().routeWebSocket('**/*', (socket) => socket.close())
     await page
@@ -366,6 +389,11 @@ export async function capture(root, framework, path, width, height, proof) {
     }
     lifecycle.stage = '렌더링'
     lifecycle.entry = await visible()
+    lifecycle.delivery = await inspectDelivery(
+      page,
+      proof?.output,
+      lifecycle.entry,
+    )
     lifecycle.readyMs = Date.now() - start
     const bytes = await page.screenshot({
       animations: 'disabled',
@@ -509,7 +537,7 @@ export async function capture(root, framework, path, width, height, proof) {
     return bytes
   } finally {
     try {
-      await browser?.close()
+      await Promise.all([profile?.close(), browser?.close()])
     } finally {
       await server.close()
     }
