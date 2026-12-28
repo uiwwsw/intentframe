@@ -534,3 +534,29 @@ pre {
     letter-spacing: -0.03em;
   }
 }
+
+body{background:#f7f8fc}h1{font-size:clamp(29px,4vw,50px);text-wrap:balance}
+.work{grid-template-columns:1fr 1.08fr}aside{min-width:0}aside .line{margin:0 0 6px}
+#counts{font-size:14px;color:#4553b8;font-weight:650;margin:7px 0 18px}
+#choices button{width:100%;gap:9px;min-height:48px;line-height:1.4}
+#choices small{font:12px monospace;color:#778197;min-width:auto}
+#choices span{margin-left:auto;white-space:nowrap;font-size:12px;color:#505970;background:#eef0f5;padding:4px 7px;border-radius:5px}
+#choices .pass{background:#ddf6ed;color:#176344}#choices .fail{background:#ffe9e7;color:#9b2e1b}
+#choices .missing,#choices .stale{background:#fff2d7;color:#805009}
+#reason{font-size:14px;color:#283451;min-height:50px;margin:16px 0 8px}
+.actions{display:flex;gap:7px;margin-bottom:14px}.actions button{flex:auto;font-weight:650;padding:11px 9px;font-size:14px}#apply{width:auto}
+.trail{display:grid;grid-template-columns:1fr 1.08fr;background:white;border:1px solid #d9dbdf;border-radius:16px;overflow:hidden}
+.trail>div{padding:22px 26px;min-width:0}
+#history,#results{margin:10px 0 0;max-height:170px;overflow:auto}#results{padding:0;list-style:none;font-size:14px;color:#39425b}#results li{padding:7px 0;border-bottom:1px solid #edf0f4}
+#ticket{transform:none}
+@media(max-width:820px){.work,.trail{grid-template-columns:minmax(0,1fr)}.trail>div{padding:16px}.preview{min-height:auto}#choices button{padding:8px;font-size:13px;gap:6px}.actions button{font-size:13px;padding:10px 6px}.fine{font-size:13px}}
+
+#draftDemo{margin:16px 0 0;font-size:14px}
+#draftDemo summary{cursor:pointer;font-weight:650;color:#3546ce;padding:4px 0}
+#draftDemo[open]{padding:18px;background:white;border:1px solid #d9dbdf;border-radius:12px}
+#draftDemo textarea,#draftDemo input,#draftDemo select{padding:10px;border:1px solid #ccd2de;border-radius:8px;font:inherit;background:white;min-width:0;width:100%;margin-top:6px}
+#draftDemo article{display:grid;grid-template-columns:1.5fr 1fr auto;gap:4px 12px;align-items:end;margin:16px 0;overflow-wrap:anywhere}
+#draftRows p{grid-column:1/-1;color:#8a4408}
+#specDoc{padding:14px;background:#f4f6fb;margin-top:12px}
+#specPreview{color:white;background:#3546ce;padding:9px 14px}
+@media(max-width:640px){#draftDemo article{grid-template-columns:1fr}}

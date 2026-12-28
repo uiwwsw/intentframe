@@ -1,3 +1,5 @@
+import { markdown } from './intake.mjs'
+import { timeline, reportFor } from './tracking.mjs'
 import { basename, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { randomUUID } from 'node:crypto'
@@ -18,6 +20,10 @@ import { evidence, history } from './history.mjs'
 import { requestStatus } from './request-status.mjs'
 
 export const localCommands = [
+  'requirements',
+  'report',
+  'implement',
+  'refine',
   'init',
   'migrate',
   'fix',
@@ -53,7 +59,20 @@ async function select(root, v) {
 }
 
 export async function command(root, cmd, target, v) {
-  if (target && !['agent', 'history', 'doctor', 'add', 'fix'].includes(cmd))
+  if (
+    target &&
+    ![
+      'agent',
+      'history',
+      'doctor',
+      'add',
+      'fix',
+      'verify',
+      'implement',
+      'requirements',
+      'refine',
+    ].includes(cmd)
+  )
     throw Error('명령 인수를 확인하세요.')
   if (cmd === 'doctor') {
     const list = await doctor(root, target)
@@ -129,6 +148,84 @@ export async function command(root, cmd, target, v) {
   }
   if (cmd === 'pause') flow.pause()
   const initial = flow.snapshot()
+  if (cmd === 'refine')
+    return print(
+      initial.nodes
+        .filter((p) => p.qa && (!target || p.id === target))
+        .flatMap((p) => p.drafts.map((d) => ({ ...d, page: p.id }))),
+    )
+  if (cmd === 'report' && v.markdown)
+    return console.log(markdown(initial.nodes))
+  if (
+    ['report', 'requirements'].includes(cmd) ||
+    (cmd === 'status' && (v.failed || v.unverified || v.remaining))
+  ) {
+    const report = reportFor(state(root, true).nodes)
+    if (cmd === 'report') return print(report)
+    return print(
+      report.items.filter(
+        (i) =>
+          (!target || i.page === target) &&
+          (!v.failed || i.status === 'fail') &&
+          (!v.unverified || i.status !== 'pass') &&
+          (!v.remaining || !i.approved),
+      ),
+    )
+  }
+  if (cmd === 'history' && target?.startsWith('REQ-')) {
+    const records = initial.nodes
+      .filter((n) => n.qa)
+      .flatMap((n) =>
+        timeline(history(root, n.id), target).map((r) => ({
+          ...r,
+          page: n.id,
+        })),
+      )
+    if (
+      !records.length &&
+      !reportFor(initial.nodes).items.some((i) => i.id === target)
+    )
+      throw Error('요구사항 ID를 확인하세요.')
+    return print(records)
+  }
+  if (
+    ['verify', 'implement'].includes(cmd) ||
+    (cmd === 'fix' && target?.startsWith('REQ-'))
+  ) {
+    if (v.page || v.plan || v.from) throw Error('요구사항 ID만 지정하세요.')
+    const ids = [...new Set((target || '').split(','))]
+    const page = initial.nodes.find(
+      (n) =>
+        n.qa &&
+        ids.every((id) => n.verification.items.some((i) => i.id === id)),
+    )
+    if (!page) throw Error('같은 페이지의 요구사항 ID를 확인하세요.')
+    const selected = (n) =>
+      n.verification.items.filter((i) => ids.includes(i.id))
+    if (cmd !== 'verify' && !v.execute)
+      return print({
+        page: page.id,
+        mode: cmd,
+        executed: false,
+        items: selected(page),
+      })
+    const result = await flow.exclusive(page.id, () =>
+      implement(root, page.id, initial.revision, undefined, {
+        ids,
+        verifyOnly: cmd === 'verify',
+        fix: cmd === 'fix',
+      }),
+    )
+    if (result.problem) throw Error(result.problem)
+    const items = selected(state(root).nodes.find((n) => n.id === page.id))
+    if (items.some((i) => i.status !== 'pass'))
+      process.exitCode = items.some((i) =>
+        ['fail', 'blocked'].includes(i.status),
+      )
+        ? 1
+        : 2
+    return print({ page: page.id, mode: cmd, executed: true, items })
+  }
   if (cmd === 'fix' || cmd === 'add') {
     if (flow.busy) throw Error('진행 중인 작업을 먼저 일시정지하세요.')
     const id = v.page || 'routes'
@@ -239,6 +336,10 @@ export async function command(root, cmd, target, v) {
   }
   const summary = (s) => ({
     agent: s.nodes[0].settings.agent,
+    requirements: (({ items, candidates, ...counts }) => ({
+      ...counts,
+      candidates: candidates.length,
+    }))(reportFor(s.nodes)),
     ...s.flow,
     pages: s.nodes
       .filter((n) => n.qa)
@@ -247,7 +348,11 @@ export async function command(root, cmd, target, v) {
         implemented: n.implemented,
         passed: n.verification.passed,
         total: n.verification.total,
-        complete: n.verification.complete,
+        complete:
+          n.verification.total > 0 &&
+          n.verification.approved === n.verification.total,
+        automaticComplete: n.verification.complete,
+        approved: n.verification.approved,
       })),
   })
   if (['status', 'pause'].includes(cmd)) return print(summary(initial))

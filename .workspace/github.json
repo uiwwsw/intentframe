@@ -1,4 +1,4 @@
 {
-  "description": "Run a local coding CLI per project. Keep requirements and QA history in the repo, resume work across agents and verify changes in Chrome.",
+  "description": "Track requirements across AI sessions. Verify individual changes in Chrome, review evidence and keep a versioned record of what still needs work.",
   "homepage": "https://intentframe-studio.vercel.app/"
 }

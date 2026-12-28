@@ -1,7 +1,7 @@
 {
   "name": "create-intentframe",
-  "version": "0.5.0",
-  "description": "Build and verify web projects with local coding CLIs, Markdown requirements and versioned QA records",
+  "version": "0.6.0",
+  "description": "Track, implement and verify individual web requirements with local coding CLIs, browser evidence and versioned approvals",
   "type": "module",
   "engines": {
     "node": ">=22.18.0"

@@ -9,7 +9,7 @@ import {
 import { basename } from 'node:path'
 import assert from 'node:assert/strict'
 
-// Only public, browser-safe fixtures and two pure Studio modules belong here.
+// Only public, browser-safe fixtures and pure Studio modules belong here.
 const dir = 'site-dist'
 const publicFiles = [
   'demo/index.html',
@@ -18,6 +18,7 @@ const publicFiles = [
   'demo/session.mjs',
   'demo/icon.svg',
   'src/reverse.mjs',
+  'src/refine.mjs',
   'src/verdict.mjs',
 ]
 const generated = ['robots.txt', 'sitemap.xml']

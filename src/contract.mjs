@@ -74,11 +74,41 @@ export function freeze(root, id, key, items, tests, goal) {
   return { ...plan, tests }
 }
 
+import { applyIntake, draftsFor } from './intake.mjs'
+import { reconcile } from './identity.mjs'
+import { event } from './history.mjs'
 import { collectRequirements } from './requirements.mjs'
 import { explicitSteps, planInstruction } from './test-generator.mjs'
 
-export function contractInput(root, project, node) {
-  const items = collectRequirements(root, project, node)
+export function contractInput(root, project, node, remember = false) {
+  const registry = fileFor(node.id, 'requirements').replace(
+    '.json',
+    '.index.json',
+  )
+  const prior =
+    loadJSON(root, registry) ?? loadJSON(root, fileFor(node.id, 'requirements'))
+  const before = prior?.items || []
+  const raw = collectRequirements(root, project, node)
+  const all = reconcile(before, applyIntake(node.text, raw))
+  const items = all.filter((i) => i.use !== 'reference')
+  if (remember && JSON.stringify(all) !== JSON.stringify(before)) {
+    const changes = []
+    for (const item of all) {
+      const old = before.find((i) => i.id === item.id)
+      if (!old || old.version !== item.version)
+        changes.push({ ...item, previous: old?.text })
+    }
+    for (const old of before)
+      if (!all.some((i) => i.id === old.id))
+        changes.push({ ...old, removed: true })
+    if (changes.length)
+      event(root, node.id, {
+        type: 'requirements',
+        changes,
+        version: node.qa?.key,
+      })
+    atomic(root, registry, { page: node.id, items: all })
+  }
   const key = hash(
     JSON.stringify([
       items,
@@ -90,13 +120,20 @@ export function contractInput(root, project, node) {
       ...node.resources.map((r) => r.file || r.url),
     ]),
   )
-  return { items, key }
+  return { items, key, drafts: draftsFor(raw, all) }
 }
 
-export async function prepareContract(root, project, node, ask) {
+export async function prepareContract(
+  root,
+  project,
+  node,
+  ask,
+  localOnly = false,
+) {
   const { items, key } = contractInput(root, project, node)
   const previous = readContract(root, node.id)
-  if (previous?.key === key) return previous
+  if (previous?.key === key && (!previous.localOnly || localOnly))
+    return previous
   const tests = []
   const settings = node.settings
   const goal = hash(
@@ -108,9 +145,13 @@ export async function prepareContract(root, project, node, ask) {
     settings.generateTests &&
     settings.requirementsMode === 'auto'
   for (const item of items) {
-    const direct = explicitSteps(item.text)
+    const direct = explicitSteps(item.expected || item.text)
     if (direct && validSteps(direct)) {
-      tests.push({ id: item.id, title: item.text, steps: direct })
+      tests.push({
+        id: item.id,
+        title: item.expected || item.text,
+        steps: direct,
+      })
       continue
     }
     if (
@@ -124,13 +165,15 @@ export async function prepareContract(root, project, node, ask) {
     if (
       settings.regressionTest &&
       previous?.goal === goal &&
+      prior?.text === item.text &&
+      prior.expected === item.expected &&
       prior?.criteria?.length
     ) {
       item.criteria = prior.criteria
       tests.push(...previous.tests.filter((t) => t.id === item.id))
     } else todo.push(item)
   }
-  for (let i = 0; i < todo.length; i += 20) {
+  for (let i = 0; !localOnly && i < todo.length; i += 20) {
     const batch = todo.slice(i, i + 20)
     const answer = await ask({
       role: 'plan',
@@ -158,5 +201,6 @@ export async function prepareContract(root, project, node, ask) {
     throw Error(
       '페이지당 자동 테스트 120개 한도입니다. 검증 범위를 나눠 주세요.',
     )
+  if (localOnly) return { key, items, tests, goal, localOnly: true }
   return freeze(root, node.id, key, items, tests, goal)
 }

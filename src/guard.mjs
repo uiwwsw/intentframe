@@ -99,6 +99,7 @@ export function enforce(root, base, scope) {
       throw Error('Invalid scope ' + id)
     for (const kind of ['tests', 'requirements'])
       allowed.add('.intentframe/' + kind + '/' + hash(id) + '.json')
+    allowed.add('.intentframe/requirements/' + hash(id) + '.index.json')
     const shared = id.startsWith('routes/_shared/')
     const spec = id + (shared ? '.md' : '/page.md')
     read(spec)

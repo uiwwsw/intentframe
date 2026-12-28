@@ -44,7 +44,16 @@ try {
       )
     const score = async (text) =>
       assert.equal(await page.locator('#score').innerText(), text)
-    await score('v1 검증 1/1 · 100%')
+    await score('v1 검증 1/5 · 20%')
+    await page.locator('#draftDemo summary').click()
+    await page.locator('#specPreview').click()
+    assert.match(
+      await page.locator('#specDoc').innerText(),
+      /예매 버튼을 날짜 위로 옮긴다/,
+    )
+    assert.match(await page.locator('#specDoc').innerText(), /현재 상태인가요/)
+    await checkWidth()
+    await page.locator('#draftDemo summary').click()
     await checkWidth()
     assert.equal(
       await page
@@ -61,34 +70,42 @@ try {
         path: join(process.env.SCRATCH_DIR, 'demo-' + width + '.png'),
         fullPage: true,
       })
-    for (let i = 2; i <= 4; i++) {
+    const choose = (i) => page.locator('#choices button').nth(i).click()
+    await page.locator('#verify').click()
+    assert.match(await page.locator('#results').innerText(), /실패/)
+    for (let i = 1; i <= 3; i++) {
+      await choose(i)
       await page.locator('#apply').click()
-      await score('v' + i + ' 검증 ' + i + '/' + i + ' · 100%')
+      await score('v' + (i + 1) + ' 검증 1/5 · 20%')
       await checkWidth()
     }
-    assert.equal(await page.locator('#apply').isDisabled(), true)
-    assert.equal(await page.locator('#seats').isVisible(), true)
+    for (let i = 0; i < 5; i++) {
+      await choose(i)
+      await page.locator('#verify').click()
+    }
+    await score('v4 검증 5/5 · 100%')
+    await page.locator('#approve').click()
+    assert.match(await page.locator('#counts').innerText(), /승인 1/)
     await page.locator('#compare').click()
-    await score('v3 검증 3/3 · 100%')
+    await score('v3 검증 1/5 · 20%')
+    assert.ok(await page.locator('#verify').isDisabled())
     await page.locator('#compare').click()
-    await score('v4 검증 4/4 · 100%')
-    await page.locator('#history button').last().click()
+    await score('v4 검증 5/5 · 100%')
+    await page.locator('#history button').first().click()
     assert.equal(await page.locator('#seats').isVisible(), false)
     await page.locator('#reset').click()
-    await page.locator('#choices button').nth(1).click()
+    await choose(2)
     await page.locator('#apply').click()
-    await score('v2 검증 2/2 · 100%')
-    await page.locator('#checks summary').click()
+    await score('v2 검증 1/5 · 20%')
     assert.match(await page.locator('#results').innerText(), /42석/)
     await page.locator('.import summary').click()
     assert.match(await page.locator('#brief').innerText(), /예매하기/)
-    await page.locator('#install').scrollIntoViewIfNeeded()
     await checkWidth()
     await page.locator('#seats').evaluate((el) => (el.hidden = true))
-    await page.evaluate(() => dispatchEvent(new Event('resize')))
-    await score('v2 검증 1/2 · 50%')
+    await page.locator('#verify').click()
+    await score('v2 검증 0/5 · 0%')
     await page.reload()
-    await score('v1 검증 1/1 · 100%')
+    await score('v1 검증 1/5 · 20%')
     assert.deepEqual(errors, [])
     await page.close()
     console.log(width + 'px OK')

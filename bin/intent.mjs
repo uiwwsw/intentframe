@@ -27,6 +27,10 @@ async function main() {
   } = parseArgs({
     allowPositionals: true,
     options: {
+      markdown: { type: 'boolean' },
+      unverified: { type: 'boolean' },
+      failed: { type: 'boolean' },
+      remaining: { type: 'boolean' },
       page: { type: 'string' },
       from: { type: 'string' },
       plan: { type: 'string', multiple: true },
@@ -51,7 +55,7 @@ async function main() {
     throw Error('Use --brief with init')
   if (v.help || !cmd)
     return console.log(
-      'intent init [--brief <requirement>] | migrate --accept [--agent <cli>] | doctor [cli] | agent [cli] | status | run [--execute] | pause | resume [--execute] | fix|add [message] [--page id] [--plan file] [--from key] [--execute] | history [id] | qa [id] | mcp-config | mcp [--project path] | test [id] | handoff <id> [--evidence] | restore <id> --accept | upgrade [--accept] | studio | run <id> [--execute] | usage | dev [--port N] | preview | generate | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
+      'intent init [--brief <requirement>] | migrate --accept [--agent <cli>] | doctor [cli] | agent [cli] | requirements | refine [page] | report [--markdown] | status [--unverified|--failed|--remaining] | verify REQ-id | implement|fix REQ-id[,REQ-id] [--execute] | history REQ-id | run [--execute] | pause | resume [--execute] | fix|add [message] [--page id] [--plan file] [--from key] [--execute] | history [id] | qa [id] | mcp-config | mcp [--project path] | test [id] | handoff <id> [--evidence] | restore <id> --accept | upgrade [--accept] | studio | run <id> [--execute] | usage | dev [--port N] | preview | generate | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
     )
   if ((v.page || v.from || v.plan) && !['fix', 'add'].includes(cmd))
     throw Error('Invalid arguments. See intent --help')
@@ -60,10 +64,18 @@ async function main() {
     (v.agent !== undefined || v.output !== undefined || v.purpose !== undefined)
   )
     throw Error('설정은 intent init 또는 intent agent 를 사용하세요.')
-  if (localCommands.includes(cmd) || (cmd === 'run' && !target)) {
+  if (v.markdown && cmd !== 'report') throw Error('Use --markdown with report')
+  if ((v.failed || v.unverified || v.remaining) && cmd !== 'status')
+    throw Error('Use filters with status')
+  if (
+    (cmd === 'verify' && target) ||
+    localCommands.includes(cmd) ||
+    (cmd === 'run' && !target)
+  ) {
     if (
       extra.length ||
-      (v.execute && !['run', 'resume', 'fix', 'add'].includes(cmd)) ||
+      (v.execute &&
+        !['run', 'resume', 'fix', 'add', 'implement'].includes(cmd)) ||
       (v.accept && !['init', 'migrate'].includes(cmd))
     )
       throw Error('Invalid arguments. See intent --help')
