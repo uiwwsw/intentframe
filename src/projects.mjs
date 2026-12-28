@@ -8,6 +8,8 @@ import {
   readdirSync,
 } from 'node:fs'
 import { safe, hash, manifestFile, lockFile, appDir } from './guard.mjs'
+import { setGoal } from './config.mjs'
+import { targets } from './targets.mjs'
 import { draftPage } from './reverse.mjs'
 import { document } from './spec.mjs'
 import { analyze } from './analyze.mjs'
@@ -127,11 +129,15 @@ export function setupPlan(root) {
   const signature = hash(JSON.stringify([framework, owners, issue, digests]))
   return { name, framework, owners, existing, issue, signature, drafts }
 }
-export function setup(root, signature, edits) {
+export function setup(root, signature, edits, goal) {
   const plan = setupPlan(root)
   if (!plan || signature !== plan.signature || plan.issue)
     throw Error('폴더 상태가 변경됐습니다. 다시 확인하세요.')
   const { name, framework, existing, owners } = plan
+  const intent = setGoal(
+    '# ' + name.replace(/[\r\n]/g, ' ') + '\n\nframework = ' + framework + '\n',
+    goal,
+  )
   const drafts = edits ?? plan.drafts
   if (existing) {
     if (!drafts || Object.keys(drafts).length !== Object.keys(owners).length)
@@ -173,10 +179,7 @@ export function setup(root, signature, edits) {
     for (const [file, source] of Object.entries(starter))
       write(appDir + '/' + file, source)
   }
-  write(
-    'intent.md',
-    '# ' + name.replace(/[\r\n]/g, ' ') + '\n\nframework = ' + framework + '\n',
-  )
+  write('intent.md', intent)
   for (const id of Object.keys(owners))
     write(id + '/page.md', existing ? drafts[id].trim() + '\n' : '')
   write(
@@ -192,16 +195,42 @@ function escape(text) {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
 }
+export function goalFields() {
+  return (
+    '<div id="goal"><label for="output">최종 결과물</label><select id="output" aria-describedby="outputHint">' +
+    Object.entries(targets)
+      .map(
+        ([value, t]) =>
+          '<option value="' +
+          value +
+          '" ' +
+          (t.prototype ? 'data-prototype="1" ' : '') +
+          'data-hint="' +
+          escape(t.hint).replaceAll('"', '&quot;') +
+          '">' +
+          escape(t.label) +
+          (t.prototype ? ' · 웹 시제품까지' : '') +
+          '</option>',
+      )
+      .join('') +
+    '</select><small id="outputHint">' +
+    escape(targets.web.hint) +
+    '</small><label for="purpose">서비스 목적 <small>선택</small></label><input id="purpose" maxlength="240" placeholder="예) 관객이 공연을 찾고 좌석을 예매할 수 있게 해요"></div>'
+  )
+}
+export const goalStyle =
+  '#goal{display:grid;gap:8px;margin:0 0 20px;min-width:0}#goal select,#goal input{width:100%;min-width:0;padding:10px 12px;border:1px solid #cbd0dd;border-radius:8px;background:#fff;color:#191d31;font:inherit}#goal label{font-weight:650}#goal small{color:#565e73;line-height:1.55;font-weight:400}#outputHint{margin-bottom:6px;overflow-wrap:anywhere}'
 export function welcome(plan, nonce) {
   const { name, framework, existing, owners, issue, signature, drafts } = plan
   const sources = Object.values(owners).flat()
   return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>프로젝트 시작 · IntentFrame Studio</title><style>
- *{box-sizing:border-box}body{margin:0;background:#f7f8fc;color:#17182a;font:15px -apple-system,BlinkMacSystemFont,sans-serif}header{background:white;border-bottom:1px solid #e1e3ee;padding:19px 24px;font-size:19px;font-weight:700;letter-spacing:-.5px}header em{font: bold 21px monospace;color:#443adc}main{max-width:690px;margin:clamp(36px,10vh,120px) auto;padding:0 22px}h1{font-size:30px;letter-spacing:-1px;margin:8px 0}p,small{color:#61657a;line-height:1.65}p{margin:12px 0 24px}article{padding:28px;background:white;border:1px solid #dce0ed;border-radius:16px;overflow-wrap:anywhere}b{color:#453cc8}button{background:#3d37cf;color:white;border:0;border-radius:8px;padding:13px 24px;font:inherit;cursor:pointer}li{margin:8px 0}ul{padding-left:20px;margin-bottom:24px}textarea{width:100%;height:200px;margin:10px 0;padding:10px;border:1px solid #dce0ed;border-radius:8px;font:inherit}details{margin:16px 0;padding:10px;background:#fcfcfd;border:1px solid #e1e3ee;border-radius:8px}summary{cursor:pointer;font-weight:600}</style>
+ *{box-sizing:border-box}body{margin:0;background:#f7f8fc;color:#17182a;font:15px -apple-system,BlinkMacSystemFont,sans-serif}header{background:white;border-bottom:1px solid #e1e3ee;padding:19px 24px;font-size:19px;font-weight:700;letter-spacing:-.5px}header em{font: bold 21px monospace;color:#443adc}main{max-width:690px;margin:clamp(36px,10vh,120px) auto;padding:0 22px}h1{font-size:30px;letter-spacing:-1px;margin:8px 0}p,small{color:#61657a;line-height:1.65}p{margin:12px 0 24px}article{padding:28px;background:white;border:1px solid #dce0ed;border-radius:16px;overflow-wrap:anywhere}b{color:#453cc8}button{background:#3d37cf;color:white;border:0;border-radius:8px;padding:13px 24px;font:inherit;cursor:pointer}li{margin:8px 0}ul{padding-left:20px;margin-bottom:24px}textarea{width:100%;height:200px;margin:10px 0;padding:10px;border:1px solid #dce0ed;border-radius:8px;font:inherit}details{margin:16px 0;padding:10px;background:#fcfcfd;border:1px solid #e1e3ee;border-radius:8px}summary{cursor:pointer;font-weight:600}${goalStyle}</style>
  <header><em>[ ]</em> IntentFrame Studio</header><main><article><b>${escape(name)} · ${framework}</b><h1>${issue ? '프로젝트 확인 필요' : existing ? '기존 코드에서 요구사항 가져오기' : '새 프로젝트 시작'}</h1><p>${issue ? escape(issue) : existing ? '로컬에서 찾은 화면 요소로 Markdown 초안을 만들었습니다. 내용을 검토한 뒤 가져오세요. 기존 소스와 실행 명령은 그대로 유지됩니다.' : '첫 페이지의 요구사항을 작성하고 디자인과 기획 자료를 첨부할 수 있습니다.'}</p>
  ${
    issue
      ? ''
-     : (drafts
+     : goalFields() +
+       (drafts
          ? Object.entries(drafts)
              .map(
                ([id, content], i) => `
@@ -225,5 +254,5 @@ export function welcome(plan, nonce) {
        '</button>'
  }
  <p role="status"></p></article></main>
- <script nonce="${nonce}">const button=document.querySelector('button');if(button)button.onclick=async()=>{button.disabled=true;try{const data={action:'setup',signature:'${signature}'};if(${!!drafts}){data.drafts={};document.querySelectorAll('textarea').forEach(t=>data.drafts[t.name]=t.value)}const response=await fetch('/api',{method:'POST',headers:{'X-Studio':'${nonce}'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.error);location.replace('/?edit')}catch(e){document.querySelector('[role=status]').textContent=e.message;button.disabled=false}}</script></html>`
+ <script nonce="${nonce}">const output=document.getElementById('output');if(output)output.onchange=()=>document.getElementById('outputHint').textContent=output.selectedOptions[0].dataset.hint;const button=document.querySelector('button');if(button)button.onclick=async()=>{button.disabled=true;try{const data={action:'setup',goal:{output:output.value,purpose:document.getElementById('purpose').value},signature:'${signature}'};if(${!!drafts}){data.drafts={};document.querySelectorAll('textarea').forEach(t=>data.drafts[t.name]=t.value)}const response=await fetch('/api',{method:'POST',headers:{'X-Studio':'${nonce}'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.error);location.replace('/?edit')}catch(e){document.querySelector('[role=status]').textContent=e.message;button.disabled=false}}</script></html>`
 }

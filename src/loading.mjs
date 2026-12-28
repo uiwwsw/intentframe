@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { publishAssets, manifestRuntime } from './delivery.mjs'
 import { appDir, safe } from './guard.mjs'
 
 // This renderer is shared between the application and the Studio simulation.
@@ -185,8 +186,9 @@ export function runtime(report) {
   )
 }
 export function prepareLoading(root, report) {
-  const source = runtime(report)
+  const source = runtime(report) + manifestRuntime(report)
   if (['react', 'next'].includes(report.settings.framework)) {
+    publishAssets(root, report)
     const dir = appDir + '/public'
     mkdirSync(safe(root, dir), { recursive: true })
     const path = safe(root, dir + '/intentframe-loading.js')

@@ -1,3 +1,4 @@
+import { requestStatus } from './request-status.mjs'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { history } from './history.mjs'
@@ -96,19 +97,30 @@ export function respond(root, read, request) {
       )
     const page = pages.find((n) => n.id === args.page)
     if (!page) return content('Unknown page', true)
-    if (name === 'get_changes')
+    if (name === 'get_changes') {
+      const records = history(root, page.id)
       return content(
-        history(root, page.id)
+        records
           .filter((r) => r.type === 'feedback')
           .slice(0, 20)
-          .map(({ at, message, baseVersion }) => ({
-            at,
-            message,
-            baseVersion,
+          .map((r) => ({
+            at: r.at,
+            message: r.message,
+            baseVersion: r.baseVersion,
+            request: r.key,
+            originRequest: r.originRequest,
+            ...requestStatus(r, records),
+            files: r.additions?.map((a) => a.name),
+            resultVersion: records.find(
+              (x) => x.type === 'result' && x.request === r.key,
+            )?.version,
           })),
       )
+    }
     return content({
       id: page.id,
+      output: page.settings?.output,
+      purpose: page.settings?.purpose,
       version: page.qa.key,
       items: page.verification.items.map(
         ({ id, source, text, status, reason }) => ({

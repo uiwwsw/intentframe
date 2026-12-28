@@ -1,3 +1,4 @@
+import { targetFor } from './targets.mjs'
 import { spawnSync } from 'node:child_process'
 import {
   existsSync,
@@ -120,6 +121,9 @@ export function runAgent(
     throw Error('Select an implemented route or a new page')
   const request = requestFor(node, usage(root))
   request.instructions = {
+    output: node.settings.output,
+    purpose: node.settings.purpose,
+    delivery: targetFor(node.settings.output).instruction,
     strategy: node.settings.strategy,
     styling: node.settings.styling,
     locale: node.settings.locale,
@@ -180,7 +184,9 @@ export function runAgent(
     for (const ref of [...report.nodes[0].resources, ...node.resources]) {
       if (
         ref.file &&
-        ['.md', '.txt', '.json', '.csv'].includes(extname(ref.file)) &&
+        ['.md', '.markdown', '.txt', '.json', '.csv'].includes(
+          extname(ref.file).toLowerCase(),
+        ) &&
         read(ref.file).length <= 64000
       )
         evidence[ref.file] = read(ref.file)
@@ -221,6 +227,7 @@ export function runAgent(
     }
     const prompt = JSON.stringify({
       role,
+      delivery: request.instructions,
       verification: task?.data,
       capturedVariants: screens.map((x) => x.variant),
       strategy: policy[node.settings.strategy],

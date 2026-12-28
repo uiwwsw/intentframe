@@ -14,6 +14,19 @@ export async function assess(plan, records, settings, ask) {
     const blocked = records.find((r) => r.error)
     if (blocked) return outcome('blocked', blocked.error)
     if (!records.length) return outcome('unknown', '실행 결과 없음')
+    if (item.origin === 'delivery') {
+      const evidence = records.map((r) => r.lifecycle?.delivery)
+      if (evidence.some((r) => !r))
+        return outcome('blocked', '결과물 확인 기록이 없습니다.')
+      const bad = evidence.find((r) => !r.pass)
+      if (bad)
+        return outcome(
+          bad.blocked ? 'blocked' : 'fail',
+          bad.reason,
+          !bad.blocked && settings.output === 'mobile-web',
+        )
+      return outcome('pass', evidence[0].reason)
+    }
     if (item.origin === 'missingDesign')
       return outcome(
         'blocked',

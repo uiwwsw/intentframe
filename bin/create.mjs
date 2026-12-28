@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { setGoal } from '../src/config.mjs'
 import { workflow } from '../src/ci.mjs'
 import {
   mkdirSync,
@@ -17,6 +18,8 @@ import { analyze } from '../src/analyze.mjs'
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
+    output: { type: 'string', default: 'web' },
+    purpose: { type: 'string' },
     template: { type: 'string', default: 'vanilla' },
     help: { type: 'boolean', short: 'h' },
   },
@@ -28,10 +31,16 @@ if (
   !['vanilla', 'react', 'next'].includes(template)
 ) {
   console.log(
-    'create-intentframe <new-directory> [--template vanilla|react|next]',
+    'create-intentframe <new-directory> [--template vanilla|react|next] [--output web|mobile-web|pwa|ios|android|desktop] [--purpose "..."]',
   )
   process.exit(values.help ? 0 : 1)
 }
+const goal = setGoal(
+  '# My project\n\nframework = ' +
+    template +
+    '\nagent = codex\nstrategy = balanced\n',
+  values,
+)
 const root = resolve(positionals[0])
 if (existsSync(root)) {
   console.error('Destination already exists')
@@ -121,12 +130,7 @@ if (template !== 'vanilla') {
     }),
   )
 }
-write(
-  'intent.md',
-  '# My project\n\nframework = ' +
-    template +
-    '\nagent = codex\nstrategy = balanced\n',
-)
+write('intent.md', goal)
 write(
   'routes/page.md',
   'Show an accessible welcome page with next steps.\n\ntitle = IntentFrame\n',
@@ -142,7 +146,7 @@ write('.github/workflows/intent.yml', workflow)
 write('package.json', json(pkg))
 write(
   '.gitignore',
-  'node_modules/\ndist/\n.next/\nnext-env.d.ts\n*.tsbuildinfo\n.intentframe/usage.jsonl\n.intentframe/running/\n.intentframe/running-interrupted-*/\n.intentframe/qa/\n.intentframe/flow.json\n.intentframe/app/public/intentframe-loading.js\n',
+  'node_modules/\ndist/\n.next/\nnext-env.d.ts\n*.tsbuildinfo\n.intentframe/usage.jsonl\n.intentframe/running/\n.intentframe/running-interrupted-*/\n.intentframe/qa/\n.intentframe/flow.json\n.intentframe/app/public/intentframe-loading.js\n.intentframe/app/public/intentframe-pwa/\n',
 )
 write(
   '.intentframe/package.json',
@@ -163,6 +167,10 @@ for (const file of [
   'src/studio.mjs',
   'src/ui.mjs',
   'src/config.mjs',
+  'src/targets.mjs',
+  'src/request-status.mjs',
+  'src/app-icon.mjs',
+  'src/delivery.mjs',
   'src/theme.mjs',
   'src/qa.mjs',
   'src/spec.mjs',
