@@ -1,8 +1,12 @@
-# IntentFrame
+# IntentFrame Studio
 
-[한국어 사용법](README.ko.md)
+[한국어](README.ko.md) · [Try the interactive demo](https://movvcorp.duckdns.org/services/intentframe/demo/) · [Quick start](#start-in-a-repository)
 
-IntentFrame Studio keeps feature requests, agent settings and browser QA evidence in the project so beginners and experienced developers can continue work across agent sessions.
+**“Move the booking button above the date.”** Ask for a change while looking at your app. Try the result in your browser, then compare versions to see which request changed what.
+
+The demo uses preset changes. In your local project, Studio sends your request to the coding agent you choose and keeps the brief, screenshots and version history together.
+
+![IntentFrame Studio showing a working app beside a change request](docs/studio.webp)
 
 ## Start in a repository
 
