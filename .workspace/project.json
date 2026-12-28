@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "runtime": "node",
+  "execution": "agent",
+  "requireCleanGit": true,
+  "verify": ["npm run lint", "npm test", "npm run build"],
+  "deploy": [],
+  "healthchecks": []
+}

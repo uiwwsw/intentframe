@@ -1,0 +1,4 @@
+node_modules/
+*.tgz
+.local-notes/
+.DS_Store
