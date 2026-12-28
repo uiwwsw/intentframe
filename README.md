@@ -2,7 +2,23 @@
 
 [한국어 사용법](README.ko.md)
 
-Edit Markdown briefs, inspect effective agent settings and compare local Chrome captures with a design. Node 22.18+ and npm are required. QA uses installed Google Chrome.
+IntentFrame Studio keeps feature requests, agent settings and browser QA evidence in the project so beginners and experienced developers can continue work across agent sessions.
+
+## Start in a repository
+
+```sh
+npm install -D github:uiwwsw/intentframe
+npx intent dev
+```
+
+Start a first page in an empty project or review the migration for an existing static index.html, Vite React src/App or static Next.js App Router pages. Setup preserves source files and scripts. Describe existing behavior and acceptance criteria yourself. Add a version label and append the next request, then save to retain both revisions. Labels group requirements without creating Git releases.
+
+Basic mode edits prose and attachments. Advanced mode exposes Markdown, settings and a QA loading simulation. Set `loading = auto`, skeleton, spinner or previous globally or per page. Generated templates handle slow initial renders. Use window.intentFrame.load with a stable user identity and request key for scoped reuse and call window.intentFrame.reset() on account changes. Migrated apps receive loading instructions during implementation without runtime injection.
+
+Committed briefs and attachments are visible to repository readers. Use private repositories for team material. Back up ignored local QA history separately.
+
+## Scaffold a new app
+ Node 22.18+ and npm are required. QA uses installed Google Chrome.
 
 ```sh
 npx --yes github:uiwwsw/intentframe my-app --template vanilla
@@ -66,6 +82,20 @@ Capture all designs or select one. Local PNG, JPEG and WebP images set the captu
 
 Progress is the fraction of passed checks: brief validity, implementation files, reviewed hashes, browser render and each manually confirmed acceptance item (requirements when no acceptance list exists). The overall percentage uses all page checks. It does not measure pixel similarity or prove behavior. Changes to tracked inputs invalidate prior evidence. Screenshots, manual evidence and usage stay local.
 
+### Rendering and feedback
+
+Studio runs the local app in Chrome after implementation. Only run trusted projects. Each capture checks visible content, keyboard focus, overflow, broken images, JavaScript errors and navigation away and back. The report includes first paint when available and observed readiness timings. Requests are limited to same-origin GET and HEAD. Test authenticated and server-dependent behavior separately.
+
+Optionally add up to ten lines like `scenario = Show Next Steps → Next Steps → Show Next Steps` to a page brief. Each line specifies an exact button name, newly visible text after the click and optional text expected on return. Other acceptance criteria require human review.
+
+Select a position on the captured result and write a correction. Save a note locally or confirm a paid page-scoped revision. Codex also receives the previous screenshot. Studio captures all designs again after revision. Expand the evidence history for the original brief, plan attachments up to 20 MB each, request, coordinates, outcome, before and after images and downloadable side-by-side PNG. Remote references retain only the link. Exact pixel agreement requires identical RGBA values at the comparison size. This is separate from behavior checks.
+
+Local evidence in `.intentframe/qa/` stays outside Git until manually removed. Avoid sensitive material.
+
 ## Development
 
 Run npm ci, npm run lint, npm test and npm run build. Run npm run test:studio for the Chrome end-to-end test with npm registry access.
+
+## Final QA tests
+
+Select required checks per design and run to persist them locally. Recapture clears manual sign-off. Strict pixel comparison checks every original RGBA pixel including antialiasing and rejects downscaled designs. An opt-in correction loop makes up to three paid attempts, stopping on an exact match or execution error. The 50-action monkey test uses offline keyboard, scrolling and button actions after rendering and logs the seed and sequence. Use test data. Required plan checks extract up to ten button scenarios from local Markdown or text plans up to 1 MB each. Write one per line, such as `Open → Settings → Open`. The optional third label is checked on re-entry. Missing or unsupported scenarios cannot satisfy the requirement.

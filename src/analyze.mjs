@@ -2,6 +2,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { dirname, posix } from 'node:path'
 import { loadProject, readDocument } from './config.mjs'
 import {
+  existingFile,
   digest,
   files,
   safe,
@@ -70,8 +71,15 @@ export function analyze(root, config = loadProject(root)) {
       ? manifest.owners[id]
       : shared(file) || global
         ? []
-        : expected(id, config.adapter)
+        : manifest.existing
+          ? []
+          : expected(id, config.adapter)
     fields.owns = managed.map((f) => {
+      if (manifest.existing) {
+        if (!existingFile(f)) throw Error('Unsupported source ' + f)
+        safe(root, f)
+        return f
+      }
       safe(safe(root, appDir), f)
       return appDir + '/' + f
     })
@@ -175,6 +183,8 @@ export function analyze(root, config = loadProject(root)) {
     if (global || shared(file)) continue
     if (!fields.requirements?.length && fields.heading)
       fields.requirements = fields.heading
+    if (manifest.existing && !managed.length)
+      problem('owns', 'Missing', 'Connect a supported file in the manifest')
     required('requirements')
     const path = single('path', id === 'routes' ? '/' : id.slice(6), 'Inferred')
     if (!/^\/(?:[\p{L}\p{N}_~\[\]-]+(?:\/[\p{L}\p{N}_~\[\]-]+)*)?$/u.test(path))
@@ -207,8 +217,9 @@ export function analyze(root, config = loadProject(root)) {
       status.design = 'Default'
     }
     if (config.adapter === 'vanilla' && status.path !== 'Conflict') {
-      const entry =
-        appDir + '/src' + path + (path === '/' ? '' : '/') + 'index.html'
+      const entry = manifest.existing
+        ? 'index.html'
+        : appDir + '/src' + path + (path === '/' ? '' : '/') + 'index.html'
       if (!fields.owns?.includes(entry)) problem('owns', 'Missing', entry)
       if (has(entry)) {
         const meta = metadata(read(entry))
@@ -248,7 +259,7 @@ export function analyze(root, config = loadProject(root)) {
     done.add(id)
   }
   nodes.forEach((n) => visit(n.id))
-  if (config.adapter !== 'custom')
+  if (!manifest.existing && config.adapter !== 'custom')
     for (const file of files(root, appDir + '/src')) {
       if (!owners.has(file)) errors.push('Unowned implementation: ' + file)
     }
@@ -261,6 +272,7 @@ export function analyze(root, config = loadProject(root)) {
   ].filter((f) => previous[f] !== lock[f])
   return {
     nodes,
+    existing: !!manifest.existing,
     errors,
     mismatches,
     drift,

@@ -56,7 +56,7 @@ try {
   )
   appendFileSync(
     join(root, 'routes/page.md'),
-    '\ndesign = ./reference.png\nacceptance = Next steps 안내 표시\n',
+    '\ndesign = ./reference.png\nacceptance = Next steps 안내 표시\nscenario = Show Next Steps → Next Steps → Show Next Steps\n',
   )
   appendFileSync(
     join(root, '.intentframe/app/src/style.css'),
@@ -66,9 +66,45 @@ try {
   server = await studio(root, 0)
   browser = await chromium.launch({ channel: 'chrome' })
   const page = await browser.newPage({ viewport: { width: 1400, height: 860 } })
-  page.setDefaultTimeout(15000)
+  page.setDefaultTimeout(30000)
   const errors = []
-  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('pageerror', (e) => {
+    console.error(e.message)
+    errors.push(e.message)
+  })
+  for (const existing of [false, true]) {
+    const dir = join(tmp, existing ? 'old' : 'fresh')
+    mkdirSync(dir)
+    const app = '<h1>Original</h1>'
+    if (existing) writeFileSync(join(dir, 'index.html'), app)
+    const setupServer = await studio(dir, 0)
+    try {
+      await page.goto('http://127.0.0.1:' + setupServer.address().port)
+      await page
+        .getByText(existing ? '마이그레이션 시작' : '시작하기', { exact: true })
+        .click()
+      await page.locator('#request').fill('첫 기능')
+      await page.locator('#version').fill('1.1')
+      await page.locator('#extend').click()
+      await page.locator('#request').pressSequentially('agent = test')
+      await page.locator('#save').click()
+      await page.getByText(/저장 완료/).waitFor()
+      await page.locator('#versions').click()
+      await page
+        .locator('#savedBriefs summary')
+        .filter({ hasText: '저장한 내용' })
+        .first()
+        .click()
+      await page
+        .locator('#savedBriefs pre')
+        .filter({ hasText: '[버전 1.1]' })
+        .waitFor()
+      if (existing)
+        assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), app)
+    } finally {
+      setupServer.close()
+    }
+  }
   await page.goto('http://127.0.0.1:' + server.address().port)
   await page.locator('#next').waitFor()
   const save = async (name) => {
@@ -79,10 +115,19 @@ try {
   await page.locator('#tree button').last().click()
   await save('editor')
   await page.getByText('QA', { exact: true }).click()
-  await page.locator('#designImage').waitFor()
+  await page.locator('#capture').waitFor()
   await page.locator('#capture').click()
   await page.getByText('전체 80% (4/5)').waitFor()
   await page.locator('#actual').waitFor()
+  await page.getByText('진입 · 이탈 · 재진입 통과').waitFor()
+  await page.locator('#actual').click()
+  await page.locator('#requestText').fill('버튼 위치를 확인해 주세요')
+  await page.locator('#note').click()
+  await page.getByText('수정 요청을 기록했습니다.').first().waitFor()
+  await page.locator('#proof summary').click()
+  await page.locator('#events').getByText('버튼 위치를 확인해 주세요').waitFor()
+  await page.locator('#proof summary').click()
+  await page.locator('#side').click()
   await save('comparison')
   await page.locator('#overlay').click()
   await page.locator('#alpha').press('ArrowRight')
@@ -94,10 +139,11 @@ try {
   await page.reload()
   await page.getByText('QA 다시 보기').waitFor()
   await page.locator('#tree button').last().click()
+  await page.locator('#advanced').click()
   await page.locator('#run').waitFor()
   await page.getByLabel('추론 강도').selectOption('high')
   await page.waitForFunction(() =>
-    document.querySelector('textarea').value.includes('reasoning = high'),
+    document.querySelector('#text').value.includes('reasoning = high'),
   )
   await page.locator('#save').click()
   await page.getByText('전체 40% (2/5)').waitFor()
@@ -111,6 +157,28 @@ try {
   )
   await page.goto(await launch('preview'))
   await page.getByText('Welcome to IntentFrame').waitFor()
+  assert.deepEqual(
+    await page.evaluate(async () => {
+      const target = document.body.appendChild(
+        document.createElement('section'),
+      )
+      const results = []
+      for (const identity of ['a', 'a', 'b'])
+        await window.intentFrame.load({
+          target,
+          identity,
+          key: 'profile',
+          load: async () => {
+            results.push(target.textContent)
+            return identity
+          },
+          render: (v, t) => (t.textContent = v),
+        })
+      window.intentFrame.reset()
+      return [...results, target.textContent]
+    }),
+    ['', 'a', '', ''],
+  )
   cli.kill()
   await page.goto(await launch('generate'))
   await page.locator('#attachments').waitFor()
@@ -123,16 +191,16 @@ try {
     })),
   )
   await page.waitForFunction(() =>
-    document.querySelector('textarea').value.includes('small@4x.png'),
+    document.querySelector('#text').value.includes('small@4x.png'),
   )
   await page.locator('#kind').selectOption('plan')
   await page.locator('#attachments').setInputFiles({
     name: 'brief.txt',
     mimeType: 'text/plain',
-    buffer: Buffer.from('Keep next steps'),
+    buffer: Buffer.from('Keep next steps\nShow Next Steps → Next Steps'),
   })
   await page.waitForFunction(() =>
-    document.querySelector('textarea').value.includes('brief.txt'),
+    document.querySelector('#text').value.includes('brief.txt'),
   )
   await page.locator('#save').click()
   await page.getByText(/저장 완료/).waitFor()
@@ -165,8 +233,16 @@ try {
     join(mock, 'codex'),
     `#!${process.execPath}
   const input=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
-  if(input.fields.title[0]==='IntentFrame' && (process.argv.filter(x=>x==='--image').length!==3 || !Object.values(input.evidence).includes('Keep next steps')))process.exit(2)
+  if(input.fields.title[0]==='IntentFrame' && (process.argv.filter(x=>x==='--image').length!==(input.revisionRequest?4:3) || !Object.values(input.evidence).some(x=>x.startsWith('Keep next steps'))))process.exit(2)
   const files=Object.fromEntries(Object.entries(input.files).map(([file,text])=>[file,text||'<main>Signin</main>']))
+  if(!input.rendering)process.exit(3)
+  if(input.revisionRequest?.message.includes('픽셀')){
+    const css='.intentframe/app/src/style.css'
+    files[css]=files[css].split('body{background:#f2f5ff}')[0]
+  }else if(input.revisionRequest){
+    if(!input.revisionRequest.point || !input.revisionRequest.message.includes('제목'))process.exit(4)
+    files['.intentframe/app/src/style.css']+=' h1{color:red!important}'
+  }
   setTimeout(()=>console.log(JSON.stringify({item:{type:'agent_message',text:JSON.stringify({files})}})),1200)
   `,
     { mode: 0o755 },
@@ -190,6 +266,94 @@ try {
   assert.ok(history.every((r) => r.applied))
   await page.getByText('QA 시작', { exact: true }).click()
   await page.locator('#qa').waitFor()
+  await page.setViewportSize({ width: 1320, height: 920 })
+  await page.locator('#actual').waitFor()
+  await page
+    .locator('#tree button')
+    .filter({ hasText: 'routes/page.md' })
+    .click()
+  await page.getByText('1280 × 800', { exact: true }).waitFor()
+  await page.locator('#actual').click()
+  await page.locator('#requestText').fill('제목을 빨갛게 바꿔 주세요')
+  await page.locator('#fix').click()
+  await page
+    .getByText('수정 후 캡처 완료 · 결과를 확인하세요.')
+    .first()
+    .waitFor({ timeout: 60000 })
+  await page.reload()
+  await page.locator('#qaTab').click()
+  await page.locator('#proof summary').click()
+  await page.getByText('제목을 빨갛게 바꿔 주세요', { exact: true }).waitFor()
+  const card = page
+    .locator('.entry')
+    .filter({ hasText: '제목을 빨갛게 바꿔 주세요' })
+  await card.getByText('Show Next Steps 클릭 후').waitFor()
+  await card.getByText('재진입 화면').waitFor()
+  await card.getByText('수정 전', { exact: true }).click()
+  await card.locator('img').waitFor()
+  const before = await card.locator('img').getAttribute('src')
+  await card.getByText('수정 후', { exact: true }).click()
+  await page.waitForFunction(
+    (prev) => document.querySelector('.entry img:not([hidden])')?.src !== prev,
+    before,
+  )
+  await card.getByText('시안과 결과', { exact: true }).click()
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.entry img:not([hidden])')?.naturalWidth === 2560,
+  )
+  await card.scrollIntoViewIfNeeded()
+  await save('history')
+  await page.locator('#proof summary').click()
+  await page.locator('#final summary').click()
+  await page.locator('#test-pixels').check()
+  await page.locator('#test-plan').check()
+  await page.locator('#repeat').check()
+  await page.locator('#finalRun').click()
+  await page
+    .locator('#finalResult')
+    .filter({ hasText: '픽셀 일치 · 기획서 통과' })
+    .waitFor({ timeout: 60000 })
+  await page.locator('#finalRun:enabled').waitFor()
+  assert.equal(
+    readFileSync(join(root, '.intentframe/usage.jsonl'), 'utf8')
+      .trim()
+      .split('\n').length,
+    4,
+  )
+  const pageFile = join(root, 'routes/page.md')
+  const planRef = readFileSync(pageFile, 'utf8').match(
+    /plan = (.*brief.txt)/,
+  )[1]
+  writeFileSync(join(root, 'routes', planRef), 'No executable scenario')
+  appendFileSync(
+    join(root, '.intentframe/app/src/style.css'),
+    'h1{color:orange!important}',
+  )
+  appendFileSync(pageFile, '\nscenario = Show Next Steps → This is not shown\n')
+  await page.reload()
+  await page.locator('#qaTab').click()
+  await page.locator('#capture').click()
+  await page.getByText('렌더링 확인 필요', { exact: true }).waitFor()
+  await page.locator('#proof summary').click()
+  await page
+    .getByText(/미통과 · Show Next Steps/)
+    .first()
+    .waitFor()
+  assert.ok(
+    await page
+      .getByText('제목을 빨갛게 바꿔 주세요', { exact: true })
+      .isVisible(),
+  )
+  await page.locator('#proof summary').click()
+  await page.locator('#final summary').click()
+  for (const key of ['pixels', 'monkey', 'plan'])
+    await page.locator('#test-' + key).check()
+  await page.locator('#finalRun').click()
+  await page.locator('#finalResult').filter({ hasText: '50/50 통과' }).waitFor()
+  assert.match(await page.locator('#finalResult').innerText(), /기획서 미통과/)
+  assert.match(await page.locator('#finalResult').innerText(), /픽셀 미통과/)
+  await save('final')
   assert.deepEqual(errors, [])
   console.log('Studio regression passed', out ?? '')
 } finally {

@@ -7,8 +7,8 @@ import { runAgent, requestFor } from './agent.mjs'
 // Agent execution blocks its own thread only. The HTTP server stays responsive.
 if (workerData?.intentFlow && parentPort) {
   try {
-    const { root, id, revision } = workerData
-    const result = runAgent(root, id, { execute: true, revision })
+    const { root, id, revision, feedback } = workerData
+    const result = runAgent(root, id, { execute: true, revision, feedback })
     parentPort.postMessage({
       problem: result.question,
       revision: result.revision,
@@ -17,10 +17,10 @@ if (workerData?.intentFlow && parentPort) {
     parentPort.postMessage({ problem: e.message })
   }
 }
-function execute(root, id, revision) {
+export function execute(root, id, revision, feedback) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL(import.meta.url), {
-      workerData: { intentFlow: true, root, id, revision },
+      workerData: { intentFlow: true, root, id, revision, feedback },
     })
     worker.once('message', resolve)
     worker.once('error', reject)
@@ -53,7 +53,8 @@ export function workflow(root, read, run = execute) {
       p.implemented = !!(
         p.qa.checks[0].pass &&
         p.qa.checks[1].pass &&
-        (receipt?.key === p.qa.key ||
+        ((p.existing && p.qa.checks[2].pass) ||
+          receipt?.key === p.qa.key ||
           (p.qa.capture &&
             p.qa.checked.length > 0 &&
             p.qa.checks

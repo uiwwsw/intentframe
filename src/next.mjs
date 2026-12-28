@@ -1,5 +1,6 @@
 const nextFiles = {
   'src/app/layout.tsx': `import { Metadata } from 'next';
+import Script from 'next/script';
 
 export const metadata: Metadata = {
   title: 'IntentFrame',
@@ -17,6 +18,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
+        <Script src="/intentframe-loading.js" strategy="beforeInteractive" />
         {children}
       </body>
     </html>

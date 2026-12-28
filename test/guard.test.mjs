@@ -211,7 +211,10 @@ test('QA evidence expires when a source file changes', (t) => {
   saveQA(
     root,
     read(),
-    { capture: { width: 900, height: 600 }, checked: [0] },
+    {
+      capture: { width: 900, height: 600, lifecycle: { pass: true } },
+      checked: [0],
+    },
     Buffer.from('fixture'),
   )
   assert.equal(read().percent, 100)

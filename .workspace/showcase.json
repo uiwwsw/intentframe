@@ -1,1 +1,1 @@
-{"schema":1,"id":"intentframe","visibility":"private","name":"IntentFrame","summary":"페이지별 요구사항과 자료를 모아 AI로 구현하고 디자인별로 실제 화면을 검수하는 로컬 스튜디오","features":["Markdown 편집기와 디자인·기획 자료 첨부","페이지별 구현 현황과 중단 후 이어서 구현","시안 크기 자동 인식과 캡처 겹쳐 보기"]}
+{"schema": 1, "id": "intentframe", "visibility": "private", "name": "IntentFrame", "summary": "새 웹 서비스와 기존 앱에서 요구사항, AI 구현 결과, 화면 검수 기록을 관리하는 로컬 스튜디오", "features": ["기존 페이지 연결과 기본·고급 편집 모드", "버전별 변경 요청과 기획 자료 보관", "진입·이탈·재진입 검사와 수정 전후 화면 비교", "원본 픽셀 검사와 반복 수정, 몽키 테스트 50회와 기획서 시나리오 검증"]}
