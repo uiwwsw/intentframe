@@ -2,9 +2,13 @@
 
 [한국어](README.ko.md) · [Try the interactive demo](https://movvcorp.duckdns.org/services/intentframe/demo/) · [Quick start](#start-in-a-repository)
 
-**“Move the booking button above the date.”** Ask for a change while looking at your app. Try the result in your browser, then compare versions to see which request changed what.
+**Keep building after the agent session ends.**
 
-The demo uses preset changes. In your local project, Studio sends your request to the coding agent you choose and keeps the brief, screenshots and version history together.
+IntentFrame is a local framework for maintaining web apps with AI. In Studio, organize requirements, designs and briefs by page. The Markdown files and attachments stay in your project.
+
+Start with “Build a ticket page.” During QA, ask “Move the booking button above the date.” For the next release, add “Show the remaining seats.” Compare the screens and trace each request from its starting version to the change that followed.
+
+The demo uses preset examples. Studio runs locally and sends implementation requests to the coding agent you choose.
 
 ![IntentFrame Studio showing a working app beside a change request](docs/studio.webp)
 
