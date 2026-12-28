@@ -1,0 +1,9 @@
+.env*
+.local-notes/
+.intentframe/
+.github/
+.workspace/
+test/
+docs/
+site-dist/
+node_modules/
