@@ -29,10 +29,12 @@ npm run dev
 
 Open the local URL printed by Studio. Choose vanilla JavaScript, React (Vite + TypeScript) or Next.js (TypeScript) with `--template vanilla|react|next`. Older projects bundle their own CLI. Create a fresh project and migrate briefs and sources deliberately.
 
-- `npm run dev` and `npm run studio` open the dashboard. Resolve any brief errors, then start implementation.
+- `npm run dev` and `npm run studio` open the project workspace. Resolve any brief errors, then start implementation.
 - `npm run generate` opens the page editor and preserves existing files. Use + to add a route. Attach multiple design, planning or reference files up to 20 MB each. Files are copied immediately into the document's adjacent `resources/` directory. Save and start to review the queue before confirming provider calls.
 - Pause takes effect after the current page. Resume skips completed pages whose inputs and output still match. A page interrupted mid-call may incur another charge.
-- Open QA after implementation. For interactive testing, run `npm run preview` in another terminal.
+- Implementation opens the result in the same workspace. Use the embedded interactive preview or open the app in a new browser tab. Only use trusted projects, since real network requests can occur. The preview expires after 30 minutes or when capturing or implementing again.
+- Write a follow-up or attach up to five UTF-8 MD, TXT, CSV or JSON plans (64,000 characters each). Recording a note only saves local history. Executing a request adds the brief to the page before the agent runs. History links each request to its baseline and resulting content hashes. The stored baseline is the captured page, not a recording of your live browsing session.
+- Expand the QA tools inline to compare designs and choose extra checks.
 
 ## Two kinds of document
 
@@ -69,7 +71,7 @@ Create the files you reference. Repeat design, plan, api, reference, policy, dep
 
 ## Review and execution
 
-- The dashboard tracks implementation separately from manually verified acceptance criteria.
+- The workspace tracks implementation separately from manually verified acceptance criteria.
 - `npx intent plan --json` shows resolved settings, sources, affected routes and pending implementations.
 - `npx intent run routes/login` previews the command and blockers. Studio's AI button or `--execute` invokes the installed Codex or Claude CLI. This can incur charges and sends the project and page text, linked text evidence and owned source to that provider. Codex also receives attached PNG, JPEG and WebP designs. Claude receives text only. PDFs and remote URLs require separate interpretation. Do not include secrets. Use trusted projects and CLI installations only.
 - The host accepts JSON file edits within a route's allowed paths. Review the diff before executing generated code. A model can ask a question instead. The strategy is prompt guidance. Retry applies to temporary process startup failures only. Unsupported hard token limits block both CLIs. Dollar caps require Claude's budget option. Provider charges are not guaranteed by local accounting. `npx intent usage` shows receipts and distinguishes requested settings from reported usage.
@@ -96,6 +98,8 @@ Local evidence in `.intentframe/qa/` stays outside Git until manually removed. A
 
 Run npm ci, npm run lint, npm test and npm run build. Run npm run test:studio for the Chrome end-to-end test with npm registry access.
 
-## Final QA tests
+## QA capture and checks
+
+The feature capture switch defaults to on and is saved locally for all pages and designs. It applies to the next manual or automatic capture. Review the result of each configured interaction, re-entry and, when available, failures in QA history. Turning it off keeps the checks, result logs, main screenshot, comparison and existing history. Manual acceptance items and random actions do not produce individual screenshots.
 
 Select required checks per design and run to persist them locally. Recapture clears manual sign-off. Strict pixel comparison checks every original RGBA pixel including antialiasing and rejects downscaled designs. An opt-in correction loop makes up to three paid attempts, stopping on an exact match or execution error. The 50-action monkey test uses offline keyboard, scrolling and button actions after rendering and logs the seed and sequence. Use test data. Required plan checks extract up to ten button scenarios from local Markdown or text plans up to 1 MB each. Write one per line, such as `Open → Settings → Open`. The optional third label is checked on re-entry. Missing or unsupported scenarios cannot satisfy the requirement.

@@ -2,6 +2,7 @@ import { planSteps, testPolicy } from './final-tests.mjs'
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import {
+  existsSync,
   readFileSync,
   writeFileSync,
   mkdirSync,
@@ -12,7 +13,7 @@ import { dirname, extname } from 'node:path'
 import { analyze } from './analyze.mjs'
 import { hash, safe, lockFile } from './guard.mjs'
 import { patch, readDocument } from './config.mjs'
-import { progress, saveQA, capture } from './qa.mjs'
+import { progress, saveQA, capture, preview } from './qa.mjs'
 import { usage, runAgent } from './agent.mjs'
 import { archive, brief, event, history, evidence } from './history.mjs'
 import { workflow, execute } from './flow.mjs'
@@ -25,6 +26,20 @@ const types = {
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
 }
+const recordingFile = '.intentframe/qa/record-features.json'
+function recording(root, enabled) {
+  const file = safe(root, recordingFile)
+  if (enabled === undefined)
+    return !existsSync(file) || JSON.parse(readFileSync(file, 'utf8')) === true
+  if (typeof enabled !== 'boolean')
+    throw Error('기능별 캡처 설정을 확인하세요.')
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = file + '.' + randomBytes(8).toString('hex')
+  writeFileSync(tmp, JSON.stringify(enabled), { flag: 'wx', mode: 0o600 })
+  renameSync(tmp, file)
+  return enabled
+}
+
 function state(root) {
   const report = analyze(root)
   const nodes = report.nodes.map((n) => {
@@ -72,6 +87,7 @@ function state(root) {
   })
   return {
     nodes,
+    recordFeatures: recording(root),
     errors: report.errors,
     mismatches: report.mismatches,
     pending: report.pending,
@@ -89,6 +105,7 @@ async function snapshotPage(root, current, node, variant, request) {
     ? planSteps(root, [...current.nodes[0].resources, ...node.resources])
     : { scenarios: [] }
   const proof = {
+    recordFeatures: current.recordFeatures,
     policy,
     plan,
     scenarios: [
@@ -108,6 +125,13 @@ async function snapshotPage(root, current, node, variant, request) {
       bytes.toString('base64')
     proof.density = Number(variant.match(/@([234])x[.]\w+$/i)?.[1] || 1)
   }
+  function archiveSteps() {
+    if (!proof.recordFeatures) return
+    for (const { index, kind, image } of proof.interactions || []) {
+      if (!['image', 'failureImage', 'returnedImage'].includes(kind)) continue
+      proof.lifecycle.steps[index][kind] = archive(root, node.id, image)
+    }
+  }
   let image
   try {
     image = await capture(
@@ -119,6 +143,7 @@ async function snapshotPage(root, current, node, variant, request) {
       proof,
     )
   } catch (e) {
+    archiveSteps()
     event(root, node.id, {
       type: 'captureFailure',
       variant,
@@ -133,9 +158,11 @@ async function snapshotPage(root, current, node, variant, request) {
   if (state(root).revision !== current.revision)
     throw Error('캡처 중 파일 변경')
   const { width, height, score, lifecycle } = proof
-  const returnImage = archive(root, node.id, proof.returnImage)
-  for (const { index, image } of proof.interactions)
-    lifecycle.steps[index].image = archive(root, node.id, image)
+  const returnImage =
+    proof.recordFeatures && proof.returnImage
+      ? archive(root, node.id, proof.returnImage)
+      : undefined
+  archiveSteps()
   const record = event(root, node.id, {
     type: 'capture',
     request,
@@ -193,12 +220,18 @@ async function implement(root, id, revision, feedback) {
       failures.push(e.message)
     }
   }
-  return { ...result, failures }
+  return { ...result, failures, version: page.qa.key }
 }
 export function studio(root, port, compose = false) {
   const nonce = randomBytes(24).toString('hex')
   let flow = null
   const context = { busy: false }
+  let live, expiry
+  function stopPreview() {
+    clearTimeout(expiry)
+    live?.close()
+    live = null
+  }
   const server = createServer(async (req, res) => {
     const host = '127.0.0.1:' + server.address().port
     res.setHeader('Cache-Control', 'no-store')
@@ -212,7 +245,7 @@ export function studio(root, port, compose = false) {
       'Content-Security-Policy',
       "default-src 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'; script-src 'nonce-" +
         nonce +
-        "'; connect-src 'self'; img-src 'self' data: blob:",
+        "'; connect-src 'self'; img-src 'self' data: blob:; frame-src http://127.0.0.1:*",
     )
     if (req.method === 'GET' && ['/', '/?edit'].includes(req.url)) {
       try {
@@ -268,6 +301,7 @@ export function studio(root, port, compose = false) {
         throw Error('실행이 끝날 때까지 기다려 주세요.')
       if (b.action === 'start') {
         if (b.execute !== true) throw Error('실행 동의가 필요합니다.')
+        stopPreview()
         flow.start(b.revision).catch(() => {})
         return send(flow.snapshot())
       }
@@ -371,6 +405,29 @@ export function studio(root, port, compose = false) {
         return send(flow.snapshot())
       }
       if (!n.qa) throw Error('페이지를 선택하세요.')
+      if (b.action === 'recordFeatures') {
+        if (typeof b.enabled !== 'boolean') throw Error('잘못된 설정입니다.')
+        return send({ enabled: recording(root, b.enabled) })
+      }
+      if (
+        ['capture', 'run', 'feedback'].includes(b.action) &&
+        (b.action === 'capture' || b.execute === true)
+      )
+        stopPreview()
+      if (b.action === 'preview') {
+        const path = n.fields.path[0]
+        if (!n.qa.checks[1].pass || !/^\/(?!\/)[\p{L}\p{N}_~/-]*$/u.test(path))
+          throw Error('실행할 수 있는 페이지를 선택하세요.')
+        context.busy = true
+        try {
+          clearTimeout(expiry)
+          live ??= await preview(root, current.nodes[0].settings.framework)
+          expiry = setTimeout(stopPreview, 30 * 60 * 1000)
+          return send({ url: 'http://127.0.0.1:' + live.port + path })
+        } finally {
+          context.busy = false
+        }
+      }
       if (b.action === 'run') {
         if (!b.execute) return send(runAgent(root, n.id))
         context.busy = true
@@ -419,8 +476,32 @@ export function studio(root, port, compose = false) {
           )
         )
           throw Error('화면이 변경됐습니다.')
+        const plans = b.additions ?? []
+        if (!Array.isArray(plans) || plans.length > 5)
+          throw Error('추가 기획서는 최대 5개입니다.')
+        for (const file of plans) {
+          if (
+            typeof file?.name !== 'string' ||
+            !/^[- @\p{L}\p{N}_.()]{1,60}\.(md|txt|json|csv)$/iu.test(
+              file.name,
+            ) ||
+            typeof file.text !== 'string' ||
+            !file.text.trim() ||
+            file.text.length > 64000 ||
+            file.text.includes('\0')
+          )
+            throw Error(
+              '기획서는 파일당 64,000자 이하의 텍스트 파일을 사용하세요.',
+            )
+        }
+        const additions = plans.map((file) => ({
+          name: file.name,
+          digest: archive(root, n.id, Buffer.from(file.text)),
+        }))
         const request = event(root, n.id, {
           type: 'feedback',
+          baseVersion: n.qa.key,
+          additions,
           message,
           point,
           variant,
@@ -436,8 +517,58 @@ export function studio(root, port, compose = false) {
         context.busy = true
         try {
           const { key, width, height } = request
-          const result = await implement(root, n.id, current.revision, {
+          let revision = current.revision
+          if (b.updateBrief === true) {
+            const lines = message
+              .split(/\r?\n/)
+              .filter((v) => v.trim())
+              .map((v) => 'requirements = ' + v.trim())
+            const refs = plans.map(
+              (file) =>
+                './resources/' +
+                randomBytes(4).toString('hex') +
+                '-' +
+                file.name
+                  .replace(/[^@\p{L}\p{N}._-]/gu, '_')
+                  .replace(/\.[^.]+$/, (ext) => ext.toLowerCase()),
+            )
+            const newline = n.text.includes('\r\n') ? '\r\n' : '\n'
+            const updated = [
+              n.text,
+              ...lines,
+              ...refs.map((ref) => 'plan = ' + ref),
+              '',
+            ].join(newline)
+            const doc = readDocument(updated, n.file, current.nodes[0].settings)
+            if (doc.errors.length) throw Error(doc.errors.join(' · '))
+            const dest = safe(root, n.file)
+            if (hash(readFileSync(dest)) !== n.rev)
+              throw Error('명세가 변경됐습니다.')
+            for (const [i, ref] of refs.entries()) {
+              const file = safe(root, dirname(n.file) + '/' + ref.slice(2))
+              mkdirSync(dirname(file), { recursive: true })
+              writeFileSync(file, plans[i].text, { flag: 'wx' })
+            }
+            const tmp = dest + '.' + randomBytes(8).toString('hex')
+            writeFileSync(tmp, updated, { flag: 'wx' })
+            event(root, n.id, {
+              type: 'original',
+              ...brief(root, current.nodes[0], n),
+              revision,
+            })
+            renameSync(tmp, dest)
+            const next = state(root)
+            revision = next.revision
+            const saved = next.nodes.find((x) => x.id === n.id)
+            event(root, n.id, {
+              type: 'saved',
+              ...brief(root, next.nodes[0], saved),
+              revision,
+            })
+          }
+          const result = await implement(root, n.id, revision, {
             key,
+            addedPlans: additions.map((a) => a.name),
             width,
             height,
             message,
@@ -448,6 +579,7 @@ export function studio(root, port, compose = false) {
           if (result.problem) throw Error(result.problem)
           event(root, n.id, {
             type: 'result',
+            version: result.version,
             request: key,
             revision: result.revision,
             failures: result.failures,
@@ -524,6 +656,7 @@ export function studio(root, port, compose = false) {
       send({ error: e.message }, 400)
     }
   })
+  server.once('close', stopPreview)
   return new Promise((ok, fail) =>
     server.once('error', fail).listen(port, '127.0.0.1', () => ok(server)),
   )

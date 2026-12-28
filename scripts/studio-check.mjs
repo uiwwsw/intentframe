@@ -114,9 +114,46 @@ try {
   await save('overview')
   await page.locator('#tree button').last().click()
   await save('editor')
-  await page.getByText('QA', { exact: true }).click()
-  await page.locator('#capture').waitFor()
+  await page.locator('#qaTab').click()
+  const toggle = page.getByRole('switch', { name: '기능별 캡처' })
+  await toggle.waitFor()
+  assert.equal(await toggle.isChecked(), true)
+  await toggle.uncheck()
+  await page.getByText(/다음 캡처부터 기능별 기록 꺼짐/).waitFor()
+  await page.reload()
+  await page.locator('#qaTab').click()
+  await toggle.waitFor()
+  assert.equal(await toggle.isChecked(), false)
   await page.locator('#capture').click()
+  await page.locator('#actual').waitFor()
+  const { history: records } = await load('history')
+  const latestShot = () =>
+    records(root, 'routes').find((r) => r.type === 'capture')
+  const off = latestShot()
+  assert.ok(off.actual && off.pair && off.lifecycle.steps[0].pass)
+  assert.equal(off.lifecycle.recordFeatures, false)
+  assert.equal(off.returnImage, undefined)
+  assert.equal(off.lifecycle.steps[0].image, undefined)
+  assert.equal(off.lifecycle.steps[0].returnedImage, undefined)
+  await toggle.check()
+  await page.getByText(/다음 캡처부터 기능별 기록 켜짐/).waitFor()
+  await page.locator('#capture').click()
+  await page.locator('#capture:enabled').waitFor()
+  const on = latestShot()
+  assert.ok(
+    on.returnImage &&
+      on.lifecycle.steps[0].image &&
+      on.lifecycle.steps[0].returnedImage,
+  )
+  assert.ok(records(root, 'routes').some((r) => r.key === off.key))
+  await page.locator('#proof summary').click()
+  await page.getByText('기능별 캡처 꺼짐 · 검사 결과만 기록').first().waitFor()
+  await page
+    .getByRole('button', { name: 'Show Next Steps 재진입 후' })
+    .first()
+    .click()
+  await page.locator('#events img:not([hidden])').first().waitFor()
+  await page.locator('#proof summary').click()
   await page.getByText('전체 80% (4/5)').waitFor()
   await page.locator('#actual').waitFor()
   await page.getByText('진입 · 이탈 · 재진입 통과').waitFor()
@@ -137,8 +174,9 @@ try {
   await page.locator('#checks input:enabled').check()
   await page.getByText('전체 100% (5/5)').waitFor()
   await page.reload()
-  await page.getByText('QA 다시 보기').waitFor()
+  await page.getByText('검수 완료', { exact: true }).waitFor()
   await page.locator('#tree button').last().click()
+  await page.locator('#file').click()
   await page.locator('#advanced').click()
   await page.locator('#run').waitFor()
   await page.getByLabel('추론 강도').selectOption('high')
@@ -215,13 +253,16 @@ try {
   await page.locator('#design').selectOption({ index: 2 })
   await page.getByText('320 × 200').waitFor()
   assert.equal(await page.locator('#checks input:enabled').isChecked(), false)
-  await page.locator('#homeTab').click()
-  await page.locator('#next').waitFor()
+  await page.locator('#qaTab').click()
   assert.ok(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   )
+  await page.locator('#file').evaluate((el) => {
+    el.parentElement.open = false
+  })
+  await page.evaluate(() => window.scrollTo(0, 0))
   await save('mobile')
   cli.kill()
   mkdirSync(join(root, 'routes/signin'))
@@ -240,6 +281,7 @@ try {
     const css='.intentframe/app/src/style.css'
     files[css]=files[css].split('body{background:#f2f5ff}')[0]
   }else if(input.revisionRequest){
+    if(!Object.values(input.evidence).includes('Show Next Steps → Next Steps'))process.exit(8)
     if(!input.revisionRequest.point || !input.revisionRequest.message.includes('제목'))process.exit(4)
     files['.intentframe/app/src/style.css']+=' h1{color:red!important}'
   }
@@ -256,7 +298,7 @@ try {
   cli.kill()
   await page.goto(await launch('dev'))
   await page.getByText('이어서 구현', { exact: true }).click()
-  await page.getByText('QA 시작', { exact: true }).waitFor()
+  await page.locator('#headline[data-phase=qa]').waitFor()
   const history = readFileSync(join(root, '.intentframe/usage.jsonl'), 'utf8')
     .trim()
     .split('\n')
@@ -264,17 +306,37 @@ try {
   assert.equal(history.length, 2)
   assert.equal(new Set(history.map((r) => r.id)).size, 2)
   assert.ok(history.every((r) => r.applied))
-  await page.getByText('QA 시작', { exact: true }).click()
+  assert.equal(await page.locator('#final').isVisible(), false)
   await page.locator('#qa').waitFor()
   await page.setViewportSize({ width: 1320, height: 920 })
   await page.locator('#actual').waitFor()
-  await page
-    .locator('#tree button')
-    .filter({ hasText: 'routes/page.md' })
-    .click()
+  await page.locator('#tree button').filter({ hasText: 'IntentFrame' }).click()
   await page.getByText('1280 × 800', { exact: true }).waitFor()
+  await save('result')
+  await page.locator('#requestText').fill('제목을 빨갛게 바꿔 주세요')
+  const [external] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.locator('#browserOpen').click(),
+  ])
+  await external.getByRole('button', { name: 'Show Next Steps' }).waitFor()
+  await external.close()
+  assert.equal(
+    await page.locator('#requestText').inputValue(),
+    '제목을 빨갛게 바꿔 주세요',
+  )
+  await page.locator('#tryApp').click()
+  const live = page.frameLocator('#live')
+  await live.getByRole('button', { name: 'Show Next Steps' }).click()
+  await live.getByRole('heading', { name: 'Next Steps' }).waitFor()
+  await save('live')
+  await page.locator('#tryApp').click()
   await page.locator('#actual').click()
   await page.locator('#requestText').fill('제목을 빨갛게 바꿔 주세요')
+  await page.locator('#newPlan').setInputFiles({
+    name: '업데이트.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('Show Next Steps → Next Steps'),
+  })
   await page.locator('#fix').click()
   await page
     .getByText('수정 후 캡처 완료 · 결과를 확인하세요.')
@@ -287,7 +349,13 @@ try {
   const card = page
     .locator('.entry')
     .filter({ hasText: '제목을 빨갛게 바꿔 주세요' })
-  await card.getByText('Show Next Steps 클릭 후').waitFor()
+  await card.getByText(/기준 버전 .+ → 반영 버전/).waitFor()
+  await card.getByRole('button', { name: '업데이트.md', exact: true }).waitFor()
+  assert.match(
+    readFileSync(join(root, 'routes/page.md'), 'utf8'),
+    /requirements = 제목을 빨갛게/,
+  )
+  await card.getByText('Show Next Steps 클릭 후').first().waitFor()
   await card.getByText('재진입 화면').waitFor()
   await card.getByText('수정 전', { exact: true }).click()
   await card.locator('img').waitFor()
@@ -309,12 +377,12 @@ try {
   await page.locator('#test-pixels').check()
   await page.locator('#test-plan').check()
   await page.locator('#repeat').check()
-  await page.locator('#finalRun').click()
+  await page.locator('#capture').click()
   await page
     .locator('#finalResult')
     .filter({ hasText: '픽셀 일치 · 기획서 통과' })
     .waitFor({ timeout: 60000 })
-  await page.locator('#finalRun:enabled').waitFor()
+  await page.locator('#capture:enabled').waitFor()
   assert.equal(
     readFileSync(join(root, '.intentframe/usage.jsonl'), 'utf8')
       .trim()
@@ -337,6 +405,10 @@ try {
   await page.getByText('렌더링 확인 필요', { exact: true }).waitFor()
   await page.locator('#proof summary').click()
   await page
+    .getByRole('button', { name: 'Show Next Steps 실패 화면' })
+    .first()
+    .waitFor()
+  await page
     .getByText(/미통과 · Show Next Steps/)
     .first()
     .waitFor()
@@ -349,7 +421,7 @@ try {
   await page.locator('#final summary').click()
   for (const key of ['pixels', 'monkey', 'plan'])
     await page.locator('#test-' + key).check()
-  await page.locator('#finalRun').click()
+  await page.locator('#capture').click()
   await page.locator('#finalResult').filter({ hasText: '50/50 통과' }).waitFor()
   assert.match(await page.locator('#finalResult').innerText(), /기획서 미통과/)
   assert.match(await page.locator('#finalResult').innerText(), /픽셀 미통과/)
