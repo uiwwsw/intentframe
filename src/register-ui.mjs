@@ -238,7 +238,8 @@ export function registerUI({ $, el, api, task, render, status, discard }) {
       editors.push({ d, check, question, statement, expected, use })
     }
   }
-  return function draw(data, n, changed) {
+  return function draw(data, n, changed, all = false) {
+    if (all) filter = '전체'
     intake(n, changed)
     const pages = data.nodes.filter((x) => x.qa)
     const items = pages.flatMap((x) => x.verification.items)
@@ -386,6 +387,7 @@ export function registerUI({ $, el, api, task, render, status, discard }) {
       if (!rows.length) el('p', '이 페이지에 해당하는 항목이 없습니다.', scroll)
       for (const item of rows) {
         const row = el('div', '', scroll)
+        row.dataset.item = item.id
         row.className = 'reqItem outcome-' + item.status
         const label = el('label', '', row)
         const check = el('input', '', label)

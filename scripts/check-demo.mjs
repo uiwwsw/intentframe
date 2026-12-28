@@ -70,6 +70,28 @@ try {
         path: join(process.env.SCRATCH_DIR, 'demo-' + width + '.png'),
         fullPage: true,
       })
+    const atlas = page.locator('#atlas')
+    const map = atlas.locator('svg')
+    await atlas.getByText('선택', { exact: true }).click()
+    await map.locator('[data-element="book"]').click()
+    assert.equal(await atlas.locator('.im-item').count(), 2)
+    await map.focus()
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('=')
+    if (width === 1440)
+      await map.locator('[data-page="ticket"] [data-definition]').waitFor()
+    await atlas.locator('.im-item[data-id="move"] .im-primary').click()
+    assert.match(
+      await atlas.locator('.im-item[data-id="move"]').innerText(),
+      /실패/,
+    )
+    await atlas.getByText('전체', { exact: true }).click()
+    if (width < 500) {
+      assert.equal(await atlas.getAttribute('data-level'), 'overview')
+      await map.locator('[data-page="ticket"] [data-handle]').dblclick()
+      assert.equal(await atlas.getAttribute('data-level'), 'screen')
+    }
+    await checkWidth()
     const choose = (i) => page.locator('#choices button').nth(i).click()
     await page.locator('#verify').click()
     assert.match(await page.locator('#results').innerText(), /실패/)

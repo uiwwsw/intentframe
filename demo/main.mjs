@@ -1,3 +1,6 @@
+import { mountMap } from './map-ui.mjs'
+import { zoomAt, fit } from './geometry.mjs'
+import { mapInput } from './map-input.mjs'
 import { suggest } from './refine.mjs'
 import { requests, snapshot, applyRequest } from './session.mjs'
 import { draftPage } from './reverse.mjs'
@@ -71,9 +74,136 @@ function inspect(index) {
     'REQ-00' + (index + 1) + ' · ' + labels[result.status] + ' · ' + why,
   )
 }
+const atlas = mountMap($('atlas'), {
+  fit,
+  zoomAt,
+  mapInput,
+  act(action, page, v, item) {
+    if (item) {
+      selected = specs.findIndex((s) => s[0] === item.id)
+      paint()
+    }
+    if (action === 'verify') $('verify').click()
+    else if (action === 'fix') $('apply').click()
+    else if (action === 'proof')
+      $('results').scrollIntoView({ block: 'center' })
+    else {
+      if (page.id === 'notice') $('book').click()
+      document.querySelector('.work').scrollIntoView({ block: 'start' })
+    }
+  },
+})
+function ticketMap(version, latest) {
+  const moved = $('ticket').classList.contains('moved')
+  const elements = [
+    {
+      key: 'title',
+      tag: 'h1',
+      label: 'NIGHT SHIFT',
+      x: 0.06,
+      y: 0.04,
+      w: 0.88,
+      h: 0.14,
+    },
+    {
+      key: 'color',
+      tag: 'img',
+      label: '티켓 배경',
+      x: 0.06,
+      y: 0.22,
+      w: 0.88,
+      h: 0.32,
+    },
+    {
+      key: 'date',
+      tag: 'time',
+      label: '03. 20　20:00',
+      x: 0.06,
+      y: moved ? 0.82 : 0.6,
+      w: 0.54,
+      h: 0.13,
+    },
+    {
+      key: 'seats',
+      tag: 'span',
+      label: $('seats').hidden ? '좌석 미구현' : '잔여 42석',
+      x: 0.63,
+      y: moved ? 0.82 : 0.6,
+      w: 0.31,
+      h: 0.13,
+    },
+    {
+      key: 'book',
+      tag: 'button',
+      label: '예매하기',
+      path: '#booking',
+      x: 0.06,
+      y: moved ? 0.59 : 0.78,
+      w: 0.88,
+      h: 0.17,
+    },
+  ]
+  const items = specs.map(([id, text], i) => ({
+    id,
+    text,
+    element: id === 'move' ? 'book' : id,
+    ...version.results[i],
+    reason: version.results[i].why,
+    fixable:
+      latest && requests.some((r) => r.id === id) && !applied.includes(id),
+  }))
+  const sample = {
+    sample: true,
+    measured: true,
+    variant: '',
+    width: 310,
+    height: 232,
+  }
+  atlas.update(
+    {
+      name: '공연 예매 예시',
+      policies: ['예매 전에 공연 일시와 남은 좌석을 확인할 수 있어야 합니다.'],
+      pages: [
+        {
+          id: 'ticket',
+          title: '공연 예매 · v' + (view + 1),
+          path: '/tickets',
+          ready: latest,
+          views: [{ ...sample, elements, items }],
+        },
+        {
+          id: 'notice',
+          title: '예매 후 안내',
+          path: '#booking',
+          ready: latest,
+          views: [
+            {
+              ...sample,
+              items: [{ ...items[4], element: 'message' }],
+              elements: [
+                {
+                  key: 'message',
+                  tag: 'h2',
+                  label: '실제 예매는 진행되지 않습니다',
+                  x: 0.04,
+                  y: 0.32,
+                  w: 0.92,
+                  h: 0.36,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    'ticket',
+    items[selected].element,
+  )
+}
 function paint() {
   const version = versions[view]
   const latest = view === applied.length
+  ticketMap(version, latest)
   const result = verdict(version.results)
   const count = version.results.filter((r) => r.approved).length
   $('score').textContent =

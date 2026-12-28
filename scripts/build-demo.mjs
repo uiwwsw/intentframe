@@ -19,6 +19,10 @@ const publicFiles = [
   'demo/icon.svg',
   'src/reverse.mjs',
   'src/refine.mjs',
+  'src/map-ui.mjs',
+  'src/geometry.mjs',
+  'src/map-input.mjs',
+  'src/map.css',
   'src/verdict.mjs',
 ]
 const generated = ['robots.txt', 'sitemap.xml']
