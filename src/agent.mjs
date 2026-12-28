@@ -213,6 +213,11 @@ export function runAgent(
       role,
       delivery: request.instructions,
       verification: task?.data,
+      requirementPolicy:
+        'Approved statements and expected outcomes in verification.items are authoritative. Their original fields and the source materials are context. Never implement entries marked reference in the intentframe-review block. Do not turn descriptions of current behavior into new requirements.',
+      scope: task?.data?.scope
+        ? 'Only implement or fix the selected verification.items. Leave all other behavior unchanged. Other requirements are context only.'
+        : undefined,
       capturedVariants: screens.map((x) => x.variant),
       strategy: policy[node.settings.strategy],
       loading: report.existing
@@ -247,6 +252,7 @@ export function runAgent(
       at: new Date().toISOString(),
       id,
       agent: request.agent,
+      scope: task?.data?.scope,
       requestedModel: node.settings.model,
       requestedReasoning: ['codex', 'claude'].includes(request.agent)
         ? node.settings.reasoning

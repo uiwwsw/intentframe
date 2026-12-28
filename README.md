@@ -2,15 +2,41 @@
 
 [한국어](README.ko.md) · [Try the interactive demo](https://intentframe-studio.vercel.app/) · [Quick start](#start-in-a-repository)
 
-**Keep building after the agent session ends.**
+**Which parts of your AI-built app have you verified?**
 
-IntentFrame is a local framework for maintaining web apps with AI. In Studio, organize requirements, designs and briefs by page. The Markdown files and attachments stay in your project.
+IntentFrame is a local workspace for recording each requirement, its implementation status, browser evidence and sign-off. Keep the brief and checks in your repository. Review local evidence even after the agent session ends.
 
-Start with “Build a ticket page.” During QA, ask “Move the booking button above the date.” For the next release, add “Show the remaining seats.” Compare the screens and trace each request from its starting version to the change that followed.
-
-The demo uses preset examples. Studio runs locally and sends implementation requests to the coding agent you choose.
+[Try the ticket demo](https://intentframe-studio.vercel.app/). Only one of five requirements passes initially. Check the booking button, apply the preset fix, compare versions and approve the result. The demo measures the rendered page directly.
 
 ![IntentFrame Studio showing a working app beside a change request](docs/studio.webp)
+
+## Turn a brief into reviewable requirements
+
+Save the original request and any attached plan from the page editor or the QA form. Review each line as written, adopt an edited statement with an observable outcome, or keep a description as reference only. Local rules flag some ambiguous statements. An optional proposal sends up to 20 selected lines with project context and attachments to the configured CLI and may incur charges.
+
+Review decisions live in an `intentframe-review` block in the page Markdown. A changed source line needs fresh review. Use `npx intent refine` for draft suggestions and `npx intent report --markdown` for a review document.
+
+## Review individual requirements
+
+Select one or more items on a page. Verification runs saved checks and explicit scenarios without calling a coding agent. Implementation and repair ask the project's local CLI to work on the selected scope. Review other behavior in shared files after a change.
+
+```sh
+npx intent requirements
+npx intent status --unverified
+npx intent status --failed
+npx intent status --remaining
+npx intent report > report.json
+npx intent verify REQ-id
+npx intent implement REQ-id --execute
+npx intent fix REQ-id --execute
+npx intent history REQ-id
+```
+
+Replace `REQ-id` with a listed ID. Separate IDs on one page with commas. Without `--execute`, item implementation and repair only preview the selection. Verification returns 0 for pass, 1 for failure or blocked execution, and 2 for missing evidence or review. Bare `intent verify` still checks the project structure. The read-only MCP tool `get_requirements` takes a page and optional `item` and `remaining` filters.
+
+Automatic coverage counts every registered item. Manual confirmation needs a note and preserves the automatic result. Approval requires a pass or confirmation and is blocked by failures and execution errors. Changed inputs invalidate prior evidence. Repeated failures following a pass are flagged. Static labels missing from the brief are candidates until registered.
+
+IDs are stored in `.intentframe/requirements/`. Exact text within a source survives reordering. Remaining lines of equal count are paired by position, so review mixed edits. Local history and captures stay in `.intentframe/qa/`.
 
 ## Start in a repository
 
@@ -52,7 +78,7 @@ npx intent qa routes
 - Select one `agent` in `intent.md`. Remove legacy agent overrides from page briefs. Changing the agent with `intent agent` resets the project model to its default. Page model overrides still apply. Each CLI receives the current brief, implementation context and up to five recent executed requests for that page. Private chat sessions stay with their provider.
 - Sign in through your CLI. Use `doctor` to check Codex and Claude login status. Experimental adapters for Gemini CLI (requires admin policy support) and OpenCode 1.x detect installation only. Only Codex receives images. API key environment variables are excluded from the runner environment. A local CLI runs with your account permissions and can read its own configuration. Usage and cost are reported locally when available.
 - To use `custom`, set `INTENTFRAME_CUSTOM_CLI` to an absolute executable path outside the project. Use a trusted program. It receives one JSON task over stdin and returns `{"files":{"allowed path":"full source"}}` for implementation or `{"items":[...]}` for planning and review on stdout.
-- Use `--json --non-interactive` for automation. A full execution exits with 0 after complete verification, 1 on failure or interruption, and 2 for outstanding QA. Use `npx intent dev` to inspect the same project in Studio.
+- Use `--json --non-interactive` for automation. A full execution exits with 0 after all approvals and synchronization, 1 on failure or interruption, and 2 for outstanding QA. Use `npx intent dev` to inspect the same project in Studio.
 
 ## Scaffold a new app
  Node 22.18+ and npm are required. QA uses installed Google Chrome.

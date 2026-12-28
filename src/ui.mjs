@@ -1,3 +1,4 @@
+import { registerUI, registerStyle } from './register-ui.mjs'
 import { goalFields, goalStyle } from './projects.mjs'
 import { requestStatus } from './request-status.mjs'
 import { studioTheme } from './studio-theme.mjs'
@@ -5,7 +6,14 @@ import { indicator } from './loading.mjs'
 import { panel, evidenceUI } from './evidence-ui.mjs'
 import { historyTheme } from './history-theme.mjs'
 import { theme } from './theme.mjs'
-function client(token, compose, setupEvidence, makeIndicator, requestStatus) {
+function client(
+  token,
+  compose,
+  setupEvidence,
+  makeIndicator,
+  requestStatus,
+  setupRegister,
+) {
   const $ = (id) => document.getElementById(id)
   const bind = (id, fn) => ($(id).onclick = () => task(fn))
   let data,
@@ -88,7 +96,12 @@ function client(token, compose, setupEvidence, makeIndicator, requestStatus) {
         'review',
         'run',
         'verifyPage',
-        'attest',
+        'candidate',
+        'selection',
+        'decision',
+        'applyDrafts',
+        'propose',
+        'exportReport',
         'recordFeatures',
       ].includes(action)
     )
@@ -415,6 +428,15 @@ function client(token, compose, setupEvidence, makeIndicator, requestStatus) {
     p.max = total
     p.value = count
   }
+  const drawRegister = setupRegister({
+    $,
+    el,
+    api,
+    task,
+    render,
+    status,
+    discard,
+  })
   async function render(state, id = n?.id) {
     data = state
     const prev = n
@@ -471,7 +493,7 @@ function client(token, compose, setupEvidence, makeIndicator, requestStatus) {
           data.flow.current === item.id
             ? '구현 중'
             : item.implemented
-              ? '구현됨'
+              ? '결과 있음'
               : item.qa.checks[0].pass
                 ? '준비됨'
                 : '작성 중',
@@ -499,6 +521,7 @@ function client(token, compose, setupEvidence, makeIndicator, requestStatus) {
         ? '프로젝트 설정'
         : n.file
     $('urlPath').textContent = n.qa ? n.fields.path[0] : ''
+    $('saveOrganize').hidden = !n.qa
     $('add').disabled = data.flow.phase === 'running'
     $('add').hidden = !!n.existing
     const ready = !!n.qa?.checks[1].pass
@@ -534,68 +557,10 @@ function client(token, compose, setupEvidence, makeIndicator, requestStatus) {
     const f = data.flow
     const done = pages.filter((p) => p.implemented).length
     $('progressLabel').textContent =
-      '구현 ' + done + ' / ' + pages.length + ' 페이지'
+      '결과 있음 ' + done + ' / ' + pages.length + ' 페이지'
     $('progressBar').replaceChildren()
     if (pages.length) meter($('progressBar'), done, pages.length)
-    const statusMap = {
-      pass: '통과',
-      fail: '실패',
-      unknown: '미검증',
-      blocked: '환경 확인',
-      review: '확인 필요',
-    }
-    const ver = n.verification
-    const reqBox = document.getElementById('requirementsProgress')
-    if (ver) {
-      reqBox.hidden = false
-      $('verifyPage').disabled =
-        !n.qa.checks[1].pass || data.flow.phase === 'running'
-      reqBox.querySelector('summary').textContent =
-        `요구사항 검증 ${ver.percent}% · ${ver.passed}/${ver.total}`
-      const list = document.getElementById('requirementsList')
-      list.replaceChildren()
-      for (const item of ver.items) {
-        const row = el('div', '', list)
-        row.className = 'reqItem ' + item.status
-        el('b', item.text, row)
-        el('span', ` [${statusMap[item.status] || item.status}]`, row)
-        const detail = el('details', '', row)
-        el('summary', item.id + ' · ' + item.source, detail)
-        for (const c of item.criteria || []) el('p', c.title, detail)
-        for (const t of item.results || [])
-          el('p', t.title + ' · ' + statusMap[t.status], detail)
-        if (item.review) el('p', '검수 의견 · ' + item.review, detail)
-        if (
-          ver.cycle &&
-          (item.attested || ['unknown', 'review'].includes(item.status))
-        ) {
-          const action = el(
-            'button',
-            item.attested ? '직접 확인 취소' : '직접 확인 완료',
-            row,
-          )
-          action.onclick = () =>
-            task(async () => {
-              if (
-                !item.attested &&
-                !confirm('이 버전에서 직접 확인했나요?\n' + item.text)
-              )
-                return
-              await render(
-                await api('attest', {
-                  item: item.id,
-                  cycle: ver.cycle,
-                  at: ver.at,
-                }),
-              )
-            })
-        }
-        if (item.reason) el('p', item.reason, row)
-      }
-      if (ver.reason) el('p', ver.reason, list)
-    } else {
-      reqBox.hidden = true
-    }
+    drawRegister(data, n, changed)
     $('headline').textContent = {
       ready: '구현 준비 완료',
       blocked: '요구사항 확인 필요',
@@ -700,20 +665,14 @@ function client(token, compose, setupEvidence, makeIndicator, requestStatus) {
     )
       await render(await api('start', { execute: true }))
   }
+  bind('saveOrganize', async () => {
+    if (dirty) await render(await api('save', { text: text.value }))
+    $('intake').open = true
+    $('intake').scrollIntoView({ block: 'start' })
+  })
   bind('next', advance)
   bind('verifyPage', async () => {
     if (dirty) throw Error('먼저 저장하세요.')
-    const s = n.settings
-    if (
-      s.mode === 'auto' &&
-      !confirm(
-        s.agent +
-          '에 명세, 자료, 코드 및 화면 캡처를 전송할 수 있습니다. 계획과 독립 검수, 최대 ' +
-          (s.autoRepair ? s.maxRepairAttempts : 0) +
-          '회 자동 수정에 비용이 발생할 수 있습니다. 계속할까요?',
-      )
-    )
-      return
     status('요구사항 검증 중…')
     await render(await api('verifyPage', { execute: true }))
     status(n.verification?.reason || '검증 결과를 확인하세요.')
@@ -1122,20 +1081,14 @@ export function html(nonce, compose = false, root) {
 <section id="stats"><b id="progressLabel"></b><div id="progressBar"></div><small id="reqTotal" style="display:block"></small><small id="total"></small></section></nav>
 <div id="work"><div class="wrap">
 <div class="row toolbar"><h1 id="qaFile"></h1><small id="urlPath"></small><button id="tryApp" hidden>직접 사용</button><button id="browserOpen" hidden>브라우저에서 열기 ↗</button><a id="external" target="_blank" rel="noopener" hidden>결과 열기 ↗</a></div>
-<p id="summary" hidden></p>
+<section id="register" aria-label="프로젝트 요구사항"></section><p id="summary" hidden></p>
 <p id="prototype" hidden></p><details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
 <details id="brief"><summary id="file">요구사항</summary>
 <fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields(root)}<div class="row"><label for="request">어떤 기능이 필요한가요?</label><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></div><textarea id="request" placeholder="예: 이메일로 로그인하고 원래 보던 페이지로 돌아가게 해 주세요."></textarea></div><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div class="attachments"><div id="linked"></div><div class="row"><select id="kind" aria-label="자료 종류"><option value="design">디자인</option><option value="plan">기획</option><option value="references">참고</option></select><input id="attachments" aria-label="자료 첨부" type="file" multiple></div><small>파일당 최대 20MB · 구현 시 텍스트와 디자인 이미지(Codex)가 AI에 전달됩니다.</small><small>요구사항과 첨부는 Git에 커밋하면 공유됩니다. 저장 이력과 QA 기록은 로컬에 남습니다.</small></div></section>
 <aside id="inspector"><h2>적용 설정</h2><div id="form" class="inspector"></div><div id="limits"></div><h2>실행 기록</h2><div id="history"></div></aside>
-<div class="row actions"><button id="run" hidden>이 페이지만 실행</button><button id="check">검증</button><button id="save">저장</button></div></fieldset></details>
+<div class="row actions"><button id="saveOrganize">저장하고 정리</button><button id="run" hidden>이 페이지만 실행</button><button id="check">검증</button><button id="save">저장</button></div></fieldset></details>
 <style>
-#requirementsProgress{border:1px solid #dde2ea;border-radius:10px;padding:11px 14px;margin:8px 0;overflow-wrap:anywhere}
-#requirementsProgress summary{cursor:pointer;font-weight:600}
-#requirementsList{max-height:45vh;overflow:auto}
-.reqItem{padding:12px 0;border-bottom:1px solid #e2e6ef}
-.reqItem>span{color:#80540e}.reqItem.pass>span{color:#087557}.reqItem.fail>span{color:#bc3434}
-.reqItem details{font-size:12px;color:#566078;margin-top:4px}.reqItem p{margin:5px 0}.reqItem button,#verifyPage{margin-top:8px}
-</style><details id="requirementsProgress" hidden><summary>요구사항 검증</summary><div id="requirementsList"></div><button id="verifyPage">다시 검증하기</button></details>
+${registerStyle}</style><details id="intake" hidden><summary>요구사항 정리</summary><div id="drafts"></div></details><details id="requirementsProgress" hidden><summary>요구사항 검증</summary><div id="requirementsList"></div><button id="verifyPage">페이지 전체 검증만 실행</button></details>
 <section id="qa" hidden>
 <details id="qaTools"><summary id="qaTab">검수 도구</summary><div class="row viewTools"><button id="solo" class="active">결과</button><button id="side">나란히</button><button id="overlay">겹쳐 보기</button><button id="capture" class="primary">캡처</button></div><div class="row tools"><b>디자인</b><select id="design" aria-label="디자인"></select><button id="captureAll" hidden>전체 캡처</button><small id="designHint">디자인이 없으면 요구사항에 첨부하세요.</small><label id="opacity" hidden>실제 화면 비율 <input id="alpha" aria-label="투명도" type="range" value="50"><span id="value">50%</span></label></div>
 <div class="recordBar"><label><input type="checkbox" role="switch" id="recordFeatures" aria-describedby="recordHint"> 기능별 캡처</label><small id="recordHint"></small></div>
@@ -1144,5 +1097,5 @@ export function html(nonce, compose = false, root) {
 <iframe hidden title="실행 중인 앱" id="live" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe><div id="frames" class="solo"><figure><figcaption>디자인</figcaption><div><img id="designImage" hidden alt="원본 디자인"><p>비교할 이미지를 선택하세요.</p></div></figure><figure><figcaption>기준 화면 <small id="size"></small></figcaption><div id="surface"><img id="actual" hidden alt="실제 앱 캡처"><p>캡처를 눌러 화면을 확인하세요.</p><i id="pin" hidden></i></div></figure></div>${panel}
 </section></div></div></main>
 <footer id="footer"><span class="status"></span><span id="message" role="status">불러오는 중…</span><button id="changes" hidden></button><button id="accept" hidden>변경 승인</button></footer>
-<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()})</script></body></html>`
+<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()})</script></body></html>`
 }

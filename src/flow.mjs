@@ -100,7 +100,11 @@ export function workflow(root, read, run = execute) {
         p.qa.checks[0].pass &&
         p.qa.checks[1].pass &&
         ((p.existing && p.qa.checks[2].pass) ||
-          receipt?.key === p.qa.key ||
+          (receipt?.key === p.qa.key &&
+            (!receipt.scope ||
+              p.verification?.items.every(
+                (i) => i.approved || i.implementation === 'implemented',
+              ))) ||
           (p.qa.capture &&
             p.qa.checked.length > 0 &&
             p.qa.checks
@@ -130,7 +134,10 @@ export function workflow(root, read, run = execute) {
           : !queue.length
             ? pages.every((p) =>
                 p.verification
-                  ? p.verification.complete &&
+                  ? (p.verification.approved === undefined
+                      ? p.verification.complete
+                      : p.verification.total > 0 &&
+                        p.verification.approved === p.verification.total) &&
                     p.qa.checks.slice(0, 3).every((c) => c.pass)
                   : p.qa.percent === 100,
               )
@@ -215,6 +222,23 @@ export function workflow(root, read, run = execute) {
       else {
         const runner = owner()
         if (runner) writeFileSync(pausePath, runner.token, { mode: 0o600 })
+      }
+    },
+    async exclusive(id, run) {
+      if (active || owner()) throw Error('이미 실행 중입니다.')
+      mkdirSync(dir, { recursive: true })
+      const token = randomUUID()
+      if (existsSync(lease) && !owner()) unlinkSync(lease)
+      writeFileSync(lease, JSON.stringify({ pid: process.pid, token, id }), {
+        flag: 'wx',
+        mode: 0o600,
+      })
+      active = { id, token }
+      try {
+        return await run()
+      } finally {
+        if (owner()?.token === token) unlinkSync(lease)
+        active = null
       }
     },
     start(revision) {

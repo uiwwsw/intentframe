@@ -10,6 +10,8 @@ export function requestStatus(r, records) {
     kind = 'QA 수정'
   }
 
+  if (records.some((x) => x.type === 'intake' && x.request === r.key))
+    return { kind, pending: false, label: '요구사항 등록' }
   if (!r.execute) {
     const hasExecutedConnection = records.some(
       (x) => x.execute && x.originRequest === r.key,

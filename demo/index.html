@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>IntentFrame Studio 체험 · 공연 예매 페이지</title>
-<meta name="description" content="페이지별 요구사항을 정리하고, QA 수정부터 새 기능 추가까지 화면과 변경 기록을 함께 확인하세요.">
+<title>IntentFrame Studio · 요구사항별 검증 기록</title>
+<meta name="description" content="AI로 구현한 웹 서비스의 요구사항과 검증 결과를 기록하고, 남은 작업을 버전별로 확인하세요.">
 <link rel="canonical" href="https://intentframe-studio.vercel.app/">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
@@ -16,8 +16,15 @@
 <body>
 <header><strong><img src="/icon.svg" width="30" height="30" alt="">IntentFrame <em>Studio</em></strong><nav><a href="https://github.com/uiwwsw/intentframe">GitHub ↗</a><a class="start" href="#install">설치 방법</a></nav></header>
 <main>
-<h1>AI 대화가 끝나도, <br>다음 수정은 이어지도록.</h1>
-<p>공연 예매 화면에 변경 요청을 적용해 보세요. 무엇을 요청했고 어떻게 바뀌었는지 버전별로 남습니다.</p>
+<h1>AI가 만든 서비스, <br>어디까지 확인했나요?</h1>
+<p>요구사항마다 구현 상태와 검증 근거를 남기세요. 다음 작업자는 실패한 항목과 변경 기록을 보고 이어서 작업할 수 있습니다.</p>
+<details id="draftDemo"><summary>기획서나 짧은 요청을 요구사항으로 정리해 보기</summary>
+<p>한 줄에 한 가지씩 적어 보세요. 원문과 정리 제안을 비교해 문장을 다듬을 수 있습니다. 이 연습은 예매 화면의 검증 점수에 영향을 주지 않습니다.</p>
+<textarea id="rawText" aria-label="요청 또는 기획서" rows="4" maxlength="3500">예매 버튼을 날짜 위로 옮겨줘
+잔여 좌석을 보여줘
+예매 버튼은 날짜 아래에 있다
+이 버튼 이렇게 해줘</textarea><div id="draftRows"></div><button id="specPreview">요구서 미리보기</button>
+<pre id="specDoc" hidden></pre></details>
 <div class="work">
 <section class="preview" aria-label="예매 페이지 미리보기">
 <div class="bar"><i></i>/tickets <span id="current" role="status">v1</span></div>
@@ -30,14 +37,12 @@
 </div>
 <div class="proof"><b id="score" role="status"></b><button id="compare" hidden>이전 화면</button></div><div id="booking" role="status"></div></section>
 <aside>
-<h2>무엇을 바꿀까요?</h2>
-<p class="fine">준비된 예시를 사용합니다. AI 호출이나 결제는 없습니다.</p>
-<div id="choices"></div>
-<button id="apply">요청 적용하기 →</button>
-<details id="checks"><summary>검증 근거</summary><ul id="results"></ul></details><div class="line"><h2>요청별 화면 기록</h2><button id="reset">처음부터</button></div>
-<div id="history" aria-label="버전별 화면 선택"></div>
-</aside>
-</div>
+<div class="line"><h2>예매 페이지 요구사항</h2><button id="reset">처음부터</button></div><p id="counts" role="status"></p>
+<div id="choices"></div><p id="reason" role="status"></p>
+<div class="actions"><button id="verify">검증만</button><button id="apply">수정 후 검증</button><button id="approve">승인</button></div>
+<p class="fine">예시 화면에서 직접 검사합니다. 수정은 준비된 예시를 적용하며 AI를 호출하지 않습니다.</p></aside></div>
+<section class="trail"><div><h2>버전별 화면</h2><div id="history" aria-label="버전별 화면 선택"></div>
+</div><div id="checks"><h2>검증 기록</h2><ul id="results"></ul></div></section>
 <details class="import"><summary>화면에서 추출한 Markdown과 요청 기록 보기</summary>
 <p>지금 보고 있는 티켓의 HTML에서 스튜디오가 직접 추출합니다. 결제와 권한처럼 화면에 드러나지 않는 조건은 직접 보완하세요.</p>
 <pre id="brief"></pre></details>

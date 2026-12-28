@@ -45,12 +45,18 @@ export function handoff(root, page, images = false) {
       }
     })
   const pending = page.verification.items
-    .filter((i) => i.status !== 'pass')
+    .filter((i) =>
+      i.approved === undefined ? i.status !== 'pass' : !i.approved,
+    )
     .map((i) => ({
       id: i.id,
       text: i.text,
       status: i.status,
       reason: i.reason,
+      version: i.version,
+      implementation: i.implementation,
+      confirmed: i.confirmed,
+      stale: i.stale,
     }))
   return { schema: 1, id: page.id, version: page.qa.key, pending, changes }
 }

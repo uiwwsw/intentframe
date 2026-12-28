@@ -3,7 +3,7 @@ export const panel = `
 <div class="row"><h3>무엇을 바꿀까요?</h3><select id="requestKind" aria-label="요청 종류"><option value="">자동 분류</option><option value="qa">QA 수정</option><option value="feature">신규 기능</option><option value="plan">추가 기획</option></select><small id="basis"></small></div>
 <p id="originNote" hidden></p><textarea id="requestText" maxlength="4000" aria-label="수정 요청" placeholder="예: 로그인 버튼을 입력란 아래로 옮겨 주세요."></textarea>
 <div class="row planRow"><label for="newPlan">기획서 추가</label><input id="newPlan" type="file" multiple accept=".md,.markdown,.txt,.csv,.json"><small>글이나 기획서 중 하나만 있어도 됩니다. 최대 5개 · 파일당 64,000자</small><div id="planQueue"></div></div><small id="requestHelp"></small>
-<div class="row"><button id="location" title="선택한 위치 해제">화면을 눌러 위치 지정</button><button id="note">기록만 남기기</button><button class="primary" id="fix">수정 요청</button></div>
+<div class="row"><button id="location" title="선택한 위치 해제">화면을 눌러 위치 지정</button><button id="organize">요구사항으로 정리</button><button id="note">기록만 남기기</button><button class="primary" id="fix">수정 요청</button></div>
 <p id="feedbackStatus" role="status"></p>
 </div>
 <div id="historyPanel"><details id="proof"><summary>버전별 요청과 검수 기록</summary><select id="historyFilter" aria-label="기록 필터"><option value="all">모든 기록</option><option value="changes">요청만 보기</option><option value="pending">보관 중인 요청</option></select><div id="events"></div></details></div>`
@@ -97,7 +97,7 @@ export function evidenceUI({
     $('requestText').focus({ preventScroll: true })
   }
   $('requestText').oninput = () => draft.set(scope, $('requestText').value)
-  async function submit(execute) {
+  async function submit(execute, intake = false) {
     const files = Array.from($('newPlan').files)
     if (files.length > 5) throw Error('기획서는 최대 5개까지 첨부하세요.')
     const additions = []
@@ -160,7 +160,8 @@ export function evidenceUI({
         kind: $('requestKind').value || (files.length ? 'plan' : 'qa'),
         message,
         additions,
-        updateBrief: execute,
+        intake,
+        updateBrief: execute || intake,
         point,
         variant,
         execute,
@@ -176,15 +177,21 @@ export function evidenceUI({
       $('requestText').value = ''
       mark(null)
       await render(result.state)
-      const label = result.warning
-        ? '요청 기록됨 · ' + result.warning
-        : execute
-          ? capture
-            ? '수정 후 캡처 완료 · 결과를 확인하세요.'
-            : '수정 후 검수 기록을 확인하세요.'
-          : captureFailed
-            ? '기준 화면 캡처 실패 · 요청과 첨부만 보관했습니다. 기록에서 이어서 요청하세요.'
-            : '수정 요청을 기록했습니다.'
+      if (result.intake) {
+        $('intake').open = true
+        $('intake').scrollIntoView({ block: 'start' })
+      }
+      const label = result.intake
+        ? '원문을 등록했습니다. 정리할 문장과 완료 조건을 검토하세요.'
+        : result.warning
+          ? '요청 기록됨 · ' + result.warning
+          : execute
+            ? capture
+              ? '수정 후 캡처 완료 · 결과를 확인하세요.'
+              : '수정 후 검수 기록을 확인하세요.'
+            : captureFailed
+              ? '기준 화면 캡처 실패 · 요청과 첨부만 보관했습니다. 기록에서 이어서 요청하세요.'
+              : '수정 요청을 기록했습니다.'
       $('feedbackStatus').textContent = label
       status(label, !!result.warning || captureFailed)
     } catch (e) {
@@ -196,6 +203,7 @@ export function evidenceUI({
       $('fix').disabled = $('note').disabled = false
     }
   }
+  $('organize').onclick = () => task(() => submit(false, true))
   $('note').onclick = () => task(() => submit(false))
   $('fix').onclick = () => task(() => submit(true))
   const content = async (digest) => (await api('evidence', { digest })).content
@@ -230,6 +238,10 @@ export function evidenceUI({
       verification: '요구사항 검증',
       verificationCapture: '캡처 없이 검사',
       attest: '요구사항 직접 확인',
+      requirements: '명세 변경',
+      decision: '항목 검수',
+      scope: '선택 작업',
+      ignore: '기능 후보 제외',
       capture: '화면 캡처',
       feedback: '수정 요청',
       review: '완료 조건 확인',
@@ -262,6 +274,7 @@ export function evidenceUI({
         continue
       const row = el('article', '', box)
       row.className = 'entry'
+      row.dataset.kind = r.type
       if (info) entries.set(r.key, row)
       const children = records.filter((x) => x.request === r.key)
       const after = children.find(
@@ -306,6 +319,39 @@ export function evidenceUI({
           .join(' · '),
         row,
       )
+      if (r.type === 'requirements')
+        for (const c of r.changes)
+          el(
+            'p',
+            c.id +
+              ' · ' +
+              (c.removed ? '삭제' : 'v' + c.version) +
+              ' · ' +
+              (c.previous ? c.previous + ' → ' : '') +
+              c.text,
+            row,
+          )
+      if (r.type === 'decision')
+        el(
+          'p',
+          r.item +
+            ' · ' +
+            {
+              confirm: '직접 확인',
+              approve: '승인',
+              implementation: '구현 상태',
+            }[r.kind] +
+            ' · ' +
+            (typeof r.value === 'boolean'
+              ? r.value
+                ? '완료'
+                : '취소'
+              : r.value) +
+            ' ' +
+            r.note,
+          row,
+        )
+      if (r.type === 'scope') el('p', r.ids.join(', '), row)
       if (r.message) el('p', r.message, row)
       const life =
         after?.lifecycle ||

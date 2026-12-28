@@ -465,7 +465,7 @@ try {
   await page.locator('#proof summary').first().click()
   await page.locator('#historyFilter').selectOption('pending')
   const pending = page
-    .locator('.entry')
+    .locator('.entry[data-kind="feedback"]')
     .filter({ hasText: '기획서와 제목 위치 검토' })
   await pending.getByText('추가 기획 · 보관 중').waitFor()
   await pending.getByRole('button', { name: '이어서 요청' }).click()
@@ -491,7 +491,7 @@ try {
     .getByText('제목을 빨갛게 바꿔 주세요', { exact: true })
     .waitFor()
   const card = page
-    .locator('.entry')
+    .locator('.entry[data-kind="feedback"]')
     .filter({ hasText: '제목을 빨갛게 바꿔 주세요' })
   await pending.getByText('추가 기획 · 실행 요청으로 연결됨').waitFor()
   await card.getByText(/이전 요청 /).waitFor()
@@ -606,7 +606,7 @@ try {
   await page.locator('#qaTab').click()
   await page.locator('#proof summary').first().click()
   await page
-    .locator('.entry')
+    .locator('.entry[data-kind="feedback"]')
     .filter({ hasText: '실패해도 남는 수정 요청' })
     .getByText('QA 수정 · 실행 실패')
     .waitFor()
@@ -614,6 +614,159 @@ try {
     readFileSync(pageFile, 'utf8'),
     /requirements = 실패해도 남는 수정 요청/,
   )
+  assert.deepEqual(errors, [])
+  const sample = join(root, 'scoped')
+  execFileSync(process.execPath, [resolve('bin/create.mjs'), sample])
+  const appFile = join(sample, '.intentframe/app/src/index.html')
+  const content = readFileSync(appFile, 'utf8')
+  writeFileSync(
+    appFile,
+    content.replace('</main>', '<button>Print</button></main>'),
+  )
+  writeFileSync(
+    join(sample, 'routes/page.md'),
+    'Show Next Steps → Next Steps\nrequirements = Keep navigation simple\n',
+  )
+  const scoped = (...args) =>
+    JSON.parse(
+      execFileSync(process.execPath, ['.intentframe/bin/intent.mjs', ...args], {
+        cwd: sample,
+      }),
+    )
+  const [first, second] = scoped('requirements')
+  const checked = scoped('verify', first.id)
+  assert.equal(checked.items[0].status, 'pass')
+  assert.equal(checked.items.length, 1)
+  assert.equal(
+    records(sample, 'routes').filter((r) => r.type === 'start').length,
+    0,
+  )
+  assert.ok(readFileSync(appFile, 'utf8').includes('Print'))
+  const scopedStudio = await studio(sample, 0)
+  try {
+    await page.goto('http://127.0.0.1:' + scopedStudio.address().port)
+    await page.locator('#requirementsProgress > summary').click()
+    const row = page.locator('.reqItem').filter({ hasText: first.text }).first()
+    await row.locator('summary').click()
+    await row.getByText('변경 이력과 캡처').click()
+    await row.locator('article button').first().click()
+    await row.locator('article img').first().waitFor()
+    await row.getByText('최종 승인').click()
+    await page
+      .locator('#message')
+      .filter({ hasText: '검수 기록을 저장' })
+      .waitFor()
+    assert.equal(scoped('report').approved, 1)
+    const other = page
+      .locator('.reqItem')
+      .filter({ hasText: second.text })
+      .first()
+    await other.locator('input[type=checkbox]').check()
+    await page.getByText('선택 검증', { exact: true }).click()
+    await page
+      .locator('#message')
+      .filter({ hasText: '선택 검증 결과' })
+      .waitFor()
+    assert.equal(scoped('report').approved, 1)
+    assert.equal(
+      scoped('history', second.id).find((r) => r.item).item.status,
+      'unknown',
+    )
+    await row.locator('summary').click()
+    await row.getByText('승인 취소').click()
+    await page
+      .locator('#message')
+      .filter({ hasText: '검수 기록을 저장' })
+      .waitFor()
+    assert.equal(scoped('report').approved, 0)
+    await page.locator('.candidateList summary').click()
+    await page
+      .locator('.candidateList')
+      .getByText('등록', { exact: true })
+      .click()
+    await page.locator('.reqItem').filter({ hasText: 'Print' }).waitFor()
+    assert.ok(
+      readFileSync(join(sample, 'routes/page.md'), 'utf8').includes(
+        'requirements = Print',
+      ),
+    )
+    assert.equal(scoped('report').passed, 0)
+    assert.equal(scoped('requirements')[0].stale, true)
+    assert.equal(
+      records(sample, 'routes').filter((r) => r.type === 'start').length,
+      0,
+    )
+    writeFileSync(
+      join(mock, 'codex'),
+      `#!${process.execPath}
+    const p=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+    if(p.role==='implement'&&(!p.scope||p.verification.items.length!==1||p.verification.items[0].id!=='${first.id}'))process.exit(7)
+    const data=p.role==='implement'?{files:p.files}:{items:p.verification.map(i=>({id:i.id,status:'pass',reason:'ok',statement:'잔여 좌석을 표시한다.',expected:'구매 전 좌석 수 표시'}))}
+    console.log(JSON.stringify({item:{type:'agent_message',text:JSON.stringify(data)}}))
+    `,
+      { mode: 0o755 },
+    )
+    for (const mode of ['implement', 'fix']) {
+      const itemResult = scoped(mode, first.id, '--execute')
+      assert.equal(itemResult.items.length, 1)
+      assert.equal(itemResult.items[0].status, 'pass')
+    }
+    assert.equal(
+      scoped('history', first.id).filter((r) => r.type === 'scope').length,
+      3,
+    )
+    await page.reload()
+    await page.locator('#requestText').fill('잔여 좌석을 보여줘')
+    await page
+      .locator('#newPlan')
+      .setInputFiles({
+        name: 'plan.md',
+        mimeType: 'text/markdown',
+        buffer: Buffer.from('# 현재 화면\n- 예매 버튼은 날짜 위에 있다'),
+      })
+    await page.locator('#organize').click()
+    const draft = page
+      .locator('#drafts article')
+      .filter({ hasText: '잔여 좌석을 보여줘' })
+    await draft.waitFor()
+    assert.equal(
+      await draft.getByLabel('정리본', { exact: true }).inputValue(),
+      '잔여 좌석을 표시한다.',
+    )
+    await draft.locator('input[type=checkbox]').check()
+    await page.getByText('선택 문장 AI 제안', {exact:true}).click()
+    await draft.getByText(/AI 제안 ·/).waitFor()
+    assert.equal(await draft.getByLabel('완료 조건').inputValue(),'구매 전 좌석 수 표시')
+    assert.equal(await draft.getByLabel('사용 방식').inputValue(),'raw')
+    await draft.getByLabel('완료 조건').fill('좌석 수가 보인다')
+    const observation = page
+      .locator('#drafts article')
+      .filter({ hasText: '예매 버튼은 날짜 위에 있다' })
+    await observation.getByLabel('사용 방식').selectOption('reference')
+    await page.getByText('정리 내용 저장', { exact: true }).click()
+    await page
+      .locator('#message')
+      .filter({ hasText: '원문과 정리 내용을 저장' })
+      .waitFor()
+    const updated = scoped('requirements')
+    assert.ok(
+      updated.some(
+        (i) =>
+          i.original === '잔여 좌석을 보여줘' &&
+          i.expected === '좌석 수가 보인다' &&
+          i.text === '잔여 좌석을 표시한다.',
+      ),
+    )
+    assert.ok(!updated.some((i) => i.text.includes('날짜 위에 있다')))
+    assert.ok(scoped('refine').some((i) => i.use === 'reference'))
+    assert.ok(
+      readFileSync(join(sample, 'routes/page.md'), 'utf8').includes(
+        '잔여 좌석을 보여줘',
+      ),
+    )
+  } finally {
+    scopedStudio.close()
+  }
   assert.deepEqual(errors, [])
   console.log('Studio regression passed', out ?? '')
 } finally {
