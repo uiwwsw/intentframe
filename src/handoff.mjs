@@ -108,10 +108,9 @@ export function restore(root, page, input) {
 export function upgrade(root, accept) {
   const base = fileURLToPath(new URL('../', import.meta.url))
   const pkg = safe(root, '.intentframe/package.json')
-  if (
-    !existsSync(pkg) ||
-    JSON.parse(readFileSync(pkg)).name !== 'create-intentframe'
-  )
+  if (!existsSync(pkg)) throw Error('생성된 프로젝트에서만 실행하세요.')
+  const pkgName = JSON.parse(readFileSync(pkg)).name
+  if (pkgName !== 'create-intentframe' && pkgName !== '@uiwwsw/intentframe')
     throw Error('생성된 프로젝트에서만 실행하세요.')
   if (existsSync(safe(root, '.intentframe/running')))
     throw Error('진행 중인 작업을 먼저 종료하세요.')

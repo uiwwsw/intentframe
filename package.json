@@ -1,6 +1,6 @@
 {
-  "name": "create-intentframe",
-  "version": "0.10.0",
+  "name": "@uiwwsw/intentframe",
+  "version": "0.10.1",
   "description": "Harness engineering studio for AI coding agents. Track Markdown requirements, run local CLIs and verify each change with browser tests.",
   "keywords": [
     "intentframe",
@@ -33,7 +33,8 @@
   },
   "bin": {
     "create-intentframe": "bin/create.mjs",
-    "intent": "bin/intent.mjs"
+    "intent": "bin/intent.mjs",
+    "intentframe": "bin/intentframe.mjs"
   },
   "files": [
     "bin",

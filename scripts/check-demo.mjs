@@ -64,7 +64,7 @@ try {
         [...document.images].every((i) => i.naturalWidth > 0),
       ),
     )
-    const commands = 'npm install -D github:uiwwsw/intentframe\nnpx intent dev'
+    const commands = 'npm install -D @uiwwsw/intentframe\nnpx intent dev'
     assert.equal(await page.locator('code').textContent(), commands)
     await page.evaluate(() =>
       Object.defineProperty(navigator, 'clipboard', {

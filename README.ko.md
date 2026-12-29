@@ -26,14 +26,16 @@ IntentFrame Studio는 AI 코딩 에이전트에게 맡긴 일을 **요청 원문
 
 ## 설치하기
 
-Node.js 22.18 이상, npm과 Git을 준비하세요. 화면 검사에는 Google Chrome이 필요합니다. AI 작업은 이 컴퓨터에 설치하고 로그인한 코딩 CLI를 사용합니다.
+Node.js 22.18 이상과 npm을 준비하세요. 화면 검사에는 Google Chrome이 필요합니다. AI 작업은 이 컴퓨터에 설치하고 로그인한 코딩 CLI를 사용합니다. [@uiwwsw/intentframe](https://www.npmjs.com/package/@uiwwsw/intentframe) 패키지가 기존 프로젝트용 intent CLI와 새 프로젝트 생성용 create 명령을 제공합니다.
+
+새 이름이 npm에 공개되기 전에는 기존 프로젝트에서 `npm install -D create-intentframe@0.10.0` 후 `npx intent dev`를 실행하세요. 새 앱은 `npx create-intentframe@0.10.0 my-app`으로 생성하세요. 두 패키지는 함께 설치하지 마세요.
 
 ### 기존 저장소에서 시작하기
 
 프로젝트 루트에서 실행하고 터미널에 표시된 로컬 주소를 여세요.
 
 ```sh
-npm install -D github:uiwwsw/intentframe
+npm install -D @uiwwsw/intentframe
 npx intent dev
 ```
 
@@ -42,7 +44,7 @@ npx intent dev
 ### 새 앱 만들기
 
 ```sh
-npm exec --yes --package=github:uiwwsw/intentframe -- create-intentframe my-app --template vanilla
+npx @uiwwsw/intentframe@latest create my-app --template vanilla
 cd my-app
 npm install
 npm run dev
