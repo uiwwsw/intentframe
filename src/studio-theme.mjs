@@ -43,8 +43,8 @@ h1{font-size:23px;letter-spacing:-.8px;overflow-wrap:anywhere;line-height:1.3}
 #summary{padding:12px 16px;background:#fff6e2;border-radius:10px;margin-bottom:12px;overflow-wrap:anywhere}
 details,#frames,#live,.feedback{background:white;border:1px solid var(--line);border-radius:13px;margin-bottom:12px}
 summary{padding:13px 18px;font-weight:600;display:flex;align-items:center;gap:12px}
-summary:after{content:'⌄';font:18px/1 system-ui;color:#7182a2;margin-left:auto}
-details[open]>summary:after{transform:rotate(180deg)}
+summary:after{content:'';border:solid #5b6d8a;border-width:0 2px 2px 0;margin:0 3px 0 auto;flex:none;width:8px;height:8px;transform:rotate(-45deg)}
+details[open]>summary:after{transform:translateY(-2px) rotate(45deg)}
 summary::-webkit-details-marker{display:none}
 #brief[open]>summary,#qaTools[open]>summary{border-bottom:1px solid var(--line)}
 #editing{min-width:0;border:0;padding:18px 22px}

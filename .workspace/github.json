@@ -1,5 +1,5 @@
 {
-  "description": "Save web app requirements as Markdown, run a local coding agent, and compare Chrome checks and screenshots across versions.",
+  "description": "Browse a Markdown requirement tree, run a local coding agent, and compare Chrome checks and screenshots across versions. Try the interactive demo.",
   "homepage": "https://intentframe-studio.vercel.app/",
   "topics": [
     "harness-engineering",

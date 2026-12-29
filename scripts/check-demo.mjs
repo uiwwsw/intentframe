@@ -6,6 +6,7 @@ import { extname, join } from 'node:path'
 const root = 'site-dist'
 const headers = JSON.parse(readFileSync('vercel.json')).headers[0].headers
 const types = {
+  '.woff2': 'font/woff2',
   '.webp': 'image/webp',
   '.jpg': 'image/jpeg',
   '.mjs': 'text/javascript',
@@ -39,6 +40,43 @@ try {
       if (new URL(req.url()).origin !== origin) errors.push(req.url())
     })
     await page.goto(origin)
+    assert.equal(page.url(), origin + '/')
+    assert.match(await page.title(), /^IntentFrame Studio/)
+    await page.evaluate(() => document.fonts.ready)
+    assert.ok(
+      await page.evaluate(() =>
+        [...document.fonts].some(
+          (font) =>
+            font.family.includes('IntentFrame Demo') &&
+            font.status === 'loaded',
+        ),
+      ),
+      'The demo web font must load on ' + process.platform,
+    )
+    const session = await page.context().newCDPSession(page)
+    await session.send('DOM.enable')
+    await session.send('CSS.enable')
+    const { root: doc } = await session.send('DOM.getDocument')
+    for (const selector of [
+      'h1 span',
+      '.lead',
+      '.brand span',
+      '.item[aria-pressed=true] > span:nth-child(2)',
+      '#next',
+    ]) {
+      const { nodeId } = await session.send('DOM.querySelector', {
+        nodeId: doc.nodeId,
+        selector,
+      })
+      const { fonts } = await session.send('CSS.getPlatformFontsForNode', {
+        nodeId,
+      })
+      assert.ok(
+        fonts.length && fonts.every((f) => f.isCustomFont),
+        selector + ' used a system fallback ' + JSON.stringify(fonts),
+      )
+    }
+    await session.detach()
     const checkWidth = async () =>
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth),
@@ -66,6 +104,19 @@ try {
       await page.locator('.guide a').first().getAttribute('href'),
       './studio.webp',
     )
+    assert.equal(await page.locator('.mark svg').count(), 5)
+    assert.deepEqual(
+      await page
+        .locator(
+          'main, #shop, .shop, .node, .toolbar, .action, .line, .receipt',
+        )
+        .evaluateAll((nodes) =>
+          nodes
+            .filter((el) => el.scrollWidth > el.clientWidth + 1)
+            .map((el) => el.className),
+        ),
+      [],
+    )
     await shot('intro')
     await expectText('.score', /5\/5/)
     assert.ok(
@@ -83,9 +134,42 @@ try {
     await click('#copy')
     assert.equal(await page.evaluate(() => window.copied), commands)
     await shot('start')
-    await click('.toggle')
-    assert.equal(await page.locator('.item').count(), 2)
-    await click('.toggle')
+    const toggle = page.locator('.toggle')
+    const chevron = toggle.locator('svg.chevron')
+    const verifyChevron = async (open) => {
+      assert.equal(await toggle.getAttribute('aria-expanded'), String(open))
+      assert.equal((await toggle.textContent()).trim(), '')
+      assert.equal(await chevron.getAttribute('aria-hidden'), 'true')
+      const box = await toggle.boundingBox()
+      const icon = await chevron.boundingBox()
+      assert.ok(box.width >= 32 && box.height >= 32)
+      assert.ok(icon.width >= 16 && icon.height >= 16)
+      assert.ok(Math.abs(box.x + box.width / 2 - icon.x - icon.width / 2) < 1)
+      assert.ok(Math.abs(box.y + box.height / 2 - icon.y - icon.height / 2) < 1)
+      assert.equal(
+        await chevron.evaluate(
+          (el) => new DOMMatrix(getComputedStyle(el).transform).b,
+        ),
+        open ? 1 : 0,
+      )
+      assert.equal(await page.locator('.item').count(), open ? 5 : 2)
+    }
+    await toggle.hover()
+    assert.equal(
+      await toggle.evaluate((el) => getComputedStyle(el).textDecorationLine),
+      'none',
+    )
+    await verifyChevron(true)
+    await toggle.click()
+    await verifyChevron(false)
+    assert.equal(await page.locator('.item[aria-pressed=true]').count(), 1)
+    await shot('collapsed')
+    await page.keyboard.press('Enter')
+    await verifyChevron(true)
+    await page.keyboard.press('Space')
+    await verifyChevron(false)
+    await toggle.click()
+    await verifyChevron(true)
     await click('[data-id="sum"]')
     await click('.proof button')
     await expectText('.proof', /재검사 통과.*52,000원/)

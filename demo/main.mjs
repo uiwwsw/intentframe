@@ -106,7 +106,8 @@ function tree() {
       const li = el('li', '', list)
       const row = el('div', '', li, 'node')
       if (children.length) {
-        const toggle = el('button', collapsed ? '›' : '⌄', row, 'toggle')
+        const toggle = el('button', '', row, 'toggle')
+        toggle.append($('#chevronIcon').content.cloneNode(true))
         toggle.setAttribute('aria-expanded', String(!collapsed))
         toggle.setAttribute(
           'aria-label',
@@ -114,6 +115,8 @@ function tree() {
         )
         toggle.onclick = () => {
           collapsed = !collapsed
+          if (collapsed && children.some((child) => child.item.id === selected))
+            selected = item.id
           view('tree')
           $('.toggle').focus()
         }
@@ -121,7 +124,12 @@ function tree() {
       const button = el('button', '', row, 'item ' + state)
       button.setAttribute('aria-pressed', String(item.id === selected))
       button.dataset.id = item.id
-      const mark = el('span', state === 'pass' ? '✓' : '!', button, 'mark')
+      const mark = el('span', '', button, 'mark')
+      if (state === 'pass') {
+        mark.append($('#passIcon').content.cloneNode(true))
+      } else {
+        mark.textContent = '!'
+      }
       mark.setAttribute('aria-hidden', 'true')
       el('span', item.text, button)
       if (children.length) el('small', passed + '/' + total, button)

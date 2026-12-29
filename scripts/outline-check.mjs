@@ -227,7 +227,17 @@ try {
   await loc('#reqDetail').getByText('기본 모드', { exact: true }).click()
   await loc('#reqClose').click()
   const fold = rail.locator('.reqExpand').first()
+  assert.equal(await fold.getAttribute('aria-expanded'), 'true')
+  assert.ok((await fold.boundingBox()).width >= 24)
+  const openAngle = await fold.evaluate(
+    (el) => getComputedStyle(el, '::before').transform,
+  )
   await fold.click()
+  assert.equal(await fold.getAttribute('aria-expanded'), 'false')
+  assert.notEqual(
+    await fold.evaluate((el) => getComputedStyle(el, '::before').transform),
+    openAngle,
+  )
   assert.equal(await child.isVisible(), false)
   await fold.click()
   await child.waitFor()

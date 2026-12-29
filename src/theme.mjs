@@ -5,7 +5,7 @@ export const theme = `
   }
 
   body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Apple SD Gothic Neo', 'Nanum Gothic', 'San Francisco', sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', 'Nanum Gothic', 'San Francisco', sans-serif;
     color: #16233c;
     background: #ffffff;
   }
