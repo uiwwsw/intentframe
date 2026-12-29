@@ -390,44 +390,36 @@ function client(
         ? '자료 ' + box.children.length + '개'
         : '글 또는 파일')
   }
-  function pageFlow(ready, hasShot) {
-    $('pageFlow').hidden = !n.qa
-    if (!n.qa) return
-    const result = !!(ready && (hasShot || n.implemented || n.existing))
-    $('outputState').textContent = ready
-      ? hasShot
-        ? '기준 화면 보기'
-        : n.implemented || n.existing
-          ? '실행해서 보기'
-          : '초기 화면 보기'
-      : '구현 대기'
-    $('showOutput').disabled = !ready
-    $('qaCount').textContent =
-      n.verification.passed + ' / ' + n.verification.total + ' 통과'
-    $('showChecks').classList.remove('current')
-    $('editPage').classList.toggle('current', !result)
-    $('showOutput').classList.toggle('current', result)
-    $('qaTitle').hidden = !ready
-    $('qaTitle').textContent = hasShot
-      ? '구현 결과와 수정 요청'
-      : '실행 화면과 수정 요청'
-    $('reviewHeading').hidden = false
+  let previewing = false
+  function openChecks() {
+    $('reviewPanel').hidden = false
+    $('showChecks').setAttribute('aria-expanded', 'true')
+    atlas.update(data.scene, n.id)
   }
-  const reveal = (id) => {
-    const section = $(id)
-    const active = {
-      brief: 'editPage',
-      qaTitle: 'showOutput',
-      reviewHeading: 'showChecks',
-    }[id]
-    for (const b of $('pageFlow').children)
-      b.classList.toggle('current', b.id === active)
-    if (section.tagName === 'DETAILS') section.open = true
-    section.scrollIntoView({ block: 'start' })
+  $('editPage').onclick = () => {
+    $('brief').open = true
+    $('brief').scrollIntoView({ block: 'start' })
   }
-  $('editPage').onclick = () => reveal('brief')
-  $('showOutput').onclick = () => reveal('qaTitle')
-  $('showChecks').onclick = () => reveal('reviewHeading')
+  $('showChecks').onclick = () => {
+    if ($('reviewPanel').hidden) {
+      openChecks()
+      $('requirementsProgress').open = true
+      $('reviewPanel').scrollIntoView({ block: 'start' })
+    } else {
+      $('reviewPanel').hidden = true
+      $('showChecks').setAttribute('aria-expanded', 'false')
+    }
+  }
+  $('closeChecks').onclick = () => {
+    $('showChecks').click()
+    $('showChecks').focus()
+  }
+  $('showHistory').onclick = () => {
+    $('historyFilter').value = 'changes'
+    if ($('proof').open) $('historyFilter').onchange()
+    $('proof').open = true
+    $('proof').scrollIntoView({ block: 'start' })
+  }
   request.oninput = () => {
     if (request.value.includes(start) || request.value.includes(end)) {
       request.setCustomValidity('예약된 문서 구분자는 사용할 수 없습니다.')
@@ -743,7 +735,10 @@ function client(
     el,
     api,
     task,
-    render,
+    render: async (state, id) => {
+      await render(state, id)
+      if (id && n.qa && $('reviewPanel').hidden) openChecks()
+    },
     status,
     discard,
   })
@@ -803,6 +798,7 @@ function client(
               : '검증 결과를 기록했습니다.',
           )
         } else if (action === 'proof') {
+          openChecks()
           drawRegister(data, n, false, true)
           $('requirementsProgress').open = true
           const row = Array.from(document.querySelectorAll('.reqItem')).find(
@@ -818,12 +814,12 @@ function client(
             await showQA()
           }
           if (action === 'request') {
-            if (!page.ready) {
+            if ($('qa').hidden) {
               $('brief').open = true
               advanced = false
               controls()
             }
-            const target = page.ready ? $('requestText') : request
+            const target = $('qa').hidden ? request : $('requestText')
             const prefix =
               '[' +
               page.path +
@@ -838,7 +834,11 @@ function client(
             target.focus()
             target.scrollIntoView({ block: 'center' })
           } else if (page.ready) {
-            if (!v.record) $('qaTools').open = true
+            previewing = true
+            $('qa').hidden = false
+            $('qaTools').open = true
+            await showQA()
+            showCapture()
             $('qa').scrollIntoView({ block: 'start' })
           } else {
             $('brief').open = true
@@ -849,11 +849,16 @@ function client(
       }),
   })
   async function render(state, id = n?.id) {
+    const wasRunning = data?.flow.phase === 'running'
     data = state
     const prev = n
     n = data.nodes.find((x) => x.id === id) ?? data.nodes[0]
     const changed = prev?.id !== n.id
     if (changed) {
+      previewing = false
+      $('historyFilter').value = 'all'
+      $('reviewPanel').hidden = true
+      $('showChecks').setAttribute('aria-expanded', 'false')
       $('qaTools').open = false
       $('proof').open = false
       $('work').scrollTop = 0
@@ -936,31 +941,59 @@ function client(
         : n.file
     $('urlPath').textContent = n.qa ? n.fields.path[0] : ''
     $('saveOrganize').hidden = !n.qa
-    $('reviewHeading').hidden = !n.qa
-    $('qaTitle').hidden = !n.qa
     $('add').disabled = data.flow.phase === 'running'
     $('add').hidden = !!n.existing
     const ready = !!n.qa?.checks[1].pass
-    $('qa').hidden = !ready
-    $('work').classList.toggle('hasApp', ready)
-    $('browserOpen').hidden = $('tryApp').hidden = !ready
+    const running = data.flow.phase === 'running'
+    const built =
+      ready &&
+      (n.implemented ||
+        n.existing ||
+        data.usage.some((r) => r.id === n.id && r.applied))
+    const result = ready && !running && (built || previewing)
+    $('qa').hidden = !result
+    $('work').classList.toggle('hasApp', !!result)
+    $('browserOpen').hidden = $('showHistory').hidden = !result
+    $('tryApp').hidden = !ready || running
+    $('tryApp').textContent = result
+      ? '캡처에서 위치 지정'
+      : '기본 화면 미리보기'
+    $('showChecks').hidden = $('editPage').hidden = !n.qa
+    $('showChecks').disabled = $('editPage').disabled = running
+    if (n.qa)
+      $('qaCount').textContent =
+        '검증 ' + n.verification.passed + '/' + n.verification.total
     $('live').hidden = true
     $('live').removeAttribute('src')
     $('frames').hidden = false
-    $('tryApp').textContent = '직접 사용'
     $('changes').hidden = !data.drift.length
     $('changes').textContent = '변경 파일 ' + data.drift.length + '개'
     $('accept').hidden =
       !data.drift.length || !!data.errors.length || !!data.pending.length
-    const hasShot = n.designs.length
-      ? n.variants.some((v) => v.capture)
-      : !!n.qa?.capture
-    if (changed || !ready || !hasShot)
-      $('brief').open =
-        (compose && !prev) || !ready || (!hasShot && !n.implemented)
-
-    pageFlow(ready, hasShot)
-    $('qa').classList.toggle('hasShot', hasShot)
+    if (
+      changed ||
+      wasRunning ||
+      !ready ||
+      (!prev?.implemented && n.implemented)
+    )
+      $('brief').open = !running && ((compose && !prev) || !result)
+    if (running) $('brief').open = false
+    $('workProgress').hidden = !running || !n.qa
+    if (running && n.qa) {
+      const list = $('workProgress')
+      list.replaceChildren()
+      el('b', data.flow.stage || '구현 준비 중', list)
+      for (const item of n.verification.items)
+        el(
+          'p',
+          (item.status === 'pass'
+            ? '✓ '
+            : item.status === 'fail'
+              ? '확인 필요 · '
+              : '○ ') + item.text,
+          list,
+        )
+    }
     $('external').hidden = true
     $('project').textContent = data.nodes[0].fields.heading?.[0] || '프로젝트'
     const kind = $('output').selectedOptions[0]
@@ -1051,7 +1084,11 @@ function client(
             : '명세 검증 완료'),
       !!data.errors.length,
     )
-    if (ready) await showQA()
+    if (result) {
+      await showQA()
+      if ($('qaTools').open) showCapture()
+      else await showLive()
+    }
   }
   let outlineDirty = false,
     outlinePages = []
@@ -1087,6 +1124,7 @@ function client(
         : '구현하기'
     const inEditor =
       $('brief').open ||
+      previewing ||
       multi ||
       !n.qa ||
       ['paused', 'running', 'qa', 'done'].includes(data.flow.phase)
@@ -1095,7 +1133,7 @@ function client(
     $('next').classList.toggle(
       'editorRun',
       !!n.qa &&
-        $('brief').open &&
+        ($('brief').open || previewing) &&
         !multi &&
         !['paused', 'running'].includes(data.flow.phase),
     )
@@ -1575,11 +1613,22 @@ function client(
     )
       return
     status('에이전트 실행 중…')
-    const result = await api('run', { execute: true })
+    $('workProgress').hidden = false
+    $('workProgress').replaceChildren()
+    el('b', '구현 및 반복 검사 중', $('workProgress'))
+    for (const item of n.verification.items)
+      el('p', '○ ' + item.text, $('workProgress'))
+    $('workProgress').scrollIntoView({ block: 'start' })
+    let result
+    try {
+      result = await api('run', { execute: true })
+    } finally {
+      $('workProgress').hidden = true
+    }
     await render(await api('state'))
-    if (!result.question && !$('qa').hidden) {
+    if (!$('qa').hidden && n.implemented) {
       $('brief').open = false
-      reveal('qaTitle')
+      $('work').scrollTop = 0
     }
     status(
       result.question || '구현 반영 · 변경 내용을 검토하세요.',
@@ -1605,27 +1654,49 @@ function client(
       throw error
     }
   })
-  bind('tryApp', async () => {
-    if (!$('live').hidden) {
-      $('live').removeAttribute('src')
-      $('live').hidden = true
-      $('frames').hidden = !$('qa').classList.contains('hasShot')
-      $('frameStart').hidden = $('qa').classList.contains('hasShot')
-      $('tryApp').textContent = '직접 사용'
-      return
+  function showCapture() {
+    $('live').hidden = true
+    $('frames').hidden = !$('qa').classList.contains('hasShot')
+    $('frameStart').hidden = !$('frames').hidden
+    $('tryApp').textContent = '직접 사용'
+  }
+  async function showLive() {
+    try {
+      const { url } = await api('preview')
+      if ($('qa').hidden || $('qaTools').open) return
+      $('live').src = url
+      $('live').hidden = false
+      $('frameStart').hidden = $('frames').hidden = true
+      $('tryApp').textContent = '캡처에서 위치 지정'
+    } catch (e) {
+      showCapture()
+      status('실행 화면을 열 수 없습니다. ' + e.message, true)
     }
-    status('로컬 앱을 열고 있습니다…')
-    const { url } = await api('preview')
-    $('live').src = url
-    $('live').hidden = false
+  }
+  bind('tryApp', async () => {
+    if ($('qa').hidden) {
+      previewing = true
+      $('qa').hidden = $('browserOpen').hidden = $('showHistory').hidden = false
+      $('work').classList.add('hasApp')
+      await showQA()
+    }
     $('brief').open = false
-    $('frameStart').hidden = true
-    $('frames').hidden = true
-    $('tryApp').textContent = '캡처로 돌아가기'
-    status('실행 중 · 요청에는 이 버전의 기본 캡처가 첨부됩니다.')
+    if (!$('live').hidden) {
+      showCapture()
+      if (!$('frameStart').hidden && n.settings.capture !== false) {
+        $('qaTools').open = true
+        await render(await snap($('design').value))
+      }
+    } else {
+      $('qaTools').open = false
+      await showLive()
+    }
+    planLabel()
+    $('work').scrollTop = 0
   })
   $('qaTools').ontoggle = () => {
-    if (!$('qaTools').open) solo()
+    if ($('qaTools').open) showCapture()
+    else solo()
   }
   function image(id, url) {
     const img = $(id)
@@ -1659,7 +1730,7 @@ function client(
     const q = n.variants[select.selectedIndex] || n.qa
     $('qa').classList.toggle('hasShot', !!q.capture)
     $('external').hidden = true
-    $('frameStart').hidden = !!q.capture
+    $('frameStart').hidden = !!q.capture || !$('live').hidden
     $('frames').hidden = !q.capture || !$('live').hidden
     $('frameStart').onclick = () => $('capture').click()
     $('checks').replaceChildren()
@@ -1879,7 +1950,11 @@ function client(
   task(async () => {
     $('checksSlot').append($('requirementsProgress'))
     const initial = await api('state')
-    await render(initial, initial.nodes.find((p) => p.qa)?.id)
+    await render(
+      initial,
+      initial.nodes.find((p) => p.qa && p.fields.path[0] === '/')?.id ??
+        initial.nodes.find((p) => p.qa)?.id,
+    )
   })
 }
 export function html(nonce, compose = false, root) {
@@ -1889,33 +1964,30 @@ export function html(nonce, compose = false, root) {
 <nav><div class="row"><b>페이지</b><button id="add" aria-label="페이지 추가">＋</button></div><div id="tree"></div>
 <section id="stats"><b id="progressLabel"></b><div id="progressBar"></div><small id="reqTotal" style="display:block"></small><small id="total"></small></section></nav>
 <div id="work"><div class="wrap">
-<div class="row toolbar"><h1 id="qaFile"></h1><small id="urlPath"></small><button id="tryApp" hidden>직접 사용</button><button id="browserOpen" hidden>브라우저에서 열기 ↗</button><a id="external" target="_blank" rel="noopener" hidden>결과 열기 ↗</a></div>
-<div id="pageFlow" hidden>
-<button id="editPage"><span>01　요청 원본</span><b id="inputCount"></b></button>
-<button id="showOutput"><span>02　구현 결과</span><b id="outputState"></b></button>
-<button id="showChecks"><span>03　QA</span><b id="qaCount"></b></button>
-</div><p id="summary" hidden></p>
+<div class="row toolbar"><h1 id="qaFile"></h1><small id="urlPath"></small><button id="editPage" hidden>요청 원본<small id="inputCount" hidden></small></button><button id="showChecks" aria-expanded="false" aria-controls="reviewPanel" hidden><span id="qaCount"></span></button><button id="showHistory" hidden>요청 기록</button><button id="tryApp" hidden>기본 화면 미리보기</button><button id="browserOpen" hidden>브라우저에서 열기 ↗</button><a id="external" target="_blank" rel="noopener" hidden>결과 열기 ↗</a></div>
+<section id="workProgress" hidden></section>
+<p id="summary" hidden></p>
 <p id="prototype" hidden></p><details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
 <details id="brief"><summary id="file">요구사항</summary>
 <fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields(root)}<div class="row"><label for="request">무엇을 만들까요?</label><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></div></div><div class="composer" id="requestBox"><textarea id="request" placeholder="요구사항을 적거나 링크를 붙여넣으세요. 이미지나 파일을 이곳에 드래그해서 첨부해도 됩니다."></textarea><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div id="linked"></div>${picker('attachments', '파일당 최대 20MB')}</div></section>
 <aside id="inspector"><h2>적용 설정</h2><div id="form" class="inspector"></div><div id="limits"></div><h2>실행 기록</h2><div id="history"></div></aside>
-<div class="row actions"><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><label id="arrangeChoice"><input type="checkbox" id="autoArrange">요구사항 자동 정리</label><button class="primary" id="run" hidden>이 페이지 구현·검증</button></div><small id="arrangeHint"></small></fieldset></details>
+<div class="row actions"><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><label id="arrangeChoice"><input type="checkbox" id="autoArrange">AI가 요구사항 구체화하기</label><button class="primary" id="run" hidden>이 페이지 구현·검증</button></div><small id="arrangeHint"></small></fieldset></details>
 <style>
 ${registerStyle}</style>
-<details id="outline" hidden><summary id="outlineTitle">페이지 구성</summary>
-<p id="outlineHint"></p><div id="outlineEditor"></div>
-<div class="row"><button id="dismissOutline">초안 닫기</button><button id="cancelOutline">편집 취소</button><button id="saveOutline">구성 저장</button><button class="primary" id="runOutline">저장 후 구현</button></div></details>
-<details id="breakdown" hidden><summary id="checklistTitle">상세 요구사항</summary><p>체크한 조건을 원본 요구사항에 추가합니다. 체크는 검증 통과를 뜻하지 않습니다.</p><div id="groupRows"></div><div class="row"><button id="cancelGroups">편집 취소</button><button id="applyGroups" class="primary">선택 저장</button></div></details><details id="intake" hidden><summary>요구사항 정리</summary><div id="drafts"></div></details><details id="requirementsProgress" hidden><summary>요구사항 검증</summary><div id="requirementsList"></div><button id="verifyPage">페이지 전체 검증만 실행</button></details>
-<h2 class="phaseTitle" id="qaTitle" hidden></h2><section id="qa" hidden>
+<section id="qa" hidden>
 <details id="qaTools"><summary id="qaTab">검수 도구</summary><div class="row viewTools"><button id="solo" class="active">결과</button><button id="side">나란히</button><button id="overlay">겹쳐 보기</button><button id="capture" class="primary">캡처</button></div><div class="row tools"><b>디자인</b><select id="design" aria-label="디자인"></select><button id="captureAll" hidden>전체 캡처</button><small id="designHint">디자인이 없으면 요구사항에 첨부하세요.</small><label id="opacity" hidden>실제 화면 비율 <input id="alpha" aria-label="투명도" type="range" value="50"><span id="value">50%</span></label></div>
 <div class="recordBar"><label><input type="checkbox" role="switch" id="recordFeatures" aria-describedby="recordHint"> 기능별 캡처</label><small id="recordHint"></small></div>
 <details id="final"><summary>검사 설정</summary><div class="row"><label><input id="test-pixels" type="checkbox"> 픽셀 차이 0개</label><label><input id="test-monkey" type="checkbox"> 몽키 테스트 <span id="monkeyCount">50</span>회</label><label><input id="test-plan" type="checkbox"> 기획서 시나리오 필수</label></div><small>선택한 검사는 이 시안의 완료 조건에 추가됩니다. 기획서(.md, .txt)에 ‘버튼 → 표시 문구’를 적어 주세요.</small><div class="row"><label><input id="repeat" type="checkbox" disabled> 픽셀 차이가 있으면 AI로 최대 3회 수정</label></div><small>위의 캡처 버튼으로 선택한 시안에 적용합니다. 다시 캡처하면 직접 확인한 조건은 초기화됩니다.</small></details><div class="row audit"><b id="renderState"></b><small id="visual"></small></div><details id="simulation" hidden><summary>로딩 화면 미리보기</summary><div class="row"><select id="loadingChoice" aria-label="로딩 화면"><option value="auto">자동</option><option value="skeleton">스켈레톤</option><option value="spinner">로딩 표시</option><option value="previous">이전 데이터 유지</option></select><button id="applyLoading">페이지에 적용</button></div><p id="loadingNote"></p><div id="loadingSample"></div></details><p id="finalResult" role="status"></p><div class="review"><div><h3>완료 조건</h3><div id="checks"></div></div><div><div class="row"><b>검사 통과율</b><b id="percent"></b></div><div id="bar"></div></div></div></details>
 <button id="frameStart" hidden>현재 화면 불러오기</button>
 <iframe hidden title="실행 중인 앱" id="live" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe><div id="frames" class="solo"><figure><figcaption>디자인</figcaption><div><img id="designImage" hidden alt="원본 디자인"><p>비교할 이미지를 선택하세요.</p></div></figure><figure><figcaption>기준 화면 <small id="size"></small></figcaption><div id="surface"><img id="actual" hidden alt="실제 앱 캡처"><p>캡처를 눌러 화면을 확인하세요.</p><i id="pin" hidden></i></div></figure></div>${panel}
 </section>
-<h2 class="phaseTitle" id="reviewHeading" hidden>요구사항별 QA</h2>
+<details id="outline" hidden><summary id="outlineTitle">페이지 구성</summary>
+<p id="outlineHint"></p><div id="outlineEditor"></div>
+<div class="row"><button id="dismissOutline">초안 닫기</button><button id="cancelOutline">편집 취소</button><button id="saveOutline">구성 저장</button><button class="primary" id="runOutline">저장 후 구현</button></div></details>
+<details id="breakdown" hidden><summary id="checklistTitle">상세 요구사항</summary><p>체크한 조건을 원본 요구사항에 추가합니다. 체크는 검증 통과를 뜻하지 않습니다.</p><div id="groupRows"></div><div class="row"><button id="cancelGroups">편집 취소</button><button id="applyGroups" class="primary">선택 저장</button></div></details><details id="intake" hidden><summary>요구사항 정리</summary><div id="drafts"></div></details><details id="requirementsProgress" hidden><summary>요구사항 검증</summary><div id="requirementsList"></div><button id="verifyPage">페이지 전체 검증만 실행</button></details>
+<section id="reviewPanel" hidden><div class="row"><h2 class="phaseTitle">요구사항별 검증</h2><button id="closeChecks">접기</button></div>
 <div id="atlas" aria-label="서비스 지도" hidden></div><section id="register" aria-label="프로젝트 요구사항"></section>
-<div id="checksSlot"></div></div></div></main>
+<div id="checksSlot"></div></section></div></div></main>
 <dialog id="sourceDialog"><div class="row"><b id="sourceTitle"></b><a id="sourceDownload">원본 받기</a><button id="closeSource">닫기</button></div><div id="sourceBody"></div></dialog>
 <footer id="footer"><span class="status"></span><span id="message" role="status">불러오는 중…</span><button id="changes" hidden></button><button id="accept" hidden>변경 승인</button></footer>
 <script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${materialKind.toString()},${receiveFiles.toString()})</script></body></html>`

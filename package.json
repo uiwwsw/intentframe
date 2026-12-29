@@ -1,6 +1,6 @@
 {
   "name": "create-intentframe",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Track, implement and verify individual web requirements with local coding CLIs, browser evidence and versioned approvals",
   "type": "module",
   "engines": {

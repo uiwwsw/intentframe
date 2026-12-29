@@ -538,7 +538,11 @@ export async function capture(root, framework, path, width, height, proof) {
       }
     }
     if (proof?.policy?.monkey) {
-      lifecycle.monkey = await monkey(page, Date.now() >>> 0, proof.monkeyCount)
+      lifecycle.monkey = await monkey(
+        page,
+        proof.seed ?? Date.now() >>> 0,
+        proof.monkeyCount,
+      )
       if (errors.length) lifecycle.monkey.pass = false
     }
     lifecycle.stage = '완료'

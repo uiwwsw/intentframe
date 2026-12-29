@@ -446,6 +446,18 @@ export function registerUI({ $, el, api, task, render, status, discard }) {
         if (item.expected) el('p', '완료 조건 · ' + item.expected, detail)
         if (item.previous) el('p', '이전 요구사항 · ' + item.previous, detail)
         for (const c of item.criteria || []) el('p', c.title, detail)
+        if (item.runs) {
+          el(
+            'p',
+            item.runs
+              .map(
+                (run, index) =>
+                  index + 1 + '차 ' + states[run.status] + ' · ' + run.reason,
+              )
+              .join(' / '),
+            detail,
+          )
+        }
         for (const t of item.results || [])
           el(
             'p',

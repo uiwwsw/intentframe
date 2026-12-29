@@ -1,9 +1,9 @@
 import { reviewShots } from './review-shots.mjs'
 // Only the host grants a pass. A provider may flag missing evidence but cannot
 // override a failed assertion, incomplete scenario or unavailable browser.
-export async function assess(plan, records, settings, ask) {
+function evaluate(plan, records, settings) {
   const tests = records.flatMap((r) => r.lifecycle?.tests || [])
-  const items = plan.items.map((item) => {
+  return plan.items.map((item) => {
     const results = tests.filter((t) => t.id === item.id)
     const outcome = (status, reason, repairable = false) => ({
       ...item,
@@ -85,6 +85,27 @@ export async function assess(plan, records, settings, ask) {
       return outcome('unknown', '실행 가능한 검증 근거 없음')
     return outcome('pass', results.length + '개 검사 통과')
   })
+}
+
+export async function assess(plan, records, settings, ask, firstRun) {
+  const items = evaluate(plan, records, settings)
+  if (firstRun) {
+    const first = evaluate(plan, firstRun, settings)
+    const priority = ['pass', 'review', 'unknown', 'fail', 'blocked']
+    for (const [index, item] of items.entries()) {
+      const earlier = first[index]
+      const runs = [earlier, item].map(({ status, reason }) => ({
+        status,
+        reason,
+      }))
+      const unstable = earlier.status !== item.status
+      if (priority.indexOf(earlier.status) > priority.indexOf(item.status))
+        Object.assign(item, earlier)
+      item.runs = runs
+      item.unstable = unstable
+      if (unstable) item.reason = '반복 검사 불일치 · ' + item.reason
+    }
+  }
   if (
     settings.mode === 'auto' &&
     settings.reviewer === 'auto' &&
@@ -112,7 +133,8 @@ export async function assess(plan, records, settings, ask) {
           .map(({ digest, variant }) => ({ digest, variant }))
       }
       item.review = reason || error || '검수 응답 누락'
-      if (item.status === 'fail' || item.status === 'blocked') continue
+      if (item.unstable || item.status === 'fail' || item.status === 'blocked')
+        continue
       if (!reason || r.status !== 'pass') {
         item.status = 'review'
         item.reason = item.review

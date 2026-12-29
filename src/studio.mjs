@@ -217,6 +217,10 @@ export async function snapshotPage(
     output: node.settings.output,
     tests: node.settings.functionalTest ? contract?.tests : [],
     monkeyCount: node.settings.monkeyCount,
+    // Reproduce the same random sequence across both checks and repairs.
+    seed: contract
+      ? parseInt(hash(contract.key + variant).slice(0, 8), 16)
+      : undefined,
     policy,
     plan,
     scenarios: [
@@ -514,24 +518,33 @@ export async function implement(root, id, revision, feedback, control = {}) {
     const latest = state(root)
     if (latest.revision !== revision) throw Error('작업 중 파일 변경')
     const page = latest.nodes.find((n) => n.id === id)
-    stage('브라우저 검사')
-    const records = []
-    for (const variant of page.designs.length ? page.designs : ['']) {
-      try {
-        records.push(
-          await snapshotPage(
-            root,
-            latest,
-            page,
-            variant,
-            feedback?.key,
-            contract,
-          ),
-        )
-      } catch (e) {
-        records.push({ variant, error: e.message.slice(0, 400) })
+    // Run the same frozen assertions in fresh browser sessions. A second
+    // implementation or a second model opinion is not a reproducibility check.
+    async function inspect(round) {
+      stage('브라우저 검사 ' + round + (control.single ? '/1' : '/2'))
+      checkContract()
+      const records = []
+      for (const variant of page.designs.length ? page.designs : ['']) {
+        try {
+          records.push(
+            await snapshotPage(
+              root,
+              latest,
+              page,
+              variant,
+              feedback?.key,
+              contract,
+            ),
+          )
+        } catch (e) {
+          records.push({ variant, error: e.message.slice(0, 400) })
+        }
       }
+      return records
     }
+    const firstRun = await inspect(1)
+    const repeat = !control.single && !firstRun.some((r) => r.error)
+    const records = repeat ? await inspect(2) : firstRun
     if (control.single)
       return {
         revision,
@@ -546,6 +559,7 @@ export async function implement(root, id, revision, feedback, control = {}) {
         ? { ...settings, reviewer: 'off' }
         : settings,
       ask,
+      repeat ? firstRun : undefined,
     )
     checkContract()
     const final = state(root)
@@ -575,6 +589,8 @@ export async function implement(root, id, revision, feedback, control = {}) {
       policy: policyKey(fresh),
       items,
       attempts,
+      rounds: repeat ? 2 : 1,
+      unstable: items.filter((item) => item.unstable).map((item) => item.id),
       reason,
       key: contract.key,
       stamp: stamp(fresh),
@@ -590,6 +606,7 @@ export async function implement(root, id, revision, feedback, control = {}) {
       summary,
       revision,
       records: records.map((r) => r.key),
+      firstRecords: repeat ? firstRun.map((r) => r.key) : undefined,
     })
     const failed = items.filter(
       (i) => i.status === 'fail' || i.status === 'blocked',
@@ -608,7 +625,9 @@ export async function implement(root, id, revision, feedback, control = {}) {
       message:
         '검증 기준을 유지하고 실패한 조건만 수정하세요. ' +
         JSON.stringify(
-          failed.map(({ id, text, reason }) => ({ id, text, reason })),
+          failed
+            .filter((i) => i.repairable)
+            .map(({ id, text, reason }) => ({ id, text, reason })),
         ),
       preserve: items.filter((i) => i.status === 'pass').map((i) => i.id),
     }
@@ -1259,8 +1278,14 @@ export async function submitFeedback(
     image: file.image === true || undefined,
     attachment: file.attachment === true || undefined,
   }))
+  if (b.arrange === true && b.execute === true && n.outlineDraft)
+    throw Error('먼저 기존 요구사항 초안을 확인하세요.')
+  const arrange =
+    b.arrange === true && b.updateBrief === true && b.execute === true
   const request = event(root, n.id, {
     type: 'feedback',
+    file: n.file,
+    arrange,
     kind,
     originRequest,
     output: n.settings.output,
@@ -1361,6 +1386,7 @@ export async function submitFeedback(
         writeFileSync(tmp, updated, { flag: 'wx' })
         event(root, n.id, {
           type: 'original',
+          request: key,
           ...brief(root, current.nodes[0], n),
           revision,
         })
@@ -1370,9 +1396,53 @@ export async function submitFeedback(
         const saved = next.nodes.find((x) => x.id === n.id)
         event(root, n.id, {
           type: 'saved',
+          request: key,
+          file: n.file,
+          lines: lines.map((line) => line.slice('requirements = '.length)),
           ...brief(root, next.nodes[0], saved),
           revision,
         })
+      }
+    }
+    if (arrange) {
+      const next = state(root)
+      if (next.revision !== revision) throw Error('구체화 전 파일 변경')
+      const page = next.nodes.find((p) => p.id === n.id)
+      const previous = new Set(n.sources.map((s) => s.id))
+      const lines = new Set(message.split(/\r?\n/).map((line) => line.trim()))
+      const sources = page.sources.filter(
+        (s) =>
+          !previous.has(s.id) || (s.origin === 'user' && lines.has(s.text)),
+      )
+      const followup = { key, sources }
+      if (
+        sources.length &&
+        sources.every((s) => page.outline?.sources.includes(s.id))
+      ) {
+        event(root, n.id, {
+          type: 'reuse',
+          request: key,
+          revision,
+          plan: page.outline.plan,
+        })
+      } else {
+        const proposal = await planOutline(
+          root,
+          next,
+          page,
+          { execute: true },
+          followup,
+        )
+        if (state(root).revision !== revision)
+          throw Error('구체화 중 파일 변경')
+        commitOutline(
+          root,
+          next,
+          { ...page, outlineDraft: proposal },
+          proposal,
+          followup,
+        )
+        revision = state(root).revision
       }
     }
     if (intake) {

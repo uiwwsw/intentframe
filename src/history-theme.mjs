@@ -40,6 +40,9 @@ export const historyTheme = `
     color: var(--history-accent);
   }
 
+  #historyPanel .entry b, #historyPanel li small {display:block;margin-top:6px}
+  #historyPanel .entry ul {padding-left:20px;overflow-wrap:anywhere}
+  #historyPanel .entry li {margin-bottom:6px}
   #historyPanel .entry {
     padding: 16px;
     border-top: 1px solid var(--history-border);

@@ -1,4 +1,4 @@
 {
-  "description": "Plan pages from a short brief or files, refine nested requirements, and track implementation and QA evidence with local coding CLIs.",
+  "description": "Build with a local coding CLI, request changes from the working app and trace each request to page requirements, versions and verification evidence.",
   "homepage": "https://intentframe-studio.vercel.app/"
 }
