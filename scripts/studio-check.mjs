@@ -126,6 +126,11 @@ try {
           readFileSync(join(dir, 'routes/page.md'), 'utf8'),
           /이전 동작 유지/,
         )
+      if (!existing)
+        await page
+          .locator('#message')
+          .filter({ hasText: '첫 요구사항' })
+          .waitFor()
       await page.locator('#request').fill('첫 기능')
       await page.locator('#versionTools summary').click()
       await page.locator('#version').fill('1.1')

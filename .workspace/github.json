@@ -1,5 +1,5 @@
 {
-  "description": "Split requests into editable Markdown trees, build locally with SQLite or IndexedDB, and compare Chrome checks and screenshots across versions.",
+  "description": "Turn text, links and files into editable Markdown trees. Build locally with SQLite or IndexedDB and compare Chrome checks across versions.",
   "homepage": "https://intentframe-studio.vercel.app/",
   "topics": [
     "harness-engineering",
