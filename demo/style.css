@@ -110,13 +110,18 @@ h1 {
   margin: 36px 0 8px;
   font-size: clamp(32px, 3.35vw, 49px);
   letter-spacing: -0.037em;
-  word-spacing: 0.04em;
+  word-spacing: 0.02em;
   line-height: 1.23;
   font-weight: 800;
   text-wrap: balance;
 }
+h1 span {
+  white-space: nowrap;
+  color: var(--blue);
+}
 .lead {
-  font-size: clamp(16px, 1.48vw, 21px);
+  font-size: clamp(16px, 1.35vw, 19px);
+  text-wrap: pretty;
   color: #394152;
   margin-bottom: 30px;
 }
@@ -135,7 +140,8 @@ h1 {
   gap: 12px;
   padding: 0 20px;
   height: 52px;
-  background: #fafbfc;
+  background: #142039;
+  color: white;
   border-bottom: 1px solid var(--line);
   font-size: 19px;
   font-weight: 750;
@@ -143,7 +149,7 @@ h1 {
 .toolbar small {
   font-size: 14px;
   font-weight: 500;
-  color: var(--muted);
+  color: #c4d1ef;
 }
 .toolbar button {
   margin-left: auto;
@@ -521,27 +527,25 @@ dialog button {
   min-height: 47px;
 }
 .action {
-  gap: 10px 12px;
+  grid-column: 1 / -1;
+  gap: 4px 16px;
   flex-wrap: wrap;
-  padding: 17px 19px;
-  border-top: 1px solid #ece7e2;
+  padding: 14px 20px;
+  background: #f1f5ff;
+  border-bottom: 1px solid #cad6ef;
 }
 #request {
-  border: 1px solid #a8b2c2;
-  border-radius: 8px;
-  padding: 10px 14px;
-  gap: 12px;
+  gap: 18px;
   flex: 1;
-  min-height: 54px;
-  font-weight: 550;
-  font-size: 17px;
+  font-weight: 700;
+  font-size: clamp(17px, 1.45vw, 22px);
 }
 #request b {
   font-size: 14px;
   flex: none;
 }
-#request b:not([class]) {
-  color: var(--muted);
+#request b:not(.fail) {
+  color: var(--blue);
 }
 #next {
   min-height: 54px;
@@ -550,6 +554,19 @@ dialog button {
   color: white;
   background: var(--blue);
   font-size: 17px;
+}
+#next:hover {
+  background: #083dc9;
+  text-decoration: none;
+}
+.guide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 12px;
+  font-weight: 650;
+  font-size: 15px;
+  color: var(--blue);
 }
 .action small {
   width: 100%;
@@ -567,7 +584,8 @@ dialog button {
   margin-top: 3px;
 }
 .code {
-  width: 54%;
+  flex: none;
+  width: 45%;
   background: #f3f5f8;
   border: 1px solid #dadfe7;
   border-radius: 8px;
@@ -813,9 +831,6 @@ dialog::backdrop {
     font-size: clamp(25px, 6.5vw, 33px);
     margin: 23px 0 12px;
   }
-  h1 span {
-    display: block;
-  }
   .lead {
     font-size: 15px;
     margin-bottom: 20px;
@@ -931,6 +946,7 @@ dialog::backdrop {
     display: grid;
     grid-template-columns: 1fr;
     padding: 13px;
+    gap: 10px;
   }
   .action small {
     font-size: 12px;
@@ -938,7 +954,7 @@ dialog::backdrop {
   #request {
     display: grid;
     padding: 0 0 2px;
-    border: none;
+    font-size: 17px;
   }
   #next {
     min-height: 46px;
@@ -965,19 +981,5 @@ dialog::backdrop {
   .code button {
     text-align: left;
     color: var(--blue);
-  }
-}
-
-@media (max-width: 970px) {
-  .preview {
-    display: contents;
-  }
-  .action {
-    grid-row: 3;
-    border-block: 1px solid var(--line);
-    background: #f8faff;
-  }
-  .shop {
-    grid-row: 4;
   }
 }

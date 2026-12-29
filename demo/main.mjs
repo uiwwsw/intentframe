@@ -190,13 +190,24 @@ function render() {
   $('#build').textContent = '구현 v' + build
   const request = $('#request')
   request.replaceChildren()
+  const hint = $('.action small')
   if (active.number === 2) {
-    el('b', '예시 요청', request)
+    hint.textContent =
+      '요청을 추가하면 기존 코드로 새 조건을 검사합니다. 이 데모는 AI를 호출하거나 주문을 전송하지 않습니다.'
+    el('b', '1/3　새 요청', request)
     el('span', revision(3).request, request)
     next.textContent = '요구사항에 추가'
   } else {
     const done = build === 3
-    el('b', score(), request, done ? 'pass' : 'fail')
+    hint.textContent = done
+      ? '변경 이력에서 같은 요구사항을 두 버전에서 검사한 결과를 비교해 보세요.'
+      : '별도 장바구니에서 검사했습니다. 수정 후 검증을 누르면 준비된 새 버전에서 같은 검사를 다시 실행합니다.'
+    el(
+      'b',
+      done ? '3/3　수정 결과' : '2/3　실패 원인',
+      request,
+      done ? 'pass' : 'fail',
+    )
     el('span', results().find((i) => i.id === 'limit').reason, request)
     next.textContent = done ? '변경 이력 보기' : '수정 후 검증'
   }
@@ -205,7 +216,7 @@ function render() {
 function reset() {
   versions = []
   build = 2
-  selected = 'remove'
+  selected = 'count'
   collapsed = false
   addVersion(1)
   active.verification = '예시 시작 전 버전으로 검사 기록이 없습니다.'
