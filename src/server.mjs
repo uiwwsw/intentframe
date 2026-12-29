@@ -31,7 +31,12 @@ const mime = {
 
 function content(file, source) {
   if (source && extname(file) === '.html') {
-    const html = readFileSync(file, 'utf8')
+    // The managed vanilla runtime is already inlined here. Running it twice
+    // would replace the isolated store when a template imports it as well.
+    const html = readFileSync(file, 'utf8').replace(
+      /<script\s+src=(["'])\/intentframe-loading\.js\1\s*>\s*<\/script>/gi,
+      '',
+    )
     const tag = '<script>' + source + '</script>'
     return Buffer.from(
       /<head[^>]*>/i.test(html)
@@ -114,6 +119,9 @@ export async function serve(
         'Content-Type':
           mime[extname(file).slice(1)] ?? 'application/octet-stream',
         'Content-Length': data.length,
+        ...(!existing && source
+          ? { 'Content-Security-Policy': "form-action 'self'" }
+          : {}),
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
       })

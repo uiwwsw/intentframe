@@ -152,9 +152,21 @@ function client(
     $('message').textContent = s
     $('footer').classList.toggle('bad', bad)
   }
+  let queuedFeature
+  function selectFeature(item) {
+    if (busy) {
+      queuedFeature = { id: item.id, page: n.id }
+      return
+    }
+    task(() => selectCheck(item))
+  }
   async function task(fn) {
     if (busy) return
     busy = true
+    $('featureInfo').inert =
+      $('reqBack').disabled =
+      $('deleteRequirement').disabled =
+        true
     $('runOutline').inert = true
     $('next').disabled = $('run').disabled = true
     $('design').disabled = true
@@ -165,11 +177,27 @@ function client(
       status(e.message, true)
     } finally {
       busy = false
+      $('featureInfo').inert =
+        $('reqBack').disabled =
+        $('deleteRequirement').disabled =
+          false
       $('runOutline').inert = false
       $('next').disabled = !!data?.flow.pausing
       $('run').disabled = data?.flow.phase === 'running'
       $('design').disabled = false
       $('recordFeatures').disabled = false
+      const next = queuedFeature
+      queuedFeature = null
+      if (
+        next &&
+        next.page === n?.id &&
+        !editingItem &&
+        !$('qa').hidden &&
+        !n.outlineDraft
+      ) {
+        const item = n.verification.items.find((i) => i.id === next.id)
+        if (item) selectFeature(item)
+      }
     }
   }
   async function api(action, params = {}) {
@@ -236,6 +264,7 @@ function client(
       params.execute &&
       [
         'planPages',
+        'planFeatures',
         'splitBranch',
         'feedback',
         'run',
@@ -1046,6 +1075,50 @@ function client(
   }
   const complete = (i) =>
     !i.stale && (i.implementation === 'implemented' || i.approved)
+  function entryHint() {
+    const host = $('featureEntry')
+    if (!host || !qaMode) return
+    const entry = qaMode.entry
+    host.replaceChildren()
+    if (!entry) return
+    const label = entry.label
+      ? (entry.example ? '예시 데이터 · ' : '') + entry.label
+      : entry.unbuilt
+        ? '구현 대기 · 현재 페이지를 표시합니다.'
+        : '연결된 상태가 없어 기본 페이지를 표시합니다.'
+    el('span', label, host)
+    if (entry.unbuilt) return
+    const b = el(
+      'button',
+      entry.label ? '처음부터 보기' : 'AI로 화면 연결',
+      host,
+    )
+    b.id = 'featureAction'
+    b.onclick = () =>
+      task(async () => {
+        if (entry.label) return showLive()
+        if (
+          !confirm(
+            n.settings.agent +
+              '에 이 페이지의 코드와 요구사항을 보내 항목별 진입 화면을 연결합니다. CLI 사용 비용이 발생할 수 있습니다.',
+          )
+        )
+          return
+        b.disabled = true
+        try {
+          status('현재 구현에서 진입 화면을 찾고 있습니다…')
+          const { count } = await api('planFeatures', { execute: true })
+          await showLive()
+          status(
+            count +
+              '개 항목의 진입 화면을 연결했습니다.' +
+              (qaMode.entry?.label ? '' : ' 이 항목은 직접 이동해 주세요.'),
+          )
+        } finally {
+          b.disabled = false
+        }
+      })
+  }
   function syncQA() {
     const item =
       qaMode && n.verification.items.find((i) => i.id === qaMode.item)
@@ -1063,7 +1136,9 @@ function client(
     const host = $('qaTarget')
     host.replaceChildren()
     const checks = n.qaCases.filter((c) => c.item === item.id)
-    const failed = checks.some((c) => c.status === 'fail')
+    const savedTests = item.tests || []
+    const failed =
+      item.status === 'fail' || checks.some((c) => c.status === 'fail')
     el(
       'b',
       failed
@@ -1076,6 +1151,8 @@ function client(
       host,
     )
     el('span', item.expected || item.text, host)
+    el('section', '', host).id = 'featureEntry'
+    entryHint()
     const edit = el('button', '수정', host)
     edit.id = 'editRequirement'
     edit.onclick = () => editItem(item)
@@ -1096,10 +1173,19 @@ function client(
           group,
         ).onclick = () => task(() => selectCheck(child))
     }
+    if (savedTests.length) {
+      const details = el('details', '', group)
+      details.className = 'savedTests'
+      el('summary', '저장된 자동 테스트 ' + savedTests.length + '개', details)
+      for (const t of savedTests) {
+        el('p', t.title + ' · ' + t.steps.length + '단계', details)
+        if (advanced) el('pre', JSON.stringify(t.steps, null, 2), details)
+      }
+    }
     if (checks.length)
       el(
         'strong',
-        '테스트 ' +
+        '추가 테스트 ' +
           checks.filter((c) => c.status === 'pass').length +
           '/' +
           checks.length,
@@ -1114,7 +1200,18 @@ function client(
         stale: '다시 확인',
         blocked: '검사 차단',
       }[check.status]
-      const btn = el('button', label + ' · ' + check.title, group)
+      const btn = el(
+        'button',
+        label +
+          (check.result?.by === 'user'
+            ? ' · 직접 판정'
+            : check.result?.by === 'browser'
+              ? ' · Chrome'
+              : '') +
+          ' · ' +
+          check.title,
+        group,
+      )
       btn.className = 'qaChild'
       btn.dataset.status = check.status
       btn.onclick = () => task(() => selectCheck(item, check))
@@ -1158,11 +1255,16 @@ function client(
     status('요구사항을 삭제했습니다. 변경 이력에 이전 트리가 남습니다.')
   })
   async function selectCheck(item, check) {
-    if (!check && qaMode?.item !== item.id) {
+    if (!check) {
       qaMode = { item: item.id }
       document.body.classList.remove('showPages')
       $('togglePages').setAttribute('aria-expanded', 'false')
+      $('brief').open = false
+      $('qaTools').open = false
       await render(data)
+      $('work').scrollTop = 0
+      $('featureInfo').scrollTop = 0
+      return
     }
     if (!qaMode) return
     $('brief').open = false
@@ -1179,10 +1281,6 @@ function client(
     drawTree(n, data.scene, advanced, false)
     if ($('live').hidden) await showLive()
     $('work').scrollTop = 0
-    if (!check) {
-      status('해당 페이지를 열었습니다. 화면에서 조건을 직접 확인하세요.')
-      return
-    }
     const panel = $('qaDecision')
     panel.hidden = false
     panel.replaceChildren()
@@ -1245,7 +1343,7 @@ function client(
   }
   const drawTree = mountTree({
     getQa,
-    selectQa: (item) => task(() => selectCheck(item)),
+    selectQa: selectFeature,
     runCase: (item, c) => task(() => selectCheck(item, c)),
     $,
     el,
@@ -1555,7 +1653,7 @@ function client(
       $('qaCount').textContent =
         '검증 ' + n.verification.passed + '/' + n.verification.total
     $('live').hidden = true
-    $('live').removeAttribute('src')
+    if (!result) $('live').removeAttribute('src')
     $('frames').hidden = false
     $('changes').hidden = !data.drift.length
     $('changes').textContent = '변경 파일 ' + data.drift.length + '개'
@@ -2575,8 +2673,13 @@ function client(
   }
   async function showLive() {
     try {
-      const { url } = await api('preview', { item: qaMode?.item })
+      const { url, ...entry } = await api('preview', { item: qaMode?.item })
       if ($('qa').hidden || $('qaTools').open) return
+      if (qaMode) {
+        qaMode.entry = entry
+        entryHint()
+      }
+      $('live').sandbox.toggle('allow-forms', !!entry.forms)
       $('live').src = url
       $('live').hidden = false
       $('frameStart').hidden = $('frames').hidden = true

@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import { checkSteps } from '../src/test-runner.mjs'
 import { studio, state } from '../src/studio.mjs'
 import { chromium } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
@@ -46,6 +48,7 @@ else if(p.role==='implement'){
   if(p.outline&&![2,3].includes(p.outline.pages.length))process.exit(5)
   if(!p.outline&&(!p.implementationScope||p.verification.items.some(i=>i.origin==='outline')))process.exit(6)
   result={files:Object.fromEntries(Object.entries(p.files).map(([file,text])=>[file,text||'<main>도움말</main>']))}
+  if(p.statePreview)result.features=p.verification.items.filter(i=>i.origin==='outline').map(i=>({id:i.id,url:'/?entry='+encodeURIComponent(i.id),label:'예약 항목 예시',seed:{reservations:[{count:2}]}}))
 }else result={items:p.verification.map(i=>({id:i.id,status:'pass',reason:'test double',criteria:[]}))}
 console.log(JSON.stringify({item:{type:'agent_message',text:JSON.stringify(result)}}))
 `
@@ -173,6 +176,17 @@ try {
     3,
   )
   const before = read().verification.items.find((i) => i.text === '인원 선택')
+  await loc('.reqSelect').filter({ hasText: '인원 선택' }).first().click()
+  await loc('#featureEntry').filter({ hasText: '예약 항목 예시' }).waitFor()
+  await page.waitForFunction(
+    (id) =>
+      document
+        .querySelector('#live')
+        .src.endsWith('?entry=' + encodeURIComponent(id)),
+    before.id,
+  )
+  await loc('#reqBack').click()
+  await loc('#reqBack').waitFor({ state: 'hidden' })
   await loc('#editTree').click()
   const children = loc('#outlineEditor .branchChildren>.branch')
   await children.first().getByText('AI 세분화', { exact: true }).click()
@@ -445,8 +459,20 @@ try {
     .filter({ hasText: first.statement })
     .first()
     .click()
-  await childCase.filter({ hasText: '통과' }).waitFor()
+  await childCase.filter({ hasText: '통과 · Chrome' }).waitFor()
+  await childCase.filter({ hasText: '실패 · 직접 판정' }).waitFor()
   assert.equal(await childCase.count(), 2)
+  const savedCases = read().qaCases
+  assert.equal(savedCases.length, 2)
+  for (const c of savedCases) {
+    assert.equal(
+      c.message,
+      '버튼이 하나만 있는지 검사하고 예약 안내 문구도 확인',
+    )
+    assert.equal(c.result.caseKey, c.key)
+    assert.equal(c.result.item, c.item)
+    if (c.result.by === 'browser') assert.ok(c.result.image && c.steps.length)
+  }
   assert.deepEqual(errors, [])
   const sendDetail = async (message) => {
     await loc('#requestText').fill(message)
@@ -455,6 +481,7 @@ try {
   await sendDetail('예약 인원으로 이름 변경')
   await loc('#qaFile').filter({ hasText: '예약 인원' }).waitFor()
   assert.equal(await childCase.count(), 2)
+  assert.equal(await childCase.filter({ hasText: '다시 확인' }).count(), 2)
   await sendDetail('대기자 제한을 추가해')
   const added = rail.locator('.reqSelect').filter({ hasText: '대기자 제한' })
   await added.waitFor()
@@ -484,6 +511,49 @@ try {
     ['delete', 'detail', 'rename'],
   )
   assert.deepEqual(errors, [])
+  const site = createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    if (req.url === '/missing') return res.writeHead(404).end('Missing')
+    if (req.url === '/detail') return res.end('<p>Detail</p>')
+    res.end(
+      '<p>Latest</p><div role="log"><p>First</p><p>Latest</p></div><a href="/detail">Open</a><a href="/missing">Broken</a>',
+    )
+  })
+  await new Promise((done) => site.listen(0, '127.0.0.1', done))
+  try {
+    const check = (steps) =>
+      checkSteps(
+        browser,
+        'http://127.0.0.1:' + site.address().port + '/',
+        { width: 960, height: 720 },
+        steps,
+      )
+    assert.equal(
+      (
+        await check([
+          ['show', 'Latest'],
+          ['above', 'First', 'Latest'],
+          ['click', 'Open'],
+          ['show', 'Detail'],
+          ['back'],
+          ['show', 'Latest'],
+        ])
+      ).status,
+      'pass',
+    )
+    assert.equal((await check([['count', 'Latest', '1']])).status, 'fail')
+    assert.match(
+      (
+        await check([
+          ['click', 'Broken'],
+          ['show', 'Missing'],
+        ])
+      ).reason,
+      /HTTP 404/,
+    )
+  } finally {
+    site.close()
+  }
   console.log('Outline smoke passed')
 } catch (e) {
   console.error(

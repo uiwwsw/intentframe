@@ -69,6 +69,14 @@ export async function checkSteps(
   const origin = new URL(target).origin
   try {
     page.setDefaultTimeout(3000)
+    page.on('response', (res) => {
+      if (
+        res.request().isNavigationRequest() &&
+        res.frame() === page.mainFrame() &&
+        res.status() >= 400
+      )
+        error = '페이지 이동 실패 · HTTP ' + res.status()
+    })
     page.on('pageerror', (e) => (error = e.message))
     await page.context().routeWebSocket('**/*', (socket) => socket.close())
     await page.context().route('**/*', (route) => {
@@ -87,6 +95,7 @@ export async function checkSteps(
     const response = await page.goto(target, { timeout: 15000 })
     if (!response?.ok())
       return { status: 'blocked', reason: '검증 화면을 열 수 없습니다.' }
+    const initialDepth = await page.evaluate(() => history.length)
     const text = (name) =>
       page.getByText(name, { exact: true }).filter({ visible: true })
     const button = (name) => page.getByRole('button', { name, exact: true })
@@ -101,21 +110,30 @@ export async function checkSteps(
           .or(page.getByRole('link', { name: a, exact: true }))
           .filter({ visible: true })
         await target.click()
+        if (error) throw Error(error)
       }
       if (op === 'fill') await page.getByLabel(a, { exact: true }).fill(b)
       if (op === 'offline') await page.context().setOffline(true)
       if (op === 'reload') await page.reload()
       if (op === 'back') {
-        await page.goto('about:blank')
+        // Simulate leaving only when no previous app entry exists.
+        if ((await page.evaluate(() => history.length)) <= initialDepth)
+          await page.goto('about:blank')
         await page.goBack()
       }
       if (op === 'show' || op === 'appears')
-        await text(a).waitFor({ state: 'visible' })
+        await text(a).first().waitFor({ state: 'visible' })
       if (op === 'disabled' && !(await button(a).isDisabled()))
         throw Error('버튼 활성화됨')
       if (op === 'above') {
-        const first = await text(a).boundingBox(),
-          second = await text(b).boundingBox()
+        // Prefer a single shared live log when the same text is also mirrored in a summary.
+        const log = page
+          .getByRole('log')
+          .filter({ has: text(a) })
+          .filter({ has: text(b) })
+        const scope = (await log.count()) === 1 ? log : page
+        const first = await scope.locator(text(a)).boundingBox(),
+          second = await scope.locator(text(b)).boundingBox()
         if (!first || !second || first.y + first.height > second.y)
           throw Error('요소 순서 불일치')
       }
