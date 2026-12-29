@@ -818,7 +818,9 @@ export function studio(root, port, compose = false) {
           ['ready', 'paused'].includes(next.flow.phase)
         ) {
           stopPreview()
-          flow.start(next.revision, ids).catch(() => {})
+          flow
+            .start(next.revision, b.allPages === true ? undefined : ids)
+            .catch(() => {})
           return send(flow.snapshot())
         }
         return send(next)
@@ -1050,6 +1052,7 @@ export function studio(root, port, compose = false) {
         if (choices)
           event(root, n.id, { ...choices, ...brief(root, current.nodes[0], n) })
         if (text !== n.text) {
+          if (n.id === 'project') stopPreview()
           if (n.id === 'project' && b.goal?.agent)
             acceptAgentChoice(root, n.text, text, b.goal.agent)
           const next = state(root)

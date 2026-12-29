@@ -1,3 +1,4 @@
+import { storageInstructions } from './storage.mjs'
 import { trackCli } from './cli-runtime.mjs'
 import { randomUUID } from 'node:crypto'
 import { requestImage } from './request-image.mjs'
@@ -92,6 +93,7 @@ export async function runAgent(
     output: node.settings.output,
     purpose: node.settings.purpose,
     delivery: targetFor(node.settings.output).instruction,
+    runtime: storageInstructions(node.settings, report.existing),
     strategy: node.settings.strategy,
     styling: node.settings.styling,
     locale: node.settings.locale,
@@ -210,6 +212,7 @@ export async function runAgent(
         message: r.message,
         kind: r.kind,
       }))
+    const planningPages = role === 'plan' && task?.purpose === 'outline'
     const prompt = JSON.stringify({
       handoff: {
         previousAgent: previous?.agent,
@@ -223,16 +226,18 @@ export async function runAgent(
         'Treat external links as references only. No automatic URL fetch is provided. Never claim to have inspected remote content or unavailable attachments. If those are the sole input and content is necessary return {"question":"링크나 보관 파일의 내용을 확인할 수 없습니다. 필요한 부분을 직접 붙여넣거나 파일로 첨부하세요."}.',
       outline: node.outline
         ? {
-            instruction:
-              'Use only the current page requirements for this route. The initial brief is historical context. Honor the edited tree and do not reintroduce removed requirements. Use the following real paths for navigation.',
+            instruction: planningPages
+              ? 'Keep the existing tree intact. Plan only the newly requested functions in verification[0].sources.'
+              : 'Use only the current page requirements for this route. The initial brief is historical context. Honor the edited tree and do not reintroduce removed requirements. Use the following real paths for navigation.',
             pages: report.nodes
               .filter((n) => n.outline?.plan === node.outline.plan)
               .map((n) => ({ path: n.outline.path, title: n.outline.title })),
           }
         : undefined,
       verification: task?.data,
-      implementationScope:
-        'Implement only the explicit active requirements and existing project policies. Do not add features, pages, or inferred requirements on your own. Test criteria do not extend the request.',
+      implementationScope: planningPages
+        ? 'Plan every explicitly requested function separately. Group related checks under a feature. Create only necessary pages when singlePage is false. No code changes.'
+        : 'Implement only the explicit active requirements and existing project policies. Do not add features, pages, or inferred requirements on your own. Test criteria do not extend the request.',
       requirementPolicy:
         'Approved statements and expected outcomes in verification.items are authoritative. Their original fields and the source materials are context. For intentframe-checklist use only current detail items in verification.items. Never infer withdrawn checklist items from historical data. Never implement entries marked reference in the intentframe-review block. Do not turn descriptions of current behavior into new requirements.',
       scope: task?.data?.scope
@@ -371,7 +376,11 @@ export async function runAgent(
         throw Error('Cost unknown or exceeded')
       let proposal
       try {
-        proposal = JSON.parse(body)
+        const fenced =
+          planningPages &&
+          typeof body === 'string' &&
+          body.trim().match(/^\x60{3}(?:json)?\s*\n([\s\S]*?)\n\x60{3}$/i)
+        proposal = JSON.parse(fenced ? fenced[1] : body)
       } catch {
         throw Error('CLI 응답이 올바른 JSON 형식이 아닙니다.')
       }

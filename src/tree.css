@@ -441,7 +441,7 @@ nav {
 }
 #work.pageComposer #request,
 #singleEdit #request {
-  min-height: clamp(220px, calc(100dvh - 465px), 700px);
+  min-height: clamp(178px, calc(100dvh - 565px), 700px);
   padding: 22px;
   font-size: 17px;
   line-height: 1.7;
@@ -514,5 +514,22 @@ nav {
   }
   #work.pageComposer #arrangeChoice {
     margin-left: auto;
+  }
+}
+
+#work.singleStart #requestBox #request {
+  min-height: clamp(180px, calc(100dvh - 478px), 700px);
+}
+#planState {
+  margin: 8px 0 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #eaf0ff;
+  color: #193b94;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  #work.singleStart #requestBox #request {
+    min-height: clamp(165px, calc(100dvh - 530px), 450px);
   }
 }

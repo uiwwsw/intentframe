@@ -435,11 +435,29 @@ try {
   process.env.PATH = mock
   await page.goto(await launch('dev'))
   page.on('dialog', (d) => d.accept())
+  // This fixture tests the manual queue, with no page planner.
+  await page
+    .locator('#next')
+    .filter({ hasText: /전체 구현/ })
+    .waitFor()
+  assert.ok(await page.locator('#autoArrange').isChecked())
+  await page.locator('#autoArrange').uncheck()
   await page
     .locator('#next')
     .filter({ hasText: /전체 구현|구현하기/ })
     .click()
-  await page.getByText('일시정지', { exact: true }).click()
+  await page
+    .getByText('일시정지', { exact: true })
+    .click()
+    .catch(async (e) => {
+      console.error(
+        'Queue state',
+        await page.locator('#headline').textContent(),
+        await page.locator('#message').textContent(),
+        await page.locator('#autoArrange').isChecked(),
+      )
+      throw e
+    })
   await page
     .getByText('이어서 구현', { exact: true })
     .waitFor({ timeout: 45000 })

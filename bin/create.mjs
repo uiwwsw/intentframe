@@ -22,6 +22,8 @@ const { positionals, values } = parseArgs({
     agent: { type: 'string', default: 'codex' },
     output: { type: 'string', default: 'web' },
     purpose: { type: 'string' },
+    database: { type: 'string' },
+    infrastructure: { type: 'string' },
     template: { type: 'string', default: 'vanilla' },
     help: { type: 'boolean', short: 'h' },
   },
@@ -33,7 +35,7 @@ if (
   !['vanilla', 'react', 'next'].includes(template)
 ) {
   console.log(
-    'create-intentframe <new-directory> [--template vanilla|react|next] [--agent codex|claude|gemini|opencode|custom] [--output web|mobile-web|pwa|ios|android|desktop] [--purpose "..."]',
+    'create-intentframe <new-directory> [--template vanilla|react|next] [--database auto|sqlite|indexeddb|none] [--infrastructure auto|local|static] [--agent codex|claude|gemini|opencode|custom] [--output web|mobile-web|pwa|ios|android|desktop] [--purpose "..."]',
   )
   process.exit(values.help ? 0 : 1)
 }
@@ -160,7 +162,7 @@ write('.github/workflows/intent.yml', workflow)
 write('package.json', json(pkg))
 write(
   '.gitignore',
-  'node_modules/\ndist/\n.next/\nnext-env.d.ts\n*.tsbuildinfo\n.intentframe/usage.jsonl\n.intentframe/running/\n.intentframe/running-interrupted-*/\n.intentframe/qa/\n.intentframe/flow.json\n.intentframe/app/public/intentframe-loading.js\n.intentframe/app/public/intentframe-pwa/\n',
+  'node_modules/\ndist/\n.next/\nnext-env.d.ts\n*.tsbuildinfo\n.intentframe/usage.jsonl\n.intentframe/data/\n.intentframe/running/\n.intentframe/running-interrupted-*/\n.intentframe/qa/\n.intentframe/flow.json\n.intentframe/app/public/intentframe-loading.js\n.intentframe/app/public/intentframe-pwa/\n',
 )
 write(
   '.intentframe/package.json',
@@ -177,6 +179,8 @@ for (const file of [
   'src/analyze.mjs',
   'src/guard.mjs',
   'src/server.mjs',
+  'src/storage.mjs',
+  'src/store-server.mjs',
   'src/agent.mjs',
   'src/cli-errors.mjs',
   'src/cli-runtime.mjs',

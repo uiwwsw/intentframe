@@ -49,6 +49,8 @@ function client(
     agent: $('projectAgent').value,
     purpose: $('purpose').value,
     output: $('output').value,
+    database: $('database').value,
+    infrastructure: $('infrastructure').value,
   })
   let goalChanged = false
   function cliHint() {
@@ -72,12 +74,47 @@ function client(
       .join(' · ')
   })
   function fillGoal(settings) {
+    $('platform').hidden =
+      !!data?.nodes?.some((page) => page.existing) ||
+      settings.framework === 'custom'
+    $('infrastructure').value = settings.infrastructure || 'auto'
+    $('database').value = settings.database || 'auto'
+    platformHint(settings.framework)
     $('projectAgent').value = settings.agent
     cliHint()
     $('output').value = settings.output
     $('purpose').value = settings.purpose || ''
     $('outputHint').textContent =
       $('output').selectedOptions[0]?.dataset.hint || ''
+  }
+  function platformHint(framework) {
+    const sqlite =
+      framework === 'vanilla' && $('infrastructure').value !== 'static'
+    const db = $('database')
+    db.querySelector('[value=sqlite]').disabled = !sqlite
+    if (!sqlite && db.value === 'sqlite') db.value = 'auto'
+    const name = {
+      sqlite: 'SQLite',
+      indexeddb: 'IndexedDB',
+      none: '저장 안 함',
+      auto: sqlite ? 'SQLite' : 'IndexedDB',
+    }[db.value]
+    $('platform').querySelector('summary').textContent =
+      'DB와 실행 환경 · ' +
+      name +
+      ' / ' +
+      ($('infrastructure').value === 'static' ? '정적 사이트' : '로컬 서버')
+    $('platformHint').textContent =
+      name === 'SQLite'
+        ? '로컬 데이터는 .intentframe/data/app.sqlite에 저장됩니다. 정적 빌드는 브라우저 저장소를 사용합니다.'
+        : name === 'IndexedDB'
+          ? '데이터는 브라우저와 접속 주소별로 저장됩니다.'
+          : '앱에 기본 저장소를 추가하지 않습니다.'
+  }
+  $('database').onchange = $('infrastructure').onchange = () => {
+    platformHint(data.nodes[0].settings.framework)
+    goalChanged = true
+    text.oninput()
   }
   $('projectAgent').onchange =
     $('output').onchange =
@@ -1055,6 +1092,7 @@ function client(
   })
   async function render(state, id = n?.id) {
     if (editingItem) return
+    $('planState').hidden = true
     const wasRunning = data?.flow.phase === 'running'
     data = state
     const prev = n
@@ -1355,11 +1393,13 @@ function client(
     )
     $('arrangeHint').hidden = !canArrange
     $('arrangeHint').textContent = $('autoArrange').checked
-      ? n.outline
-        ? '기존 조건을 유지하고 필요한 페이지와 세부 조건을 추가합니다.'
-        : n.existing || n.settings.framework === 'custom'
-          ? '요청을 세부 조건으로 정리한 뒤 이 페이지를 구현합니다.'
-          : '필요한 페이지와 세부 조건을 정리해 추가한 뒤 구현합니다.'
+      ? n.outline && !automatic()
+        ? '저장한 트리를 그대로 사용합니다. 새 요청을 입력하면 필요한 조건을 추가합니다.'
+        : n.outline
+          ? '기존 조건을 유지하고 필요한 페이지와 세부 조건을 추가합니다.'
+          : n.existing || n.settings.framework === 'custom'
+            ? '요청을 세부 조건으로 정리한 뒤 이 페이지를 구현합니다.'
+            : '필요한 페이지와 세부 조건을 정리해 추가한 뒤 구현합니다.'
       : '입력한 요청 그대로 구현합니다. 새 요구사항을 추가하지 않습니다.'
     choice.title = $('arrangeHint').textContent
   }
@@ -1379,8 +1419,8 @@ function client(
   }
   const warnRun = () =>
     n.settings.agent +
-    '에 명세, 첨부 자료, 코드와 검증 화면을 전달합니다. 페이지별 구현과 검수, 재시도에 비용이 발생할 수 있습니다.'
-  async function persistOutline(run) {
+    '에 명세, 첨부 자료, 코드와 검증 화면을 전달합니다. 여러 기능이 한 항목으로 합쳐지면 한 번 더 정리할 수 있습니다. 구현과 검수, 재시도에 비용이 발생할 수 있습니다.'
+  async function persistOutline(run, allPages = false) {
     if (run && outlinePages.some((p) => !p.items.length))
       throw Error('구현할 조건을 한 개 이상 작성하세요.')
     $('outlineEditor').inert = true
@@ -1390,6 +1430,7 @@ function client(
         key: n.outlineDraft?.key || n.outline?.plan || n.rev,
         manual: !n.outline && !n.outlineDraft,
         execute: run,
+        allPages,
       })
       await render(fresh)
       if (run && fresh.flow.phase === 'running') {
@@ -1407,7 +1448,7 @@ function client(
       $('outlineEditor').inert = false
     }
   }
-  async function makePlan() {
+  async function makePlan(allPages = false) {
     if (outlineDirty || groupDirty)
       throw Error('먼저 편집한 조건을 저장하세요.')
     if (
@@ -1416,14 +1457,35 @@ function client(
       return
     if (dirty) await render(await api('save', { text: text.value }))
     $('editing').disabled = true
-    status('AI가 페이지와 세부 요구사항을 정리하고 있습니다…')
+    $('planState').hidden = false
+    $('planState').textContent = 'AI가 필요한 페이지와 기능을 나누고 있습니다…'
+    $('planState').scrollIntoView({ block: 'nearest' })
+    status($('planState').textContent)
     try {
       const fresh = await api('planPages', { execute: true })
       await render(fresh)
       if (!n.outlineDraft) throw Error('원본이 변경되어 다시 구성해야 합니다.')
       $('outline').open = true
       $('outline').scrollIntoView({ block: 'start' })
-      await persistOutline(true)
+      const count = (items) =>
+        items.reduce((sum, item) => sum + 1 + count(item.children || []), 0)
+      const overview =
+        outlinePages.length +
+        '개 페이지 · ' +
+        outlinePages.reduce((total, p) => total + count(p.items), 0) +
+        '개 요구사항'
+      await persistOutline(true, allPages)
+      if (data.flow.phase === 'running')
+        status(overview + ' 저장 완료 · 구현 중')
+    } catch (err) {
+      $('planState').textContent =
+        '요구사항 정리를 완료하지 못했습니다. ' +
+        err.message +
+        ' 원문은 저장했습니다. 프로젝트의 CLI 설정을 확인하고 다시 시도하세요.'
+      $('planState').hidden = false
+      $('brief').open = true
+      $('planState').scrollIntoView({ block: 'nearest' })
+      throw err
     } finally {
       $('editing').disabled = data.flow.phase === 'running'
     }
@@ -1552,12 +1614,7 @@ function client(
   async function advance() {
     if (data.flow.phase === 'running') return render(await api('pause'))
     if (!dirty && (outlineDirty || n.outlineDraft)) return planRun()
-    if (
-      automatic() &&
-      data.nodes.filter((p) => p.qa).length === 1 &&
-      data.flow.phase !== 'paused'
-    )
-      return makePlan()
+    if (automatic()) return makePlan(true)
     if (dirty) await render(await api('save', { text: text.value }))
     const f = data.flow,
       pages = data.nodes.filter((p) => p.qa)
@@ -2283,7 +2340,7 @@ export function html(nonce, compose = false, root) {
 <details id="brief"><summary id="file">요구사항</summary>
 <fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields(root)}<div class="row"><label for="request">어떤 기능이 필요한가요?</label><details id="versionTools"><summary>버전 지정</summary><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></details></div></div><div class="composer" id="requestBox"><textarea id="request" placeholder="요구사항을 적거나 링크를 붙여넣으세요. 이미지나 파일을 이곳에 드래그해서 첨부해도 됩니다."></textarea><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div id="linked"></div>${picker('attachments', '파일당 최대 20MB')}</div></section>
 <aside id="inspector"><h2>적용 설정</h2><div id="form" class="inspector"></div><div id="limits"></div><h2>실행 기록</h2><div id="history"></div></aside>
-<div class="row actions"><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><label id="arrangeChoice"><input type="checkbox" id="autoArrange">AI가 요구사항 구체화하기</label><button class="primary" id="run" hidden>이 페이지 구현·검증</button></div><small id="arrangeHint"></small></fieldset></details>
+<div class="row actions"><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><label id="arrangeChoice"><input type="checkbox" id="autoArrange">AI가 요구사항 구체화하기</label><button class="primary" id="run" hidden>이 페이지 구현·검증</button></div><small id="arrangeHint"></small><p id="planState" role="status" hidden></p></fieldset></details>
 <style>
 ${registerStyle}</style>
 <section id="reqDetail" aria-label="선택한 요구사항" hidden></section><section id="qa" hidden>

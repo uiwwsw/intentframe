@@ -91,6 +91,10 @@ export async function planOutline(root, current, n, b, followup) {
   const sources = (followup?.sources ?? n.sources).filter(
     (i) => !n.outline?.sources.includes(i.id),
   )
+  if (!split && !sources.length && !n.outline)
+    throw Error(
+      '요구사항을 입력하거나 읽을 수 있는 문서 또는 이미지를 첨부하세요.',
+    )
   const data = {
     anchor,
     occupied,
@@ -122,8 +126,9 @@ export async function planOutline(root, current, n, b, followup) {
     }
     data.page = b.page
   }
-  const result = await execute(root, n.id, current.revision, undefined, {
+  const task = {
     role: 'plan',
+    purpose: 'outline',
     data: [data],
     instruction: split
       ? splitPrompt
@@ -131,8 +136,35 @@ export async function planOutline(root, current, n, b, followup) {
         (n.outline || followup
           ? ' Only return additions grounded in verification[0].sources. For each top-level addition that belongs under an existing requirement, include parentKey equal to its existing key. Omit parentKey for independent additions. Never edit, move or repeat existing items.'
           : ''),
-  })
+  }
+  const ask = (instruction) =>
+    execute(root, n.id, current.revision, undefined, { ...task, instruction })
+  let result = await ask(task.instruction)
   if (result.problem) throw Error(result.problem)
+  // One atomic correction may legitimately be one check. A list of independent
+  // requests should not disappear into a single restatement of the brief.
+  const lines = sources.filter((s) => s.origin === 'user').map((s) => s.text)
+  const multiple =
+    lines.length > 1 ||
+    lines.some(
+      (line) =>
+        !/https?:\/\//.test(line) &&
+        /[,，]\s+|\s+(?:그리고|및|and)\s+|(?:웹|앱|사이트|서비스)(?:를|을)?\s*(?:만들|개발|구현)/i.test(
+          line,
+        ),
+    )
+  const collapsed = (items) =>
+    items?.length === 1 &&
+    items[0]?.items?.length === 1 &&
+    !items[0].items[0]?.children?.length
+  if (!split && multiple && collapsed(result.items) && n.settings.retry > 0) {
+    const revised = await ask(
+      task.instruction +
+        ' The last response collapsed the whole request into a single check. Separate independently verifiable functions into named child checks. If there is only one atomic action, keep it as one.',
+    )
+    if (revised.problem) throw Error(revised.problem)
+    result = revised
+  }
   const record = {
     revision: current.revision,
     version: n.qa.key,

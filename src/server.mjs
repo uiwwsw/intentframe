@@ -1,3 +1,4 @@
+import { attachStore } from './store-server.mjs'
 import { createServer } from 'node:http'
 import {
   readFileSync,
@@ -40,8 +41,16 @@ function content(file, source) {
   }
   return readFileSync(file)
 }
-export async function serve(root, port, source, existing = false, assets = {}) {
+export async function serve(
+  root,
+  port,
+  source,
+  existing = false,
+  assets = {},
+  store,
+) {
   const server = createServer((req, res) => {
+    if (handleStore?.(req, res)) return
     if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end()
     try {
       let name = decodeURIComponent(req.url.split('?')[0]).replace(
@@ -113,6 +122,8 @@ export async function serve(root, port, source, existing = false, assets = {}) {
       res.writeHead(404).end('Not found')
     }
   })
+  const handleStore =
+    store && !existing ? attachStore(server, store.root, store.testing) : null
   return new Promise((ok, fail) =>
     server.once('error', fail).listen(port, '127.0.0.1', () => ok(server)),
   )

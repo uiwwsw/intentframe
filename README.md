@@ -61,6 +61,8 @@ npx intent plan --json
 
 CLI calls have no time limit by default. Studio shows elapsed time and warns after a minute without new output. A quiet CLI can still be working. Stop the current call with **실행 중단**. The incomplete reply is discarded. Set **CLI 시간 제한(분)** in advanced mode or add `cliTimeoutMinutes = 30` to `intent.md` for a 30-minute limit per call. A page can override this in `page.md`. Set it to `0` to wait without a deadline.
 
+**Database and hosting.** Configure **DB와 실행 환경** during setup or in project settings. The defaults `database = auto` and `infrastructure = auto` in `intent.md` give new vanilla apps a local Node.js server and SQLite at `.intentframe/data/app.sqlite`. Automated checks use a separate in-memory database. React, Next.js and static exports use browser IndexedDB, separate per origin. Existing apps keep their own data layer. Select `sqlite`, `indexeddb` or `none` for storage and `local` or `static` for hosting. Static export does not copy SQLite data. Generated apps use async `window.intentFrame.store.get(key)`, `.set(key, value)` and `.remove(key)`. Use only non-sensitive single-user prototype data. No cloud resources are provisioned.
+
 The CLI handles authentication. Studio does not ask for your API key. Running an agent may send source files, requests, attachments and screenshots to its provider and incur charges. Use trusted repositories and keep secrets out of your requests.
 
 ## From a brief to the next release

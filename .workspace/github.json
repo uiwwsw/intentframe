@@ -1,5 +1,5 @@
 {
-  "description": "Turn requests into Markdown requirement trees, edit individual checks, monitor local coding CLIs, and compare Chrome checks and screenshots across versions.",
+  "description": "Split requests into editable Markdown trees, build locally with SQLite or IndexedDB, and compare Chrome checks and screenshots across versions.",
   "homepage": "https://intentframe-studio.vercel.app/",
   "topics": [
     "harness-engineering",

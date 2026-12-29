@@ -1,6 +1,7 @@
 import { walkOutline, withOutline } from './outline.mjs'
 import { inspectScreen } from './scene.mjs'
 import { projectInputs } from './config.mjs'
+import { storagePlan } from './storage.mjs'
 import { deliveryAssets, inspectDelivery } from './delivery.mjs'
 import { checkSteps } from './test-runner.mjs'
 import { monkey, testPolicy } from './final-tests.mjs'
@@ -142,7 +143,7 @@ export function progress(root, report, node, design = '') {
   }
 }
 
-export async function preview(root, framework) {
+export async function preview(root, framework, testing = false) {
   const report = analyze(root)
   const app = report.existing ? root : safe(root, appDir)
   const source = report.existing ? undefined : prepareLoading(root, report)
@@ -153,8 +154,17 @@ export async function preview(root, framework) {
       source,
       report.existing,
       deliveryAssets(report),
+      storagePlan(report.settings, report.existing).database === 'sqlite'
+        ? { root, testing }
+        : undefined,
     )
-    return { port: server.address().port, close: () => server.close() }
+    return {
+      port: server.address().port,
+      isolatedStore:
+        testing &&
+        storagePlan(report.settings, report.existing).database === 'sqlite',
+      close: () => server.close(),
+    }
   }
   if (framework === 'react') {
     const { createServer } = await import('vite')
@@ -297,7 +307,7 @@ export async function capture(root, framework, path, width, height, proof) {
   if (!/^\/(?!\/)[\p{L}\p{N}_~/-]*$/u.test(path))
     throw Error('실제 페이지 경로를 입력하세요.')
   const { chromium } = await import('playwright-core')
-  const server = await preview(root, framework)
+  const server = await preview(root, framework, true)
   let browser, profile
   try {
     browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -336,7 +346,10 @@ export async function capture(root, framework, path, width, height, proof) {
       .context()
       .route('**/*', (route) =>
         new URL(route.request().url()).origin === origin &&
-        ['GET', 'HEAD'].includes(route.request().method())
+        (['GET', 'HEAD'].includes(route.request().method()) ||
+          (server.isolatedStore &&
+            route.request().method() === 'POST' &&
+            route.request().url() === origin + '/__intentframe/store'))
           ? route.continue()
           : route.abort(),
       )
