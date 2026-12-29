@@ -277,7 +277,7 @@ export function rememberVersion(root, page, project, lock) {
   if (!previous) previous = importBriefs(root, page, rows)
   if (!previous && !page.outline && !files.length && !current.original) return
   const candidates = rows.filter(
-    (r) => r.brief === page.rev && (!previous || r.at > previous.at),
+    (r) => r.brief === page.rev && (!previous || r.at >= previous.at),
   )
   const match =
     candidates.find((r) => ['saved', 'outline-saved'].includes(r.type)) ||

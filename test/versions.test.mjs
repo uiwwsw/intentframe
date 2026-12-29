@@ -126,6 +126,8 @@ test('keep earlier original, immutable complete tree, move, edit and verificatio
 
 test('recover saved legacy briefs once, ignore proposals and link the exact follow-up request', (t) => {
   const { root, page, write, versions, file } = project(t)
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
   const record = (type, text, extras) =>
     event(root, 'routes', {
       type,
@@ -146,6 +148,7 @@ test('recover saved legacy briefs once, ignore proposals and link the exact foll
   assert.equal(records[0].original, '메뉴 선택')
   assert.equal(records[1].items[0].text, '피자')
   assert.equal(records[2].request, '버튼을 빨갛게')
+  assert.ok(records.every((v) => v.at === new Date(now).toISOString()))
   assert.equal(records[2].markdown, current)
   assert.equal(versions().length, 3)
   assert.equal(readdirSync(join(root, 'routes/history')).length, 3)
