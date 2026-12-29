@@ -28,6 +28,14 @@ export function requestStatus(r, records) {
   const resultChild = children.find((c) => c.type === 'result')
   const verificationChild = children.find((c) => c.type === 'verification')
 
+  if (children.some((c) => c.type === 'reuse') && !resultChild)
+    return { kind, pending: false, label: '기존 요청과 동일' }
+  if (
+    children.some((c) => c.type === 'outline-proposal') &&
+    !children.some((c) => c.type === 'outline-saved') &&
+    !failureChild
+  )
+    return { kind, pending: true, label: '구현 범위 확인 대기' }
   if (failureChild) {
     return { kind, pending: false, label: '실행 실패' }
   }

@@ -1,27 +1,36 @@
 # IntentFrame Studio
 
-IntentFrame is a local development tool that saves web app requirements as Markdown and tracks **which checks passed in each version**. Ask a coding agent to change a feature, rerun the same checks in Chrome, and review the results and screenshots for each requirement.
+**Structure your harness engineering from requirements to verification.**
+
+IntentFrame is a local studio for building and maintaining web apps with your coding CLI. Review requirements, approve reusable skills, and connect each technical decision reported by the agent to code changes and browser evidence.
 
 [**Try the demo →**](https://intentframe-studio.vercel.app/) · [Quick start](#quick-start) · [Read the results](#read-the-results) · [한국어](README.ko.md)
 
-[![Local Studio showing the requirements tree beside a running app and its change request field](docs/studio.webp)](docs/studio.webp)
-*Local Studio with a pizza ordering project. The web demo focuses on a single change to the quantity limit.*
+## From prompt to a working feature
+
+Send a prompt or attach a file. Studio drafts a tree in the left panel. Select a requirement to edit its name and acceptance criteria. Start implementation with the checked items.
+
+Select a feature to open its page and describe the change you need. Studio records a rename, a test, or a child requirement. Tests stay in the feature detail view.
+
+For new and imported projects, advanced mode lets you approve skills for a specific requirement, keyword, or project. A skill such as `.intentframe/skills/cart-limit/skill.md` is versioned and can be shared. Activation is approved locally.
 
 ## Can a customer add an eleventh pizza?
 
 Open the [interactive demo](https://intentframe-studio.vercel.app/). **All five checks pass** because none of them tests a quantity limit yet. The demo controls are in Korean.
 
-1. **요구사항에 추가** · Add requirement
+1. **Add Requirement** · Add requirement
 
    **5/6 pass.** Each pizza now has a limit of ten. In the current build, pressing `+` at ten still adds an eleventh.
-2. **수정 후 검증** · Check the fix
+2. **Check the Fix** · Check the fix
 
-   **6/6 pass.** Both `+` and **담기** (Add) stop at ten for that pizza. Remove one and both controls work again.
-3. **변경 이력 보기** · View history
+   **6/6 pass.** Both `+` and **Add** stop at ten for that pizza. Remove one and both controls work again.
+3. **View History** · View history
 
-   Expand **구현 및 검증 기록** to compare builds v2 and v3 against the same set of requirements, v3.
+   Expand **Implementation & Verification History** to compare builds v2 and v3 against the same set of requirements, v3.
 
 The demo switches between two prepared builds. Checks run in a separate cart, so your selections do not affect the results. No AI calls or real orders are made. Refresh to start over.
+
+**Rule reuse in the demo** uses prepared examples — distinct from real AI execution.
 
 ## Quick start
 
@@ -36,7 +45,7 @@ npm install -D @uiwwsw/intentframe
 npx intent dev
 ```
 
-Studio can draft Markdown requirements from supported HTML, React and Next.js screens. Review the draft under **기존 코드에서 요구사항 가져오기** and select **마이그레이션 시작**. Your source files and existing development command stay in place. Add any business rules the code cannot reveal. An initialized repository opens directly in Studio.
+Studio can draft Markdown requirements from supported HTML, React and Next.js screens. Review the draft under **Import Requirements from Existing Code** and select **Start Migration**. Your source files and existing development command stay in place. Add any business rules the code cannot reveal. An initialized repository opens directly in Studio.
 
 ### Create a new app
 
@@ -59,34 +68,34 @@ npx intent doctor
 npx intent plan --json
 ```
 
-Use **CLI 연결 확인** or `npx intent doctor codex` to check the Codex launcher and login without spending tokens. If missing, **Codex 설치** or `npx intent doctor codex --install` installs the official npm package under the user home. Sign in directly using `npx intent login codex`. For a nonstandard installation, set `INTENTFRAME_CODEX_CLI` to an absolute executable outside the project before starting Studio. The official npm `bin/codex.js` entrypoint also works on Windows.
+Use **Check CLI Connection** or `npx intent doctor codex` to check the Codex launcher and login without spending tokens. If missing, **Install Codex** or `npx intent doctor codex --install` installs the official npm package under the user home. Sign in directly using `npx intent login codex`. For a nonstandard installation, set `INTENTFRAME_CODEX_CLI` to an absolute executable outside the project before starting Studio. The official npm `bin/codex.js` entrypoint also works on Windows.
 
-CLI calls have no time limit by default. Studio shows elapsed time and warns after a minute without new output. A quiet CLI can still be working. Stop the current call with **실행 중단**. The incomplete reply is discarded. Set **CLI 시간 제한(분)** in advanced mode or add `cliTimeoutMinutes = 30` to `intent.md` for a 30-minute limit per call. A page can override this in `page.md`. Set it to `0` to wait without a deadline.
+CLI calls have no time limit by default. Studio shows elapsed time and warns after a minute without new output. A quiet CLI can still be working. Stop the current call with **Stop Execution**. The incomplete reply is discarded. Set **CLI Timeout (minutes)** in advanced mode or add `cliTimeoutMinutes = 30` to `intent.md` for a 30-minute limit per call. A page can override this in `page.md`. Set it to `0` to wait without a deadline.
 
-**Database and hosting.** Configure **DB와 실행 환경** during setup or in project settings. The defaults `database = auto` and `infrastructure = auto` in `intent.md` give new vanilla apps a local Node.js server and SQLite at `.intentframe/data/app.sqlite`. Automated checks use a separate in-memory database. React, Next.js and static exports use browser IndexedDB, separate per origin. Existing apps keep their own data layer. Select `sqlite`, `indexeddb` or `none` for storage and `local` or `static` for hosting. Static export does not copy SQLite data. Generated apps use async `window.intentFrame.store.get(key)`, `.set(key, value)` and `.remove(key)`. Use only non-sensitive single-user prototype data. No cloud resources are provisioned.
+**Database and hosting.** Configure **Database & Runtime** during setup or in project settings. The defaults `database = auto` and `infrastructure = auto` in `intent.md` give new vanilla apps a local Node.js server and SQLite at `.intentframe/data/app.sqlite`. Automated checks use a separate in-memory database. React, Next.js and static exports use browser IndexedDB, separate per origin. Existing apps keep their own data layer. Select `sqlite`, `indexeddb` or `none` for storage and `local` or `static` for hosting. Static export does not copy SQLite data. Generated apps use async `window.intentFrame.store.get(key)`, `.set(key, value)` and `.remove(key)`. Use only non-sensitive single-user prototype data. No cloud resources are provisioned.
 
 The CLI handles authentication. Studio does not ask for your API key. Running an agent may send source files, requests, attachments and screenshots to its provider and incur charges. Use trusted repositories and keep secrets out of your requests.
 
 ## From a brief to the next release
 
-1. **Keep the original.** Enter text or a link under **요청 원본**. Drop or paste files, even without text. Links are stored as addresses. Studio does not automatically read remote pages or PDF contents. Attach PNG, JPEG or WebP files for design comparison.
-2. **Choose the scope.** Enable **AI가 요구사항 구체화하기** to break a request into pages and observable conditions. Connected existing screens stay within the current page. Leave it off to implement the request as written while keeping the original and verification records.
-3. **Edit the tree.** Select a row, choose **요구사항 수정**, and edit the requirement or its expected result in the composer. **변경 저장** updates just that item and preserves the original. Move requirements, split a broad item or edit, add and remove individual conditions. Parent counts include the parent's own check and each descendant exactly once. **구성 저장** saves the brief. **저장 후 구현** also requests implementation.
-4. **Use the result.** Start with **구현하기**. Interact with the app inside Studio or open it separately with **브라우저에서 열기**. Resume interrupted work with **이어서 구현** to skip pages whose completed records still match.
-5. **Request a change in context.** Under **다음 요구사항**, type a correction or attach a revised brief. Use **크게 쓰기** to expand the composer. Automatic planning can add new pages when a follow-up needs them. Mark a location on a capture when useful. Request history links the starting version, original request, resulting changes and available evidence. Advanced mode can record a request without executing it.
+1. Send a prompt, link or file. Remote pages and binary attachments are not automatically read.
+2. Review the proposed pages and nested requirements. Edit the expected results, check the items you want, then start implementation.
+3. Select an item in the left panel to open its page in a frame or an external tab. You may need to sign in or reproduce a particular state.
+4. Use the same composer to rename a feature, report a defect or request new behavior. Studio classifies the message and readable text attachments. Binary files are archived. Uncertain requests become manual checks.
+5. Run supported tests in Chrome or record a manual verdict. You can edit and rerun a single item. Deleting a requirement removes its children and preserves past versions and implementation files.
 
 ## Read the results
 
-A page can have an implementation while checks are still outstanding. Open **트리** to see passed checks in blue, review items in yellow, failures in red and unverified conditions with an empty box. Select an item for its expected outcome, reasoning and available captures. Advanced mode exposes saved test steps.
+A page can have an implementation while checks are still outstanding. Open **Tree** to see passed checks in blue, review items in yellow, failures in red and unverified conditions with an empty box. Select an item for its expected outcome, reasoning and available captures. Advanced mode exposes saved test steps.
 
 - **Behavior.** After implementation, Studio repeats checks in fresh Chrome sessions and flags inconsistent results. Automatic repair defaults to at most three attempts and can stop on a regression or lack of progress.
 - **Rendering.** Inspect entry, return navigation, blank screens, overflow and broken images. Overlay a design or compare side by side. Turning off interaction captures keeps the checks running. Exact pixel comparison, randomized input and mandatory plan scenarios are optional.
-- **Automatic repairs.** With retries enabled, Studio requests missing test steps once more. Explicit functional failures can trigger repairs against the same checks. Defaults stop after three repairs, a regression or no improvement. **미통과 항목 다시 검사·수정** starts with a fresh inspection.
+- **Automatic repairs.** With retries enabled, Studio requests missing test steps once more. Explicit functional failures can trigger repairs against the same checks. Defaults stop after three repairs, a regression or no improvement. **Re-check & Repair Failed** starts with a fresh inspection.
 - **Coverage.** Isolated checks allow same-origin GET and HEAD requests and writes to a test-only in-memory database. Test authentication, payment, server writes and unspecified behavior separately. An AI review cannot promote a blocked or failed check to a pass.
 
 ## Compare revisions
 
-Open **요구사항 → 변경 이력** and pick two versions. Inspect additions, edits, deletions and moves alongside the full tree, original text, attachment list and available runs. Opening an older version leaves the current files untouched.
+Open **Requirements → History** and pick two versions. Inspect additions, edits, deletions and moves alongside the full tree, original text, attachment list and available runs. Opening an older version leaves the current files untouched.
 
 ![Comparing v2 and v3 after a design brief added five conditions in the local pizza project](docs/history.webp)
 
@@ -98,6 +107,8 @@ Open **요구사항 → 변경 이력** and pick two versions. Inspect additions
 | `.intentframe/requirements/` and `.intentframe/tests/` | Stable requirement IDs and replayable checks |
 | `.intentframe/app/` and `.intentframe/manifest.json` | Generated application and file ownership |
 | `.intentframe/qa/` | Local evidence and run history excluded from Git |
+| `.intentframe/skills/` | Skill Markdown (e.g., `cart-limit/skill.md`) managed by Studio |
+| `.intentframe/mcp/` | Read-only MCP: `list_skills`, `get_skill`, `get_decisions`, `get_skill_evidence` |
 
 Saving identical content or repeating checks keeps the version number. External edits become visible when Studio or `npx intent versions routes` reads them. Intermediate edits between reads cannot be reconstructed. Preserve ID comments when editing the tree by hand. Review snapshots for sensitive or deleted text before committing. Another machine needs the local evidence to display past captures.
 
@@ -148,6 +159,18 @@ npx intent handoff routes > handoff.json
 
 Import with `npx intent restore routes --accept < handoff.json`. Passing verdicts do not transfer. `npx intent mcp-config` prints local configuration for read-only access to pages, requirements and changes. Keep it out of Git because it includes local paths.
 
+Read-only MCP methods added: `list_skills`, `get_skill`, `get_decisions`, `get_skill_evidence`.
+
 </details>
+
+## Example skill
+
+Use this browser rule for a quantity field labeled “Quantity” with a “+” button. Verify the exact field value after filling it and check that the button is disabled.
+
+```json
+[{"kind":"browser","title":"Quantity limit","steps":[["fill","Quantity","10"],["value","Quantity","10"],["disabled","+"]]}]
+```
+
+The agent may omit its decision. Missing evidence stays unverified. Manual checks require human review. The pizza demo uses prepared examples. Changes to a skill require fresh approval.
 
 To work on Studio itself, run `npm ci`, `npm run lint`, `npm test` and `npm run build` in this repository. With Chrome installed, run `npm run test:demo` and `npm run test:studio` for browser coverage.

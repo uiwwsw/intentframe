@@ -34,6 +34,16 @@ function metadata(html) {
     if (['description', 'robots'].includes(name))
       result[name] = clean(tag.match(/\bcontent\s*=\s*(["'])(.*?)\1/i)?.[2])
   }
+  if (result.robots) {
+    const flags = result.robots
+      .toLowerCase()
+      .split(/[,\s]+/)
+      .filter(Boolean)
+    if (
+      flags.every((f) => ['index', 'noindex', 'follow', 'nofollow'].includes(f))
+    )
+      result.robots = flags.includes('noindex') ? 'noindex' : 'index'
+  }
   return result
 }
 

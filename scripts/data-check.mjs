@@ -68,9 +68,9 @@ try {
   )
   server = await studio(root, 0)
   await page.goto('http://127.0.0.1:' + server.address().port)
-  await el('#next').filter({ hasText: '전체 구현' }).waitFor()
-  assert.ok(await el('#autoArrange').isChecked())
-  await el('#next').click()
+  await el('#cliWarning').waitFor()
+  assert.equal(await el('#autoArrange').count(), 0)
+  await el('#run').click()
   await el('#planState').filter({ hasText: '완료하지 못했습니다' }).waitFor()
   console.log('missing message', await el('#planState').innerText())
   writeFileSync(
@@ -92,7 +92,11 @@ else console.log(JSON.stringify({items:p.verification.map(i=>({id:i.id,criteria:
 `,
     { mode: 0o755 },
   )
-  await el('#next').click()
+  await el('#run').click()
+  await el('#runOutline').waitFor()
+  assert.equal(await el('#reqRail').isVisible(), false)
+  await el('.branchCheck').nth(1).uncheck()
+  await el('#runOutline').click()
   await el('.reqSelect').filter({ hasText: '주문 담기' }).waitFor()
   await el('#headline[data-phase=paused]').waitFor()
   console.log(
@@ -100,7 +104,7 @@ else console.log(JSON.stringify({items:p.verification.map(i=>({id:i.id,criteria:
     state(root).nodes.map((x) => [x.id, x.outline?.items?.length]),
   )
   assert.ok(
-    readFileSync(join(root, 'routes/page.md'), 'utf8').includes('메뉴 조회'),
+    !readFileSync(join(root, 'routes/page.md'), 'utf8').includes('메뉴 조회'),
   )
   if (process.env.SCRATCH_DIR)
     await page.screenshot({ path: join(process.env.SCRATCH_DIR, 'multi.png') })

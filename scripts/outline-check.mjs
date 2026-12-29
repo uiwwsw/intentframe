@@ -17,28 +17,35 @@ const base = mkdtempSync(join(tmpdir(), 'outline-'))
 const root = join(base, 'site')
 execFileSync(process.execPath, ['bin/create.mjs', root])
 const code = `#!${process.execPath}
+if(process.argv.includes('--help')||process.argv.includes('login')){console.log('Logged in using ChatGPT');process.exit(0)}
 const p=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 const login={statement:'예약을 신청한다',expected:'예약 폼 표시',children:[{statement:'인원 선택',expected:'인원 선택 표시'},{statement:'예약 취소',expected:'취소 안내'}]}
 const help={statement:'도움말 열기',expected:'도움말 표시'}
 let result
 if(p.task.startsWith('Plan pages')&&p.verification[0].sources.some(s=>s.text==='주문 내역 페이지도 추가해줘')){
- if(p.verification[0].singlePage || !p.verification[0].occupied.includes('/help'))process.exit(31)
- result={items:[{path:'/orders',title:'주문 내역',items:[{statement:'주문 내역 조회',expected:'내 주문 목록 표시'}]},{path:'/',title:'예약',items:[{statement:'주문 내역 링크',expected:'목록으로 이동'}]}]}
+  if(p.verification[0].singlePage || !p.verification[0].occupied.includes('/help'))process.exit(31)
+  result={items:[{path:'/orders',title:'주문 내역',items:[{statement:'주문 내역 조회',expected:'내 주문 목록 표시'}]},{path:'/',title:'예약',items:[{statement:'주문 내역 링크',expected:'목록으로 이동'}]}]}
 }
 else if(p.task.startsWith('Plan pages')&&p.verification[0].sources.some(s=>s.text==='좌석 색을 바꿔줘')){
- if(p.verification[0].sources.length!==1||p.verification[0].singlePage)process.exit(9)
- result={items:[{path:'/',title:'예약',items:[{statement:'좌석 색상 변경',expected:'파란 좌석 표시'}]}]}
+  if(p.verification[0].sources.length!==1||p.verification[0].singlePage)process.exit(9)
+  result={items:[{path:'/',title:'예약',items:[{statement:'좌석 색상 변경',expected:'파란 좌석 표시'}]}]}
 }
 else if(p.task.startsWith('Plan pages')&&p.verification[0].existing){
- if(p.verification[0].sources.length!==1||p.verification[0].sources[0].text!=='예약 시간 선택')process.exit(7)
- result={items:[{path:'/',title:'예약',items:[{statement:'예약 시간 선택',expected:'시간 목록 표시'}]}]}
+  if(p.verification[0].sources.length!==1||p.verification[0].sources[0].text!=='예약 시간 선택')process.exit(7)
+  result={items:[{path:'/',title:'예약',items:[{statement:'예약 시간 선택',expected:'시간 목록 표시'}]}]}
 }
 else if(p.task.startsWith('Plan pages'))result={items:[{path:'/',title:'예약',items:[login]},{path:'/help',title:'도움말',items:[help]}]}
 else if(p.task.startsWith('Split the selected'))result={items:[{statement:'인원 수 조절',expected:'인원 수 입력란이 보인다'}]}
+else if(p.role==='plan'&&p.verification[0]?.testRequest){
+  const {id,testRequest}=p.verification[0]
+  if(testRequest==='예약 인원으로 이름 변경')result={items:[{id,kind:'rename',title:'예약 인원'}]}
+  else if(testRequest==='대기자 제한을 추가해')result={items:[{id,kind:'detail',children:[{statement:'대기자 제한',expected:'대기자는 두 명까지'}]}]}
+  else result={items:[{id,kind:'test',criteria:[{title:'다음 단계 버튼 확인',steps:[['count','Show Next Steps','1']]},{title:'예약 안내 문구 확인',steps:[]}]}]}
+}
 else if(p.role==='implement'){
- if(p.outline&&![2,3].includes(p.outline.pages.length))process.exit(5)
- if(!p.outline&&(!p.implementationScope||p.verification.items.some(i=>i.origin==='outline')))process.exit(6)
- result={files:Object.fromEntries(Object.entries(p.files).map(([file,text])=>[file,text||'<main>도움말</main>']))}
+  if(p.outline&&![2,3].includes(p.outline.pages.length))process.exit(5)
+  if(!p.outline&&(!p.implementationScope||p.verification.items.some(i=>i.origin==='outline')))process.exit(6)
+  result={files:Object.fromEntries(Object.entries(p.files).map(([file,text])=>[file,text||'<main>도움말</main>']))}
 }else result={items:p.verification.map(i=>({id:i.id,status:'pass',reason:'test double',criteria:[]}))}
 console.log(JSON.stringify({item:{type:'agent_message',text:JSON.stringify(result)}}))
 `
@@ -132,21 +139,29 @@ try {
     await page.getByLabel(name + ' 연결 해제').click()
   const seed = '예약을 신청하고 도움말을 볼 수 있는 사이트'
   await loc('#request').fill(seed)
-  await loc('#autoArrange').uncheck()
   await loc('#run').click()
-  await loc('#message')
-    .filter({ hasText: '구현 반영' })
-    .waitFor({ timeout: 40000 })
+  await loc('#runOutline').waitFor()
   assert.equal(read().outline, undefined)
   assert.equal(existsSync(join(root, 'routes/help/page.md')), false)
-  assert.ok(!history(root, 'routes').some((r) => r.type === 'outline-proposal'))
-  assert.equal(
-    read().verification.items.filter((i) => i.origin === 'user').length,
-    1,
+  assert.ok(history(root, 'routes').some((r) => r.type === 'outline-proposal'))
+  assert.ok(
+    !history(root, 'routes').some(
+      (r) => r.type === 'execution' && r.receipt.role === 'implement',
+    ),
   )
-  await loc('#editPage').click()
-  await loc('#autoArrange').check()
-  await loc('#run').click()
+  assert.equal(await loc('#modeQA').count(), 0)
+  assert.ok(await loc('#pageRail #runOutline').isVisible())
+  assert.equal(await loc('#outlineEditor').isVisible(), false)
+  await loc('#proposalTree .branchTitle').first().click()
+  await loc('#draftStatement').waitFor()
+  const checks = loc('#proposalTree .branchCheck')
+  await checks.nth(1).uncheck()
+  await checks.nth(2).uncheck()
+  await checks.nth(2).check()
+  assert.equal(await checks.nth(1).isChecked(), false)
+  assert.ok(await checks.first().evaluate((el) => el.indeterminate))
+  await checks.nth(1).check()
+  await loc('#runOutline').click()
   await loc('#headline[data-phase=running]').waitFor()
   await loc('#headline[data-phase=qa],#headline[data-phase=done]').waitFor({
     timeout: 50000,
@@ -158,7 +173,7 @@ try {
     3,
   )
   const before = read().verification.items.find((i) => i.text === '인원 선택')
-  await loc('#outlineTitle').click()
+  await loc('#editTree').click()
   const children = loc('#outlineEditor .branchChildren>.branch')
   await children.first().getByText('AI 세분화', { exact: true }).click()
   await loc('.branchChildren .branchChildren').waitFor()
@@ -226,8 +241,8 @@ try {
   await versions.getByRole('button', { name: '트리', exact: true }).click()
   await loc('#editPage').click()
   await loc('#request').fill(seed + '\n예약 시간 선택')
-  await loc('#autoArrange').check()
   await loc('#run').click()
+  await loc('#runOutline').click()
   await loc('#headline[data-phase=running]').waitFor()
   await loc('#headline[data-phase=qa],#headline[data-phase=done]').waitFor({
     timeout: 45000,
@@ -239,14 +254,16 @@ try {
   await rail.getByRole('button', { name: '트리', exact: true }).click()
   const child = rail.locator('.reqSelect').filter({ hasText: '인원 변경' })
   await child.click()
-  await loc('#reqDetail').getByText('인원 변경', { exact: true }).waitFor()
-  assert.equal(await loc('#reqDetail pre').count(), 0)
-  await loc('#reqDetail').getByText('고급 모드', { exact: true }).click()
-  await loc('#reqDetail')
-    .getByText(/테스트 코드/)
-    .waitFor()
-  await loc('#reqDetail').getByText('기본 모드', { exact: true }).click()
-  await loc('#reqClose').click()
+  await loc('#qaFile').filter({ hasText: '인원 변경' }).waitFor()
+  await loc('#live').waitFor()
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.waitForFunction(() => {
+    const frame = document.querySelector('#live').getBoundingClientRect()
+    const input = document.querySelector('.feedback').getBoundingClientRect()
+    return frame.height >= 320 && frame.bottom <= input.top
+  })
+  await page.setViewportSize({ width: 1260, height: 900 })
+  await loc('#reqBack').click()
   const fold = rail.locator('.reqExpand').first()
   assert.equal(await fold.getAttribute('aria-expanded'), 'true')
   assert.ok((await fold.boundingBox()).width >= 24)
@@ -277,11 +294,12 @@ try {
   assert.equal(revised[1].statement, '예약 시간 선택')
   await loc('#live').waitFor()
   await loc('#requestText').fill('  좌석 색을 바꿔줘  ')
-  await loc('#detailFeedback').check()
   await loc('#fix').click()
-  await loc('#feedbackStatus')
-    .filter({ hasText: /수정 후/ })
-    .waitFor({ timeout: 45000 })
+  await loc('#runOutline').click()
+  await loc('#headline[data-phase=running]').waitFor()
+  await loc('#headline[data-phase=qa],#headline[data-phase=done]').waitFor({
+    timeout: 45000,
+  })
   await page.reload()
   await loc('#live').waitFor()
   await loc('#showHistory').click()
@@ -310,11 +328,10 @@ try {
   const accepted = read().outline
   const original = read().text
   await loc('#requestText').fill('좌석 색을 바꿔줘')
-  await loc('#detailFeedback').check()
   await loc('#fix').click()
-  await loc('#feedbackStatus')
-    .filter({ hasText: /수정 후/ })
-    .waitFor({ timeout: 45000 })
+  await loc('#message')
+    .filter({ hasText: /이미 정리|중복/ })
+    .waitFor({ timeout: 10000 })
   assert.equal(versionsFor(root, read()).length, versionLog.length)
   assert.deepEqual(read().outline, accepted)
   assert.equal(read().text, original)
@@ -327,14 +344,15 @@ try {
     ),
   )
   await loc('#requestText').fill('주문 내역 페이지도 추가해줘')
-  await loc('#detailFeedback').check()
   await loc('#fix').click()
+  await loc('#runOutline').click()
   await page.waitForFunction(() =>
     document.querySelector('#tree').innerText.includes('주문 내역'),
   )
-  await loc('#feedbackStatus')
-    .filter({ hasText: /수정 후/ })
-    .waitFor({ timeout: 45000 })
+  await loc('#headline[data-phase=running]').waitFor()
+  await loc('#headline[data-phase=qa],#headline[data-phase=done]').waitFor({
+    timeout: 45000,
+  })
   assert.ok(existsSync(join(root, '.intentframe/app/src/orders/index.html')))
   assert.ok(
     readFileSync(join(root, 'routes/orders/page.md'), 'utf8').includes(
@@ -366,14 +384,24 @@ try {
   await loc('#request').fill('저장하지 않을 내용')
   await loc('#cancelItem').click()
   assert.deepEqual(read().outline, previous)
-  await loc('#editTree').click()
+  await loc('#editRequirement').click()
   first.statement = '인원은 네 명까지 변경'
   first.expected = '4명 초과 입력 불가'
   await loc('#request').fill(first.statement)
   await loc('#singleEdit [data-field=expected]').click()
   await loc('#request').fill(first.expected)
-  await loc('#saveItem').click()
+  await loc('#rerunItem').click()
+  await loc('#message')
+    .filter({ hasText: '선택한 항목의 실행 기록' })
+    .waitFor({ timeout: 45000 })
+  const lastImplementation = history(root, 'routes').find(
+    (r) => r.type === 'execution' && r.receipt.role === 'implement',
+  )
+  assert.deepEqual(lastImplementation.receipt.scope, [
+    read().verification.items.find((i) => i.text === first.statement).id,
+  ])
   await rail.getByText(first.statement, { exact: true }).waitFor()
+  await loc('#reqBack').click()
   assert.equal(await loc('#requestText').inputValue(), '보존할 다음 요청')
   assert.equal(
     await loc('#newPlan').evaluate((input) => input.files[0]?.name),
@@ -383,6 +411,78 @@ try {
   assert.ok(read().text.includes(seed))
   await page.reload()
   await rail.getByText(first.statement, { exact: true }).waitFor()
+  assert.deepEqual(errors, [])
+  const doc = read().text
+  await rail
+    .locator('.reqSelect')
+    .filter({ hasText: first.statement })
+    .first()
+    .click()
+  await loc('#qaFile').filter({ hasText: first.statement }).waitFor()
+  await loc('#live').waitFor()
+  assert.equal(await loc('#requestText').inputValue(), '')
+  await loc('#requestText').fill(
+    '버튼이 하나만 있는지 검사하고 예약 안내 문구도 확인',
+  )
+  await loc('#fix').click()
+  const childCase = loc('#qaTarget .qaChild')
+  await childCase.first().waitFor()
+  assert.equal(await childCase.count(), 2)
+  await childCase.filter({ hasText: '예약 안내 문구 확인' }).click()
+  await loc('#qaDecision').getByText('문제 있음').click()
+  await childCase.filter({ hasText: '실패' }).waitFor()
+  await childCase.filter({ hasText: '다음 단계 버튼 확인' }).click()
+  await loc('#qaDecision').getByText('이 테스트 실행').click()
+  await childCase.filter({ hasText: '통과' }).waitFor({ timeout: 30000 })
+  await loc('#reqBack').click()
+  await loc('#reqBack').waitFor({ state: 'hidden' })
+  assert.equal(await childCase.count(), 0)
+  assert.equal(read().text, doc)
+  assert.equal(await loc('#requestText').inputValue(), '보존할 다음 요청')
+  await page.reload()
+  await rail
+    .locator('.reqSelect')
+    .filter({ hasText: first.statement })
+    .first()
+    .click()
+  await childCase.filter({ hasText: '통과' }).waitFor()
+  assert.equal(await childCase.count(), 2)
+  assert.deepEqual(errors, [])
+  const sendDetail = async (message) => {
+    await loc('#requestText').fill(message)
+    await loc('#fix').click()
+  }
+  await sendDetail('예약 인원으로 이름 변경')
+  await loc('#qaFile').filter({ hasText: '예약 인원' }).waitFor()
+  assert.equal(await childCase.count(), 2)
+  await sendDetail('대기자 제한을 추가해')
+  const added = rail.locator('.reqSelect').filter({ hasText: '대기자 제한' })
+  await added.waitFor()
+  assert.ok(await loc('#pageRail #implementPending').isVisible())
+  const addedId = read().verification.items.find(
+    (i) => i.text === '대기자 제한',
+  ).id
+  await loc('#implementPending').click()
+  await loc('#implementPending:enabled').waitFor({
+    state: 'attached',
+    timeout: 45000,
+  })
+  assert.deepEqual(
+    history(root, 'routes').find(
+      (r) => r.type === 'execution' && r.receipt.role === 'implement',
+    ).receipt.scope,
+    [addedId],
+  )
+  await added.click()
+  await loc('#deleteRequirement').click()
+  await added.waitFor({ state: 'detached' })
+  assert.ok(!read().text.includes('대기자 제한'))
+  assert.deepEqual(
+    read()
+      .detailHistory.slice(0, 3)
+      .map((e) => e.kind),
+    ['delete', 'detail', 'rename'],
+  )
   assert.deepEqual(errors, [])
   console.log('Outline smoke passed')
 } catch (e) {

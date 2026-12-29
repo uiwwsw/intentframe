@@ -58,6 +58,16 @@ export function repairDecision(items, settings, attempts, previous) {
     return { retry: false, reason: '직접 검토할 항목이 남았습니다.' }
   }
 
+  if (
+    previous &&
+    items.some(
+      (i) =>
+        i.skill?.critical &&
+        i.status !== 'pass' &&
+        previous.some((p) => p.id === i.id && p.status === 'pass'),
+    )
+  )
+    return { retry: false, reason: '중요 구현 규칙 회귀 · 수정 중단' }
   if (settings.stopOnNoImprovement && previous) {
     const prevFailedCount = previous.filter(
       (item) => item.status === 'fail',

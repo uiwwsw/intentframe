@@ -1,10 +1,15 @@
 import { rememberVersion, versionsFor } from './versions.mjs'
 import { planOutline, commitOutline } from './outline-store.mjs'
-import { readOutline } from './outline.mjs'
+import { readOutline, keysFor } from './outline.mjs'
 import { imageLine, requestImage } from './request-image.mjs'
 import { scene, updateLayout } from './scene.mjs'
 import { saveIntake, markdown } from './intake.mjs'
 import { track, decide, timeline } from './tracking.mjs'
+import { approveSkill, registry, decisions, sourceChecks } from './skills.mjs'
+import { interpretDetail, detailInstruction } from './detail-intent.mjs'
+import { qaCases } from './qa-tree.mjs'
+import { planInstruction } from './test-generator.mjs'
+import { validSteps } from './test-runner.mjs'
 import { doctor, installCodex } from './local-cli.mjs'
 import { mcpConfig } from './mcp.mjs'
 import {
@@ -114,6 +119,7 @@ function signature(root, id) {
 export function state(root, remember = false) {
   const report = analyze(root)
   const revision = hash(JSON.stringify(report.lock))
+  const skills = registry(root)
   const nodes = report.nodes.map((n) => {
     const text = readFileSync(safe(root, n.file), 'utf8')
     const page = n.file.endsWith('/page.md') && n.fields.path
@@ -148,6 +154,7 @@ export function state(root, remember = false) {
         .map((c) => c.index)
     }
     const pageState = {
+      projectKey: hash(root),
       ...n,
       text,
       rev: hash(text),
@@ -157,6 +164,7 @@ export function state(root, remember = false) {
       variants,
     }
     if (page) {
+      pageState.decisions = decisions(history(root, n.id)).slice(0, 100)
       const saved = loadJSON(root, reportFile(pageState))
       const input = contractInput(
         root,
@@ -179,6 +187,39 @@ export function state(root, remember = false) {
         saved?.stamp === stamp(pageState) && saved.key === input.key,
         contract,
       )
+      const journal = history(root, n.id)
+      pageState.detailHistory = journal
+        .filter((x) => x.type === 'detail-change')
+        .map(
+          ({ item, kind, at, message, request, added, title, previous }) => ({
+            item,
+            kind,
+            at,
+            message,
+            request,
+            added,
+            title,
+            previous,
+          }),
+        )
+      const attempted = new Set(),
+        waiting = new Set()
+      for (const row of journal) {
+        if (
+          row.type === 'verification' &&
+          ['implement', 'fix'].includes(row.summary?.mode)
+        )
+          for (const i of row.summary.items) attempted.add(i.id)
+        if (row.type === 'detail-change')
+          for (const id of row.addedIds || [])
+            if (!attempted.has(id)) waiting.add(id)
+      }
+      pageState.pendingDetails = [...waiting]
+      pageState.qaCases = qaCases(
+        journal,
+        pageState.verification.items,
+        pageState.qa.key,
+      )
       pageState.checklist = checklist(text, pageState.proposal?.groups)
       pageState.sources = input.sources
       if (remember)
@@ -196,6 +237,8 @@ export function state(root, remember = false) {
   return {
     nodes,
     scene: scene(root, nodes),
+    skills,
+    projectKey: hash(root),
     recordFeatures: recording(root),
     errors: report.errors,
     mismatches: report.mismatches,
@@ -240,10 +283,8 @@ export async function snapshotPage(
         ...node.verification.items
           .filter((i) => i.origin === 'scenario')
           .map((i) => i.expected || i.text),
-        ...plan.scenarios.filter(
-          (s) =>
-            !node.drafts.some((d) => d.use === 'reference' && d.original === s),
-        ),
+        // The explicit plan check runs the attached plan independently of implementation scope.
+        ...plan.scenarios,
       ]),
     ],
   }
@@ -429,7 +470,7 @@ export async function implement(root, id, revision, feedback, control = {}) {
   const initial = state(root, true)
   if (revision !== initial.revision) throw Error('작업 전 프로젝트 변경')
   const node = initial.nodes.find((n) => n.id === id)
-  const ids = control.ids
+  const ids = Array.isArray(control.ids) ? [...control.ids] : control.ids
   if (
     !node?.qa ||
     (ids &&
@@ -491,6 +532,14 @@ export async function implement(root, id, revision, feedback, control = {}) {
         ask,
         !!control.verifyOnly,
       )
+  const bound = (plan) => plan.items.filter((i) => i.skill)
+  if (JSON.stringify(bound(full)) !== JSON.stringify(bound(input)))
+    throw Error('승인된 규칙과 실행 계획이 다릅니다. 검증 기준을 확인하세요.')
+  if (ids)
+    for (const binding of full.items.filter(
+      (i) => i.skill && ids.includes(i.requirementId),
+    ))
+      if (!ids.includes(binding.id)) ids.push(binding.id)
   const contract = ids
     ? {
         ...full,
@@ -503,6 +552,7 @@ export async function implement(root, id, revision, feedback, control = {}) {
           .map((i) => ({ id: i.id, reason: i.reason || i.last?.reason })),
       }
     : full
+  const bindings = contract.items.filter((i) => i.skill)
   const fingerprint = signature(root, id)
   const checkContract = () => {
     if (!control.single && signature(root, id) !== fingerprint)
@@ -519,6 +569,16 @@ export async function implement(root, id, revision, feedback, control = {}) {
     correction = feedback
   for (;;) {
     checkContract()
+    const runId = bindings.length
+      ? event(root, id, {
+          type: 'skill-run',
+          cycle: cycle.key,
+          mode,
+          attempts,
+          bindings,
+        }).key
+      : undefined
+    let changedFiles
     if (!control.verifyOnly && (!control.inspectFirst || attempts)) {
       stage(
         attempts
@@ -527,10 +587,12 @@ export async function implement(root, id, revision, feedback, control = {}) {
       )
       const result = await execute(root, id, revision, correction, {
         role: 'implement',
+        runId,
         data: contract,
       })
       if (result.problem) return result
       revision = result.revision
+      changedFiles = result.changedFiles
     }
     checkContract()
     const latest = state(root)
@@ -558,6 +620,10 @@ export async function implement(root, id, revision, feedback, control = {}) {
           records.push({ variant, error: e.message.slice(0, 400) })
         }
       }
+      const staticResults = sourceChecks(root, page, bindings, changedFiles)
+      if (staticResults.length)
+        for (const r of records)
+          if (r.lifecycle) (r.lifecycle.tests ??= []).push(...staticResults)
       return records
     }
     const firstRun = await inspect(1)
@@ -614,6 +680,7 @@ export async function implement(root, id, revision, feedback, control = {}) {
       stamp: stamp(fresh),
       fingerprint,
       cycle: cycle.key,
+      runId,
       version: page.qa.key,
       at: new Date().toISOString(),
     }
@@ -770,6 +837,63 @@ export function studio(root, port, compose = false) {
       const n = current.nodes.find((n) => n.id === b.id)
       if (!n || n.rev !== b.rev || b.revision !== current.revision)
         throw Error('파일이 변경됐습니다. 새로고침 후 다시 시도하세요.')
+      if (n.qa && b.action === 'checkCase') {
+        const check = n.qaCases.find((c) => c.key === b.caseKey)
+        const item = n.verification.items.find((i) => i.id === check?.item)
+        if (!check || !item || !n.qa.checks[1].pass || b.version !== n.qa.key)
+          throw Error('최신 화면에서 검증할 항목을 다시 선택하세요.')
+        const result = {
+          type: 'qa-result',
+          caseKey: check.key,
+          item: item.id,
+          itemVersion: item.version,
+          version: n.qa.key,
+        }
+        await flow.exclusive(n.id, async () => {
+          if (b.execute === true && validSteps(check.steps)) {
+            const target = targetFor(n.settings.output)
+            const proof = {
+              tests: [{ id: item.id, title: check.title, steps: check.steps }],
+              recordTest: (_, bytes) => {
+                result.image = archive(root, n.id, bytes)
+              },
+            }
+            try {
+              await capture(
+                root,
+                n.settings.framework,
+                n.fields.path[0],
+                target.width,
+                target.height,
+                proof,
+              )
+              const test = proof.lifecycle?.tests?.[0]
+              result.status = test?.status || 'blocked'
+              result.reason =
+                test?.reason ||
+                (result.status === 'pass'
+                  ? 'Chrome에서 확인했습니다.'
+                  : '검증 결과 없음')
+            } catch (e) {
+              result.status = 'blocked'
+              result.reason = e.message.slice(0, 240)
+            }
+            result.by = 'browser'
+          } else if (['pass', 'fail'].includes(b.manual)) {
+            result.by = 'user'
+            result.status = b.manual
+            result.reason = String(b.reason || '').slice(0, 500)
+          } else throw Error('실행 가능한 테스트 또는 직접 판정을 선택하세요.')
+          if (state(root).nodes.find((x) => x.id === n.id)?.qa.key !== n.qa.key)
+            throw Error('검증 도중 화면이 바뀌었습니다.')
+          event(root, n.id, result)
+        })
+        return send(flow.snapshot())
+      }
+      if (n.qa && b.action === 'approveSkill') {
+        approveSkill(root, b, n, n.settings.framework)
+        return send(flow.snapshot())
+      }
       if (n.qa && ['planPages', 'splitBranch'].includes(b.action)) {
         const result = await flow.exclusive(n.id, () =>
           planOutline(root, current, n, b),
@@ -786,6 +910,17 @@ export function studio(root, port, compose = false) {
           proposal: b.key,
           version: n.qa.key,
         })
+        return send(flow.snapshot())
+      }
+      if (n.qa && b.action === 'deleteRequirement') {
+        const target = n.verification.items.find(
+          (i) => i.id === b.item && i.origin === 'outline',
+        )
+        if (!target || b.confirmed !== true)
+          throw Error('삭제할 요구사항을 확인하세요.')
+        await flow.exclusive(n.id, () =>
+          changeDetail(root, current, n, target, { kind: 'delete' }),
+        )
         return send(flow.snapshot())
       }
       if (n.qa && b.action === 'editRequirement') {
@@ -823,8 +958,16 @@ export function studio(root, port, compose = false) {
         b.action = 'save'
       }
       if (n.qa && b.action === 'saveOutline') {
+        const key = n.outlineDraft?.request
+        const original =
+          key &&
+          history(root, n.id).find(
+            (r) => r.type === 'feedback' && r.key === key,
+          )
+        if (n.outlineDraft && b.execute !== true)
+          throw Error('선택한 항목을 확인한 다음 구현을 요청하세요.')
         const ids = await flow.exclusive(n.id, () =>
-          commitOutline(root, current, n, b),
+          commitOutline(root, current, n, b, original ? { key } : undefined),
         )
         const next = flow.snapshot()
         if (
@@ -833,7 +976,20 @@ export function studio(root, port, compose = false) {
         ) {
           stopPreview()
           flow
-            .start(next.revision, b.allPages === true ? undefined : ids)
+            .start(
+              next.revision,
+              ids,
+              original
+                ? {
+                    key,
+                    page: n.id,
+                    point: original.point,
+                    variant: original.variant,
+                    before: original.before,
+                    kind: original.kind,
+                  }
+                : undefined,
+            )
             .catch(() => {})
           return send(flow.snapshot())
         }
@@ -1108,7 +1264,25 @@ export function studio(root, port, compose = false) {
           clearTimeout(expiry)
           live ??= await preview(root, current.nodes[0].settings.framework)
           expiry = setTimeout(stopPreview, 30 * 60 * 1000)
-          return send({ url: 'http://127.0.0.1:' + live.port + path })
+          const url = new URL(path, 'http://127.0.0.1:' + live.port)
+          const item = n.verification.items.find((i) => i.id === b.item)
+          // Only reuse a tested deep link for this page. Do not replay user actions.
+          if (item?.status === 'pass' && !item.stale) {
+            const step = item.tests
+              ?.flatMap((t) => t.steps || [])
+              .findLast((s) => s[0] === 'url')
+            if (step) {
+              const link = new URL(step[1], url)
+              if (
+                link.origin === url.origin &&
+                link.pathname === url.pathname
+              ) {
+                url.search = link.search
+                url.hash = link.hash
+              }
+            }
+          }
+          return send({ url: url.href })
         } finally {
           context.busy = false
         }
@@ -1264,6 +1438,56 @@ export function studio(root, port, compose = false) {
   )
 }
 
+function changeDetail(root, current, n, item, decision, meta = {}) {
+  if (item.origin !== 'outline' || !n.outline || n.outlineDraft)
+    throw Error('확정된 요구사항에서 수정하세요.')
+  const items = structuredClone(n.outline.items)
+  const key = item.source.slice(n.file.length + 1)
+  const { kind, title, children = [] } = decision
+  let found = 0
+  function visit(list) {
+    for (const row of [...list]) {
+      if (row.key !== key) {
+        visit(row.children)
+        continue
+      }
+      found++
+      if (kind === 'delete') list.splice(list.indexOf(row), 1)
+      else if (kind === 'rename') row.statement = title
+      else if (kind === 'detail')
+        row.children.push(
+          ...children.map(({ statement, expected }) => ({
+            statement,
+            expected,
+            children: [],
+          })),
+        )
+      else throw Error('지원하지 않는 변경입니다.')
+    }
+  }
+  visit(items)
+  if (found !== 1) throw Error('요구사항이 변경됐습니다. 다시 선택하세요.')
+  commitOutline(root, current, n, {
+    key: n.outline.plan,
+    pages: [{ ...n.outline, items }],
+  })
+  event(root, n.id, {
+    ...meta,
+    addedIds:
+      kind === 'detail'
+        ? [...keysFor(readOutline(readFileSync(safe(root, n.file), 'utf8')))]
+            .filter((k) => !keysFor(n.outline).has(k))
+            .map((k) => 'REQ-' + hash(n.id + k).slice(0, 12))
+        : [],
+    type: 'detail-change',
+    kind,
+    item: item.id,
+    previous: item.text,
+    title,
+    added: children,
+  })
+}
+
 export async function submitFeedback(
   root,
   flow,
@@ -1371,6 +1595,91 @@ export async function submitFeedback(
     image: file.image === true || undefined,
     attachment: file.attachment === true || undefined,
   }))
+  if (b.qaItem !== undefined) {
+    const item = n.verification.items.find((i) => i.id === b.qaItem && !i.skill)
+    if (
+      !item ||
+      !n.qa.checks[1].pass ||
+      b.execute !== true ||
+      b.version !== n.qa.key
+    )
+      throw Error('검증할 구현 항목을 다시 선택하세요.')
+    const meta = {
+      item: item.id,
+      itemVersion: item.version,
+      version: n.qa.key,
+      message,
+      point,
+      variant,
+      before: shot?.actual,
+      additions,
+    }
+    const request = event(root, n.id, { ...meta, type: 'qa-request' })
+    let warning, detailKind
+    await flow.exclusive(n.id, async () => {
+      const task = {
+        role: 'plan',
+        purpose: 'qa-case',
+        instruction:
+          planInstruction +
+          '\n' +
+          detailInstruction +
+          '\nClassify testRequest for this exact ID only. Return JSON with items and no files. No code edits.',
+        data: [
+          {
+            id: item.id,
+            text: item.text,
+            expected: item.expected,
+            testRequest: message,
+            materials: plans.map((f) => ({ name: f.name, text: f.text })),
+            point,
+          },
+        ],
+      }
+      const result = await execute(
+        root,
+        n.id,
+        current.revision,
+        undefined,
+        task,
+      )
+      if (state(root).revision !== current.revision)
+        throw Error('테스트 작성 중 파일이 변경되었습니다.')
+      if (result.problem)
+        warning =
+          '자동 정리 실패 · 직접 확인 항목으로 저장했습니다. ' + result.problem
+      else if (plans.some((p) => !p.text))
+        warning =
+          '이미지와 바이너리 파일은 원본만 보관했습니다. 검증 조건을 확인하세요.'
+      const decision = interpretDetail(result.items, item.id, message)
+      detailKind = decision.kind
+      if (detailKind !== 'test') {
+        changeDetail(root, current, n, item, decision, {
+          ...meta,
+          request: request.key,
+        })
+        return
+      }
+      if (decision.fallback && !warning)
+        warning = '분류가 불확실해 직접 확인할 테스트로 기록했습니다.'
+      for (const c of decision.criteria) {
+        event(root, n.id, {
+          ...meta,
+          type: 'qa-case',
+          request: request.key,
+          title: c.title,
+          steps: c.steps,
+        })
+      }
+    })
+    return {
+      state: flow.snapshot(),
+      request: request.key,
+      qaAdded: true,
+      detailKind,
+      warning,
+    }
+  }
   if (b.arrange === true && b.execute === true && n.outlineDraft)
     throw Error('먼저 기존 요구사항 초안을 확인하세요.')
   const arrange =
@@ -1519,6 +1828,8 @@ export async function submitFeedback(
           revision,
           plan: page.outline.plan,
         })
+        if (b.confirmTree)
+          return { state: flow.snapshot(), request: key, duplicate: true }
       } else {
         const proposal = await planOutline(
           root,
@@ -1529,6 +1840,8 @@ export async function submitFeedback(
         )
         if (state(root).revision !== revision)
           throw Error('구체화 중 파일 변경')
+        if (b.confirmTree)
+          return { state: flow.snapshot(), request: key, proposal: true }
         addedPages = commitOutline(
           root,
           next,

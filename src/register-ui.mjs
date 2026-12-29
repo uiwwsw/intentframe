@@ -115,7 +115,7 @@ export function registerUI({ $, el, api, task, render, status, discard }) {
     const drafts = n.drafts
     const uncertain = drafts.filter((d) => d.use === 'raw' && d.question).length
     panel.querySelector('summary').textContent =
-      '요구사항 정리 · ' +
+      '수정할 요구 문장 · ' +
       drafts.length +
       '건' +
       (uncertain ? '　확인할 문장 ' + uncertain + '건' : '')
@@ -123,7 +123,7 @@ export function registerUI({ $, el, api, task, render, status, discard }) {
     wrap.replaceChildren()
     el(
       'p',
-      '원문을 그대로 쓰거나 정리본을 채택하세요. 참고로 보관한 문장은 구현과 검증 대상에서 빠집니다.',
+      '원문은 계속 보관합니다. 구현과 검증에 쓸 문장을 고르세요. 참고로 보관한 문장은 검사에서 제외합니다.',
       wrap,
     )
     const actions = stack(wrap)

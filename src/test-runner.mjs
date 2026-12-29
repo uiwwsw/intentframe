@@ -9,7 +9,14 @@ const arity = {
   reload: 0,
   back: 0,
   offline: 0,
+  value: 2,
+  count: 2,
+  url: 1,
 }
+const COUNT_RE = /^(0|[1-9][0-9]{0,5})$/
+const URL_RE = /^\/[^\0-\x1F\\]*$/ // / 로 시작, 제어문자·역슬래시 금지
+const NO_DOUBLE_SLASH = /^\/(?!\/)/ // // 로 시작하지 않음
+
 export function validSteps(steps) {
   return (
     Array.isArray(steps) &&
@@ -25,14 +32,20 @@ export function validSteps(steps) {
         step
           .slice(1)
           .every(
-            (s) =>
+            (s, i) =>
               typeof s === 'string' &&
               s.trim() &&
               s.length <= 160 &&
-              !s.includes('\0'),
+              !s.includes('\0') &&
+              (step[0] !== 'count' || i !== 1 || COUNT_RE.test(s)) &&
+              (step[0] !== 'url' ||
+                i !== 0 ||
+                (URL_RE.test(s) && NO_DOUBLE_SLASH.test(s))),
           ),
     ) &&
-    ['show', 'appears', 'above', 'disabled'].includes(steps.at(-1)[0])
+    ['show', 'appears', 'above', 'disabled', 'value', 'count', 'url'].includes(
+      steps.at(-1)[0],
+    )
   )
 }
 
@@ -105,6 +118,45 @@ export async function checkSteps(
           second = await text(b).boundingBox()
         if (!first || !second || first.y + first.height > second.y)
           throw Error('요소 순서 불일치')
+      }
+      if (op === 'value') {
+        const el = page.getByLabel(a, { exact: true })
+        let val = await el.inputValue().catch(() => null)
+        const deadline = Date.now() + 3000
+        while (val !== b && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 80))
+          val = await el.inputValue().catch(() => null)
+        }
+        if (val !== b) throw Error('값 불일치')
+      }
+      if (op === 'count') {
+        const expected = Number(b)
+        if (!Number.isInteger(expected) || expected < 0)
+          throw Error('count는 0 이상 정수여야 합니다')
+        let actual = await text(a).count()
+        const deadline = Date.now() + 3000
+        while (actual !== expected && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 80))
+          actual = await text(a).count()
+        }
+        if (actual !== expected) throw Error('개수 불일치')
+      }
+      if (op === 'url') {
+        if (!a.startsWith('/') || a.startsWith('//') || a.includes('\\'))
+          throw Error('url은 로컬 상대 경로만 허용')
+        let current = new URL(page.url())
+        if (current.origin !== origin) throw Error('URL origin 불일치')
+        const deadline = Date.now() + 3000
+        while (
+          current.pathname + current.search + current.hash !== a &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 80))
+          current = new URL(page.url())
+          if (current.origin !== origin) throw Error('URL origin 불일치')
+        }
+        if (current.pathname + current.search + current.hash !== a)
+          throw Error('URL 불일치')
       }
     }
     if (error) throw Error(error)

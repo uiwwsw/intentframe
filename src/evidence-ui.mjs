@@ -3,7 +3,7 @@ export const panel = `
 <div class="feedback">
 <div class="row"><h3><label for="requestText">다음 요구사항</label></h3><small id="basis"></small><button id="composeMore" aria-pressed="false">크게 쓰기</button></div>
 <p id="originNote" hidden></p><div class="composer" id="changeBox"><textarea id="requestText" rows="1" maxlength="4000" aria-label="수정 요청" placeholder="수정할 내용을 적거나 파일을 드래그하세요."></textarea><div id="planQueue"></div>${picker('newPlan', '최대 5개 · 합계 20MB')}</div>
-<div class="row feedbackActions"><div id="deferRequest"><button id="organize">요구사항에 추가</button><button id="note">기록만 남기기</button></div><button id="location" hidden title="선택한 위치 해제"></button><label><input type="checkbox" id="detailFeedback"> AI가 요구사항 구체화하기</label><button class="primary" id="fix" title="요청하기 (Ctrl 또는 ⌘ + Enter)">요청하기</button></div>
+<div class="row feedbackActions"><div id="deferRequest"><button id="organize">요구사항에 추가</button><button id="note">기록만 남기기</button></div><button id="location" hidden title="선택한 위치 해제"></button><button class="primary" id="fix" title="요청하기 (Ctrl 또는 ⌘ + Enter)">요청하기</button><button id="clearDraft" title="작성 중인 초안 삭제" hidden>초안 지우기</button></div>
 <small id="requestHelp"></small><p id="feedbackStatus" role="status"></p>
 </div>
 <div id="historyPanel"><details id="proof"><summary>요청 기록</summary><select id="historyFilter" aria-label="기록 필터"><option value="all">모든 기록</option><option value="changes">요청만 보기</option><option value="pending">보관 중인 요청</option></select><div id="events"></div></details></div>`
@@ -18,12 +18,198 @@ export function evidenceUI({
   status,
   requestStatus,
   preview: showSource,
+  getQa,
 }) {
+  function DB_NAME() {
+    return 'intentframe-drafts'
+  }
+  function DB_VERSION() {
+    return 1
+  }
+  function STORE_NAME() {
+    return 'drafts'
+  }
+
+  function openDB() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME(), DB_VERSION())
+      req.onupgradeneeded = () => {
+        const db = req.result
+        if (!db.objectStoreNames.contains(STORE_NAME())) {
+          db.createObjectStore(STORE_NAME(), { keyPath: 'id' })
+        }
+      }
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
+  }
+
+  async function saveDraft(db, key, data) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME(), 'readwrite')
+      tx.objectStore(STORE_NAME()).put({
+        id: key,
+        ...data,
+        updatedAt: Date.now(),
+      })
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+  }
+
+  async function loadDraft(db, key) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME(), 'readonly')
+      const req = tx.objectStore(STORE_NAME()).get(key)
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
+  }
+
+  async function deleteDraft(db, key) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME(), 'readwrite')
+      tx.objectStore(STORE_NAME()).delete(key)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+  }
+
   let page, variant, shot, point, scope
   const draft = new Map()
   const fileDrafts = new Map()
-  const origins = new Map(),
-    choices = new Map()
+  const origins = new Map()
+  let dbPromise = null
+  let saving = 0,
+    epoch = 0
+  const keyForDraft = () =>
+    JSON.stringify([page.projectKey, scope, page.qa.key])
+  let saveFailed = false
+  let beforeUnloadRegistered = false
+
+  function ensureDB() {
+    if (!dbPromise) dbPromise = openDB()
+    return dbPromise
+  }
+
+  async function persistDraft({ skipFiles = false } = {}) {
+    if (!scope || !page) return
+    const key = keyForDraft()
+    const files = fileDrafts.get(scope) || []
+    const data = {
+      message: $('requestText').value,
+      point,
+      record: shot?.record,
+      files: skipFiles ? [] : files,
+      origin: origins.get(scope)
+        ? {
+            key: origins.get(scope).key,
+            baseVersion: origins.get(scope).baseVersion,
+            revision: origins.get(scope).revision,
+            capture: origins.get(scope).capture,
+            point: origins.get(scope).point,
+          }
+        : null,
+      qaKey: page.qa?.key,
+    }
+    try {
+      saving++
+      epoch++
+      const db = await ensureDB()
+      await saveDraft(db, key, data)
+      saveFailed = false
+    } catch (e) {
+      saveFailed = true
+      $('feedbackStatus').textContent =
+        '브라우저에 초안을 저장할 수 없습니다. 창을 닫기 전에 내용을 복사하세요.'
+    } finally {
+      saving--
+    }
+  }
+
+  async function restoreDraft() {
+    if (!scope || !page) return
+    const key = keyForDraft()
+    try {
+      const db = await ensureDB()
+      const token = epoch
+      const stored = await loadDraft(db, key)
+      if (
+        !stored ||
+        key !== keyForDraft() ||
+        epoch !== token ||
+        draft.has(scope) ||
+        fileDrafts.get(scope)?.length
+      )
+        return
+      if (stored.qaKey && stored.qaKey !== page.qa?.key) {
+        return
+      }
+      $('requestText').value = stored.message || ''
+      draft.set(scope, stored.message || '')
+      mark(
+        shot?.record && shot.record === stored.record ? stored.point : null,
+        false,
+      )
+      if (stored.origin) {
+        origins.set(scope, stored.origin)
+        showOrigin()
+      }
+      if (stored.files?.length) {
+        filesInDraft(stored.files, { skipPersist: true })
+      }
+      updateClearDraftButton()
+    } catch (e) {
+      console.error('초안 복원 실패:', e)
+    }
+  }
+
+  async function clearDraft() {
+    if (!scope || !page) return
+    const key = keyForDraft()
+    try {
+      const db = await ensureDB()
+      await deleteDraft(db, key)
+    } catch (e) {
+      console.error('초안 삭제 실패:', e)
+    }
+  }
+
+  function hasUnsavedDraft() {
+    const msg = $('requestText').value?.trim()
+    const files = fileDrafts.get(scope) || []
+    const hasOrigin = origins.has(scope)
+    const hasPoint = point !== null
+    return msg || files.length > 0 || hasOrigin || hasPoint
+  }
+
+  function updateClearDraftButton() {
+    const btn = $('clearDraft')
+    if (hasUnsavedDraft()) {
+      btn.hidden = false
+    } else {
+      btn.hidden = true
+    }
+  }
+
+  $('clearDraft').onclick = async () => {
+    if (
+      !confirm(
+        '작성 중인 초안(메시지, 첨부 파일, 위치 지정)을 모두 삭제할까요?',
+      )
+    )
+      return
+    $('requestText').value = ''
+    draft.delete(scope)
+    fileDrafts.delete(scope)
+    origins.delete(scope)
+    filesInDraft([], { skipPersist: true })
+    mark(null, false)
+    $('clearDraft').hidden = true
+    $('feedbackStatus').textContent = '초안이 삭제되었습니다.'
+    await clearDraft()
+  }
+
   function expandRequest(active) {
     $('work').classList.toggle('composeMore', active)
     $('composeMore').setAttribute('aria-pressed', String(active))
@@ -33,9 +219,7 @@ export function evidenceUI({
   }
   $('composeMore').onclick = () =>
     expandRequest(!$('work').classList.contains('composeMore'))
-  $('detailFeedback').onchange = () =>
-    choices.set(scope, $('detailFeedback').checked)
-  function filesInDraft(files) {
+  function filesInDraft(files, { skipPersist = false } = {}) {
     const dt = new DataTransfer()
     const box = $('planQueue')
     box.replaceChildren()
@@ -53,12 +237,18 @@ export function evidenceUI({
       const del = el('button', '빼기', row)
       del.setAttribute('aria-label', file.name + ' 빼기')
       del.onclick = () => {
-        if (!$('newPlan').disabled)
-          filesInDraft(files.filter((_, j) => j !== i))
+        if (!$('newPlan').disabled) {
+          const newFiles = files.filter((_, j) => j !== i)
+          filesInDraft(newFiles)
+        }
       }
     })
     $('newPlan').files = dt.files
     fileDrafts.set(scope, files)
+    if (!skipPersist) {
+      persistDraft()
+      updateClearDraftButton()
+    }
   }
   receiveFiles(
     $('changeBox'),
@@ -93,7 +283,7 @@ export function evidenceUI({
           ' / ' +
           s.total.toLocaleString() +
           ' 픽셀'
-  function mark(p) {
+  function mark(p, save = true) {
     point = p
     $('pin').hidden = !p
     $('location').hidden = !p
@@ -104,6 +294,8 @@ export function evidenceUI({
       $('pin').style.left = ((p.x + 0.5) / shot.width) * 100 + '%'
       $('pin').style.top = ((p.y + 0.5) / shot.height) * 100 + '%'
     }
+    if (save) persistDraft()
+    updateClearDraftButton()
   }
   $('location').onclick = () => mark(null)
   $('actual').onclick = (e) => {
@@ -122,7 +314,11 @@ export function evidenceUI({
     $('brief').open = false
     $('requestText').focus({ preventScroll: true })
   }
-  $('requestText').oninput = () => draft.set(scope, $('requestText').value)
+  $('requestText').oninput = () => {
+    draft.set(scope, $('requestText').value)
+    persistDraft()
+    updateClearDraftButton()
+  }
   async function submit(execute, intake = false) {
     const files = Array.from($('newPlan').files)
     if (files.length > 5) throw Error('자료는 최대 5개까지 첨부하세요.')
@@ -166,23 +362,24 @@ export function evidenceUI({
             : '추가 기획서 반영 · ') + additions.map((a) => a.name).join(', ')
         : ''
     if (!message) throw Error('글, 링크 또는 파일을 추가하세요.')
+    const qa = getQa()
+    if (qa && !qa.item) throw Error('먼저 테스트할 항목을 선택하세요.')
     const capture = page.settings.capture !== false
     let captureFailed = false
     if (
       execute &&
+      !qa &&
       !confirm(
         page.settings.agent +
-          '에 요청, 명세, 첨부 자료와 소스를 전송합니다. Codex에는 검증 캡처도 전송합니다. 분석, 구현, 독립 검수와 최대 ' +
-          (page.settings.autoRepair ? page.settings.maxRepairAttempts : 0) +
-          '회 자동 수정에 비용이 발생할 수 있습니다. 계속할까요?',
+          '에 요청과 첨부 자료를 보내 구현할 항목을 정리할까요? 분석 비용이 발생할 수 있습니다.',
       )
     )
       return
     $('feedbackStatus').textContent = execute
-      ? '요청을 기록하고 수정 중입니다…'
+      ? '요청을 정리하고 있습니다…'
       : '기록 중입니다…'
     $('requestText').readOnly = true
-    $('detailFeedback').disabled = $('newPlan').disabled = true
+    $('newPlan').disabled = true
     $('fix').disabled = $('note').disabled = $('organize').disabled = true
     try {
       if (!shot?.record && capture) {
@@ -200,10 +397,16 @@ export function evidenceUI({
           captureFailed = true
         }
       }
+      const currentScope = scope
+      if (qa && captureFailed)
+        throw Error('캡처에 실패했습니다. 작성 중인 내용을 보관합니다.')
       const result = await api('feedback', {
         captureFailed,
+        qaItem: qa?.item,
+        version: page.qa.key,
         originRequest: origins.get(scope)?.key,
-        arrange: execute && $('detailFeedback').checked,
+        arrange: execute,
+        confirmTree: execute,
         kind: additions.some((f) => !f.image)
           ? 'plan'
           : /추가|신규|새로운|\badd\b/i.test(message)
@@ -219,18 +422,15 @@ export function evidenceUI({
         record: shot?.record,
       })
       expandRequest(false)
-      filesInDraft([])
-      origins.delete(scope)
-      choices.delete(scope)
-      $('detailFeedback').checked =
-        page.settings.mode === 'auto' &&
-        page.settings.requirementsMode !== 'manual'
-      showOrigin()
-      draft.delete(scope)
-      fileDrafts.delete(scope)
-      $('requestText').value = ''
-      mark(null)
-      if (execute && !result.warning) {
+      if (scope === currentScope && (!result.warning || result.qaAdded)) {
+        draft.delete(scope)
+        origins.delete(scope)
+        $('requestText').value = ''
+        filesInDraft([], { skipPersist: true })
+        mark(null, false)
+        await clearDraft()
+      }
+      if (execute && !result.warning && !captureFailed) {
         $('qaTools').open = false
         $('brief').open = false
       }
@@ -240,25 +440,44 @@ export function evidenceUI({
         $('intake').open = true
         $('intake').scrollIntoView({ block: 'start' })
       }
-      const label = result.intake
-        ? '원문을 등록했습니다. 정리할 문장과 완료 조건을 검토하세요.'
-        : result.warning
-          ? '요청 기록됨 · ' + result.warning
-          : execute
+      if (result.qaAdded) {
+        $('feedbackStatus').textContent =
+          result.warning ||
+          {
+            rename: '이름을 변경했습니다.',
+            detail:
+              '하위 요구사항을 추가했습니다. 왼쪽에서 구현하기를 누르세요.',
+            test: '테스트를 추가했습니다.',
+          }[result.detailKind]
+      } else if (result.intake) {
+        $('feedbackStatus').textContent = '원문을 등록했습니다.'
+      } else if (result.proposal) {
+        $('outline').open = true
+        $('outline').scrollIntoView({ block: 'start' })
+        $('feedbackStatus').textContent = '구현할 항목을 선택하세요.'
+      } else if (result.duplicate) {
+        $('feedbackStatus').textContent =
+          '이미 정리한 요청입니다. 기존 항목을 선택해 다시 구현하세요.'
+      } else {
+        if (result.warning) {
+          $('feedbackStatus').textContent = '요청 기록됨 · ' + result.warning
+        } else {
+          $('feedbackStatus').textContent = execute
             ? capture
               ? '수정 후 캡처 완료 · 결과를 확인하세요.'
               : '수정 후 검수 기록을 확인하세요.'
             : captureFailed
               ? '기준 화면 캡처 실패 · 요청과 첨부만 보관했습니다. 기록에서 이어서 요청하세요.'
               : '수정 요청을 기록했습니다.'
-      $('feedbackStatus').textContent = label
-      status(label, !!result.warning || captureFailed)
+        }
+      }
+      status($('feedbackStatus').textContent, !!result.warning || captureFailed)
     } catch (e) {
       $('feedbackStatus').textContent = e.message
       throw e
     } finally {
       $('requestText').readOnly = false
-      $('detailFeedback').disabled = $('newPlan').disabled = false
+      $('newPlan').disabled = false
       $('fix').disabled = $('note').disabled = $('organize').disabled = false
     }
   }
@@ -300,6 +519,10 @@ export function evidenceUI({
       })
     }
     const names = {
+      'qa-request': 'QA 테스트 요청',
+      'qa-result': 'QA 결과',
+      'skill-run': '규칙 적용',
+      'skill-approval': '규칙 승인',
       'outline-proposal': 'AI가 제안한 요구사항',
       'outline-saved': '페이지별 요구사항 저장',
       'outline-dismiss': '구성안 닫기',
@@ -513,7 +736,13 @@ export function evidenceUI({
           [
             execution.agent,
             execution.model || execution.requestedModel,
-            execution.applied ? '반영' : '미반영',
+            execution.applied
+              ? '코드 반영'
+              : execution.role === 'plan'
+                ? '요구사항 분석'
+                : execution.role === 'review'
+                  ? '검수'
+                  : '미반영',
             execution.tokens != null ? execution.tokens + ' 토큰' : '',
             execution.cost != null ? '$' + execution.cost : '',
           ]
@@ -698,8 +927,6 @@ export function evidenceUI({
             files.items.add(new File([bytes], item.name))
           }
           filesInDraft(Array.from(files.files))
-          $('detailFeedback').checked = !!r.arrange
-          $('detailFeedback').onchange()
           origins.set(scope, r)
           showOrigin()
           $('requestText').value = r.message
@@ -748,20 +975,36 @@ export function evidenceUI({
     page = node
     variant = design
     $('basis').textContent = '기준 버전 ' + node.qa.key.slice(0, 8)
-    // Keep the unsent draft local to this route and design when a tree edit
-    // changes the version. Capture coordinates still belong to one screenshot.
-    const next = JSON.stringify([node.id, design])
-    if (scope !== next || shot?.record !== q.capture?.record) {
+    const qa = getQa()
+    const next = JSON.stringify([node.id, design, qa?.item ?? null])
+    $('fix').textContent = '보내기'
+    $('fix').title = $('fix').textContent + ' (Ctrl 또는 ⌘ + Enter)'
+    $('requestText').placeholder = qa
+      ? qa.item
+        ? '이 기능의 문제, 테스트 방법, 변경할 내용을 적거나 파일을 첨부하세요.'
+        : '트리에서 검증할 항목을 선택하세요.'
+      : '요구사항을 적거나 이미지와 파일을 드래그하세요.'
+    $('requestText').setAttribute(
+      'aria-label',
+      qa ? '선택한 기능에 요청' : '수정 요청',
+    )
+    $('deferRequest').hidden = !!qa
+    $('requestText').disabled = !!qa && !qa.item
+    $('fix').disabled = !!qa && !qa.item
+    const isRestoring = scope === next && shot?.record === q.capture?.record
+    if (!isRestoring) {
+      epoch++
       scope = next
-      filesInDraft(fileDrafts.get(scope) || [])
-      $('detailFeedback').checked =
-        choices.get(scope) ??
-        (page.settings.mode === 'auto' &&
-          page.settings.requirementsMode !== 'manual' &&
-          (page.implemented || page.existing || !!page.outline))
-      mark(null)
+      shot = q.capture
+      mark(null, false)
+      const prevFiles = fileDrafts.get(scope) || []
+      filesInDraft(prevFiles, { skipPersist: true })
       $('requestText').value = draft.get(scope) || ''
       $('feedbackStatus').textContent = ''
+      await restoreDraft()
+      if (fileDrafts.get(scope)?.length) {
+        persistDraft()
+      }
     }
     shot = q.capture
     showOrigin()
@@ -779,5 +1022,21 @@ export function evidenceUI({
         ? '진입 · 이탈 · 재진입 통과'
         : '렌더링 확인 필요'
     if ($('proof').open) await list()
+
+    if (!beforeUnloadRegistered) {
+      beforeUnloadRegistered = true
+      window.addEventListener('beforeunload', (e) => {
+        if ((saving || saveFailed) && hasUnsavedDraft()) {
+          e.preventDefault()
+          if (saveFailed) {
+            e.returnValue =
+              '초안 저장에 실패했습니다. 페이지를 떠나면 작성 중인 내용이 손실될 수 있습니다.'
+          } else {
+            e.returnValue =
+              '작성 중인 초안이 있습니다. 페이지를 떠나면 내용이 손실됩니다.'
+          }
+        }
+      })
+    }
   }
 }

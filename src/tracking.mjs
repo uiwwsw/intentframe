@@ -26,11 +26,27 @@ export function candidates(root, page, items, rows) {
   return found
 }
 
+import { decisions } from './skills.mjs'
 export function timeline(rows, id) {
+  const applied = decisions(rows).filter((d) => d.requirementId === id)
   const list = []
   const records = new Map(rows.map((r) => [r.key, r]))
   for (const r of rows) {
     const base = { at: r.at, key: r.key, version: r.version, type: r.type }
+    if (r.type === 'skill-run')
+      for (const detail of applied.filter((d) => d.runId === r.key))
+        list.push({
+          ...base,
+          ...detail,
+          message:
+            detail.skillId +
+            ' v' +
+            detail.skillVersion +
+            ' · ' +
+            detail.decision +
+            ' · ' +
+            detail.outcome,
+        })
     const change = r.changes?.find?.((c) => c.id === id)
     if (r.type === 'requirements' && change) list.push({ ...base, change })
     if (r.type === 'decision' && r.item === id)
@@ -84,6 +100,7 @@ export function track(
   if (plan?.type === 'outline-proposal' && plan.version === page.qa.key)
     page.outlineDraft = {
       pages: plan.pages,
+      request: plan.request,
       key: plan.key,
       revision: plan.revision,
     }
@@ -136,6 +153,10 @@ export function track(
           def.version,
           def.text,
           def.expected,
+          def.skill?.digest,
+          input.items
+            .filter((i) => i.requirementId === def.id)
+            .map((i) => i.skill?.digest),
           same ? frozen.criteria : null,
           tests,
         ]),
