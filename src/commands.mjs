@@ -4,9 +4,21 @@ import { timeline, reportFor } from './tracking.mjs'
 import { basename, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { randomUUID } from 'node:crypto'
-import { readFileSync, writeFileSync, renameSync, statSync } from 'node:fs'
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  statSync,
+} from 'node:fs'
 import { safe } from './guard.mjs'
-import { checkAgent, doctor, installed } from './local-cli.mjs'
+import {
+  checkAgent,
+  doctor,
+  installed,
+  installCodex,
+  loginCodex,
+} from './local-cli.mjs'
 import { setupPlan, setup } from './projects.mjs'
 import { setAgent, readDocument, loadProject } from './config.mjs'
 import { workflow } from './flow.mjs'
@@ -30,6 +42,7 @@ export const localCommands = [
   'fix',
   'add',
   'doctor',
+  'login',
   'agent',
   'status',
   'pause',
@@ -68,6 +81,7 @@ export async function command(root, cmd, target, v) {
       'history',
       'versions',
       'doctor',
+      'login',
       'add',
       'fix',
       'verify',
@@ -77,14 +91,45 @@ export async function command(root, cmd, target, v) {
     ].includes(cmd)
   )
     throw Error('명령 인수를 확인하세요.')
+  if (cmd === 'login') {
+    if (target !== 'codex') throw Error('intent login codex 를 사용하세요.')
+    return loginCodex(root)
+  }
   if (cmd === 'doctor') {
-    const list = await doctor(root, target)
-    if (target && (!list[0].installed || list[0].auth === 'login'))
+    const list = v.install
+      ? await installCodex(root)
+      : await doctor(root, target)
+    if (
+      target &&
+      (!list[0].usable ||
+        list[0].auth === 'login' ||
+        (target === 'codex' && list[0].auth !== 'ready'))
+    )
       process.exitCode = 1
+    if (target && existsSync(safe(root, 'intent.md'))) {
+      const configured = loadProject(root).settings.agent
+      if (configured !== target) {
+        list[0].projectAgent = configured
+        list[0].warning =
+          '현재 프로젝트는 ' +
+          configured +
+          '를 사용합니다. 전환하려면 npx intent agent ' +
+          target +
+          ' 실행 후 저장한 설정을 확인하세요.'
+      }
+    }
     if (v.json) return print(list)
     for (const row of list)
       console.log(
-        [row.id, row.name, row.label, row.auth !== 'ready' && row.login]
+        [
+          row.id,
+          row.name,
+          row.label,
+          row.canInstall
+            ? 'npx intent doctor codex --install'
+            : row.usable && row.auth !== 'ready' && row.login,
+          row.warning,
+        ]
           .filter(Boolean)
           .join(' · '),
       )

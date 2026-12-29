@@ -5,6 +5,12 @@ export function cliFailure(result) {
   const output =
     String(stderr || '').slice(-4096) + ' ' + String(stdout || '').slice(-4096)
 
+  if (['CLI_START', 'EACCES', 'ENOEXEC'].includes(code))
+    return {
+      code: 'launch',
+      message:
+        '실행 파일을 찾았지만 시작하지 못했습니다. 실행 권한, Node.js와 임시 폴더를 확인하세요.',
+    }
   if (code === 'ENOENT') {
     return {
       code: 'missing',

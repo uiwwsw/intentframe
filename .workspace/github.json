@@ -1,5 +1,5 @@
 {
-  "description": "Turn text, links and files into editable Markdown trees. Build locally with SQLite or IndexedDB and compare Chrome checks across versions.",
+  "description": "Harness engineering studio for local coding agents. Set up Codex, organize requirements in Markdown and rerun Chrome checks after automatic fixes.",
   "homepage": "https://intentframe-studio.vercel.app/",
   "topics": [
     "harness-engineering",

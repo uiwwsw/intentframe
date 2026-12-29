@@ -28,6 +28,7 @@ async function main() {
   } = parseArgs({
     allowPositionals: true,
     options: {
+      install: { type: 'boolean' },
       markdown: { type: 'boolean' },
       unverified: { type: 'boolean' },
       failed: { type: 'boolean' },
@@ -54,11 +55,13 @@ async function main() {
     },
   })
   const cmd = raw === 'qa' ? 'test' : raw
+  if (v.install && (cmd !== 'doctor' || target !== 'codex'))
+    throw Error('intent doctor codex --install 을 사용하세요.')
   if (v.brief !== undefined && cmd !== 'init')
     throw Error('Use --brief with init')
   if (v.help || !cmd)
     return console.log(
-      'intent init [--brief <requirement>] [--database auto|sqlite|indexeddb|none] [--infrastructure auto|local|static] | migrate --accept [--agent <cli>] | doctor [cli] | agent [cli] | requirements | refine [page] | report [--markdown] | status [--unverified|--failed|--remaining] | verify REQ-id | implement|fix REQ-id[,REQ-id] [--execute] | history REQ-id | run [--execute] | pause | resume [--execute] | fix|add [message] [--page id] [--plan file] [--from key] [--execute] | history [id] | versions [id] | qa [id] | mcp-config | mcp [--project path] | test [id] | handoff <id> [--evidence] | restore <id> --accept | upgrade [--accept] | studio | run <id> [--execute] | usage | dev [--port N] | preview | generate | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
+      'intent init [--brief <requirement>] [--database auto|sqlite|indexeddb|none] [--infrastructure auto|local|static] | migrate --accept [--agent <cli>] | doctor [cli] [--install] | login codex | agent [cli] | requirements | refine [page] | report [--markdown] | status [--unverified|--failed|--remaining] | verify REQ-id | implement|fix REQ-id[,REQ-id] [--execute] | history REQ-id | run [--execute] | pause | resume [--execute] | fix|add [message] [--page id] [--plan file] [--from key] [--execute] | history [id] | versions [id] | qa [id] | mcp-config | mcp [--project path] | test [id] | handoff <id> [--evidence] | restore <id> --accept | upgrade [--accept] | studio | run <id> [--execute] | usage | dev [--port N] | preview | generate | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
     )
   if ((v.page || v.from || v.plan) && !['fix', 'add'].includes(cmd))
     throw Error('Invalid arguments. See intent --help')

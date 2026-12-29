@@ -175,8 +175,7 @@ export async function prepareContract(
 ) {
   const { items, key } = contractInput(root, project, node)
   const previous = readContract(root, node.id)
-  if (previous?.key === key && (!previous.localOnly || localOnly))
-    return previous
+  const same = previous?.key === key
   const tests = []
   const settings = node.settings
   const goal = hash(
@@ -186,7 +185,19 @@ export async function prepareContract(
   const auto =
     settings.mode === 'auto' &&
     settings.generateTests &&
+    settings.functionalTest &&
     settings.requirementsMode === 'auto'
+  const eligible = (i) =>
+    !i.manual && !['design', 'policy', 'delivery'].includes(i.origin)
+  const incomplete = (i, list) =>
+    eligible(i) &&
+    (!list.some((t) => t.id === i.id) || i.criteria?.some((c) => c.manual))
+  const retry = auto && !localOnly && settings.retry > 0
+  if (
+    same &&
+    (!retry || !previous.items.some((i) => incomplete(i, previous.tests)))
+  )
+    return previous
   for (const item of items) {
     const direct = explicitSteps(item.expected || item.text)
     if (direct && validSteps(direct)) {
@@ -206,38 +217,64 @@ export async function prepareContract(
     // Preserve checks attached to unchanged, still-active source requirements.
     const prior = previous?.items.find((x) => x.id === item.id)
     if (
-      settings.regressionTest &&
-      previous?.goal === goal &&
+      (same || (settings.regressionTest && previous?.goal === goal)) &&
       prior?.text === item.text &&
       prior.expected === item.expected &&
-      prior?.criteria?.length
+      (prior?.criteria?.length || same)
     ) {
-      item.criteria = prior.criteria
+      if (prior.criteria) item.criteria = structuredClone(prior.criteria)
       tests.push(...previous.tests.filter((t) => t.id === item.id))
     } else todo.push(item)
   }
   for (let i = 0; !localOnly && i < todo.length; i += 20) {
     const batch = todo.slice(i, i + 20)
+    await generate(batch, false)
+  }
+  if (retry) {
+    const missing = items.filter((i) => incomplete(i, tests))
+    for (let i = 0; i < missing.length; i += 20)
+      await generate(missing.slice(i, i + 20), true)
+  }
+  async function generate(batch, repair) {
     const answer = await ask({
       role: 'plan',
       data: batch,
-      instruction: planInstruction,
+      instruction:
+        planInstruction +
+        (repair
+          ? ' The last plan lacked runnable checks. Return only missing criteria. Preserve each manual title exactly when present. For observable features, supply a runnable user journey ending in a visible result. Never substitute a heading for a behavior. Leave unobservable assertions manual.'
+          : ''),
     })
     for (const item of batch) {
       const matches = answer.filter((x) => x?.id === item.id)
       const criteria = matches.length === 1 && matches[0].criteria
       if (!Array.isArray(criteria) || !criteria.length || criteria.length > 12)
         continue
-      item.criteria = criteria.map((c) => {
-        const title =
-          typeof c?.title === 'string' && c.title.trim()
-            ? c.title.slice(0, 240)
-            : null
-        if (!title || !validSteps(c.steps))
-          return { title: title || '판단 근거 필요', manual: true }
-        tests.push({ id: item.id, title, steps: c.steps })
-        return { title }
-      })
+      const pending = item.criteria?.filter((c) => c.manual)
+      const proposed = criteria
+        .map((c) => {
+          const title =
+            typeof c?.title === 'string' && c.title.trim()
+              ? c.title.slice(0, 240)
+              : null
+          if (
+            pending?.length &&
+            !pending.some((criterion) => criterion.title === title)
+          )
+            return null
+          if (!title || !validSteps(c.steps))
+            return { title: title || '판단 근거 필요', manual: true }
+          tests.push({ id: item.id, title, steps: c.steps })
+          return { title }
+        })
+        .filter(Boolean)
+      if (!pending?.length) item.criteria = proposed
+      else
+        item.criteria = item.criteria.map((c) =>
+          c.manual
+            ? (proposed.find((x) => x.title === c.title && !x.manual) ?? c)
+            : c,
+        )
     }
   }
   if (tests.length > 120)

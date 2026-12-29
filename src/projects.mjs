@@ -233,7 +233,7 @@ export function goalFields(root = process.cwd(), existing = false) {
   return (
     '<div id="goal"><label for="projectAgent">프로젝트 AI CLI</label><select id="projectAgent" aria-describedby="agentHint">' +
     options +
-    '</select><small id="agentHint">이 컴퓨터의 CLI 로그인을 사용합니다. API 키를 입력할 필요가 없습니다.</small><button type="button" id="checkAgent">CLI 연결 확인</button><label for="output">최종 결과물</label><select id="output" aria-describedby="outputHint">' +
+    '</select><small id="agentHint">이 컴퓨터의 CLI 로그인을 사용합니다. API 키를 입력할 필요가 없습니다.</small><button type="button" id="checkAgent">CLI 연결 확인</button><button type="button" id="installCodex" hidden>Codex 설치</button><label for="output">최종 결과물</label><select id="output" aria-describedby="outputHint">' +
     Object.entries(targets)
       .map(
         ([value, t]) =>
@@ -293,7 +293,7 @@ export function welcome(plan, nonce, root) {
        '</button>'
  }
  <p role="status"></p></article></main>
- <script nonce="${nonce}">const output=document.getElementById('output');if(output)output.onchange=()=>document.getElementById('outputHint').textContent=output.selectedOptions[0].dataset.hint;const button=document.getElementById('startProject');if(button)(${setupDoctor.toString()})('${nonce}');if(button)button.onclick=async()=>{button.disabled=true;try{const data={action:'setup',goal:{agent:document.getElementById('projectAgent').value,output:output.value,purpose:document.getElementById('purpose').value,database:document.getElementById('database').value,infrastructure:document.getElementById('infrastructure').value},signature:'${signature}'};if(${!!drafts}){data.drafts={};document.querySelectorAll('textarea').forEach(t=>data.drafts[t.name]=t.value)}const response=await fetch('/api',{method:'POST',headers:{'X-Studio':'${nonce}'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.error);location.replace('/?edit')}catch(e){document.querySelector('[role=status]').textContent=e.message;button.disabled=false}}</script></html>`
+ <script nonce="${nonce}">const output=document.getElementById('output');if(output)output.onchange=()=>document.getElementById('outputHint').textContent=output.selectedOptions[0].dataset.hint;const button=document.getElementById('startProject');if(button)(${cliButtons.toString()})('${nonce}');if(button)(${setupDoctor.toString()})('${nonce}');if(button)button.onclick=async()=>{button.disabled=true;try{const data={action:'setup',goal:{agent:document.getElementById('projectAgent').value,output:output.value,purpose:document.getElementById('purpose').value,database:document.getElementById('database').value,infrastructure:document.getElementById('infrastructure').value},signature:'${signature}'};if(${!!drafts}){data.drafts={};document.querySelectorAll('textarea').forEach(t=>data.drafts[t.name]=t.value)}const response=await fetch('/api',{method:'POST',headers:{'X-Studio':'${nonce}'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.error);location.replace('/?edit')}catch(e){document.querySelector('[role=status]').textContent=e.message;button.disabled=false}}</script></html>`
 }
 
 function setupDoctor(token) {
@@ -313,30 +313,78 @@ function setupDoctor(token) {
     }[driver]
   }
   const agent = document.getElementById('projectAgent'),
-    check = document.getElementById('checkAgent'),
     hint = document.getElementById('agentHint')
   agent.onchange = () =>
     (hint.textContent =
       agent.value === 'custom'
         ? 'INTENTFRAME_CUSTOM_CLI에 신뢰할 수 있는 실행 파일의 절대 경로를 지정하세요.'
         : '로컬 CLI에서 로그인하세요. API 키를 입력할 필요가 없습니다.')
-  check.onclick = async () => {
-    check.disabled = agent.disabled = true
+  agent.onchange()
+}
+
+export function cliButtons(token) {
+  const agent = document.getElementById('projectAgent'),
+    check = document.getElementById('checkAgent'),
+    install = document.getElementById('installCodex'),
+    hint = document.getElementById('agentHint')
+  const sync = () => {
+    install.hidden =
+      agent.value !== 'codex' ||
+      agent.selectedOptions[0]?.dataset.installed === 'true'
+    if (!install.hidden)
+      hint.textContent =
+        'Codex를 찾지 못했습니다. 설치 후 로그인하면 바로 사용할 수 있습니다.'
+  }
+  agent.addEventListener('change', () => queueMicrotask(sync))
+  sync()
+  async function diagnose(setup) {
+    if (
+      setup &&
+      !confirm(
+        '공식 npm 패키지 @openai/codex를 사용자 폴더에 설치할까요? 프로젝트 파일은 변경하지 않습니다.',
+      )
+    )
+      return
+    check.disabled = agent.disabled = install.disabled = true
+    hint.textContent = setup
+      ? '사용자 폴더에 Codex 설치 중…'
+      : 'CLI 실행과 로그인 확인 중…'
     try {
       const res = await fetch('/api', {
         method: 'POST',
-        headers: { 'X-Studio': token },
-        body: JSON.stringify({ action: 'doctor', agent: agent.value }),
+        headers: { 'X-Studio': token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: setup ? 'installCodex' : 'doctor',
+          execute: setup,
+          agent: agent.value,
+        }),
       })
-      if (!res.ok) throw Error('CLI 상태를 확인하지 못했습니다.')
-      const [r] = await res.json()
-      hint.textContent = [r.name, r.label, r.auth !== 'ready' && r.login]
+      const result = await res.json()
+      if (!res.ok)
+        throw Error(result.error || 'CLI 상태를 확인하지 못했습니다.')
+      const [r] = result
+      const opt = agent.selectedOptions[0]
+      if (r.id !== agent.value) return
+      opt.dataset.installed = String(r.installed)
+      opt.textContent = r.name + ' · ' + (r.installed ? '설치됨' : '미설치')
+      install.hidden = !r.canInstall
+      hint.textContent = [
+        r.name,
+        r.label,
+        r.canInstall
+          ? '아래에서 설치할 수 있습니다.'
+          : r.usable && r.auth !== 'ready' && r.login
+            ? '터미널에서 ' + r.login + ' 실행 후 다시 확인하세요.'
+            : '',
+      ]
         .filter(Boolean)
         .join(' · ')
     } catch (e) {
       hint.textContent = e.message
     } finally {
-      check.disabled = agent.disabled = false
+      check.disabled = agent.disabled = install.disabled = false
     }
   }
+  check.onclick = () => diagnose(false)
+  install.onclick = () => diagnose(true)
 }
