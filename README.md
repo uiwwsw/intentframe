@@ -67,9 +67,9 @@ The CLI handles authentication. Studio does not ask for your API key. Running an
 
 1. **Keep the original.** Enter text or a link under **요청 원본**. Drop or paste files, even without text. Links are stored as addresses. Studio does not automatically read remote pages or PDF contents. Attach PNG, JPEG or WebP files for design comparison.
 2. **Choose the scope.** Enable **AI가 요구사항 구체화하기** to break a request into pages and observable conditions. Connected existing screens stay within the current page. Leave it off to implement the request as written while keeping the original and verification records.
-3. **Edit the tree.** Move requirements, split a broad item or edit, add and remove individual conditions. Parent counts include the parent's own check and each descendant exactly once. **구성 저장** saves the brief. **저장 후 구현** also requests implementation.
+3. **Edit the tree.** Select a row, choose **요구사항 수정**, and edit the requirement or its expected result in the composer. **변경 저장** updates just that item and preserves the original. Move requirements, split a broad item or edit, add and remove individual conditions. Parent counts include the parent's own check and each descendant exactly once. **구성 저장** saves the brief. **저장 후 구현** also requests implementation.
 4. **Use the result.** Start with **구현하기**. Interact with the app inside Studio or open it separately with **브라우저에서 열기**. Resume interrupted work with **이어서 구현** to skip pages whose completed records still match.
-5. **Request a change in context.** Under **무엇을 변경할까요?**, type a correction or attach a revised brief. Mark a location on a capture when useful. Request history links the starting version, original request, resulting changes and available evidence. Advanced mode can record a request without executing it.
+5. **Request a change in context.** Under **다음 요구사항**, type a correction or attach a revised brief. Use **크게 쓰기** to expand the composer. Automatic planning can add new pages when a follow-up needs them. Mark a location on a capture when useful. Request history links the starting version, original request, resulting changes and available evidence. Advanced mode can record a request without executing it.
 
 ## Read the results
 

@@ -27,8 +27,7 @@ function context(current, n) {
   const occupied = current.nodes
     .filter((p) => p.qa && p.id !== n.id)
     .map((p) => p.fields.path[0])
-  const singlePage =
-    n.existing || n.settings.framework === 'custom' || !!n.outline
+  const singlePage = n.existing || n.settings.framework === 'custom'
   return { anchor, occupied, singlePage }
 }
 function validate(current, n, pages, save = false) {
@@ -95,7 +94,7 @@ export async function planOutline(root, current, n, b, followup) {
   const data = {
     anchor,
     occupied,
-    singlePage: !!followup || singlePage,
+    singlePage,
     sources,
   }
   if (followup && !sources.length)
@@ -171,15 +170,13 @@ export async function planOutline(root, current, n, b, followup) {
     return { items }
   }
   const pages = validate(current, n, result.items)
-  if (followup && pages.length !== 1)
-    throw Error('수정 요청은 현재 페이지에서만 구체화할 수 있습니다.')
   if (n.outline) {
-    const primary = pages[0]
+    const primary = pages.find((page) => page.path === anchor)
     primary.title = n.outline.title
     primary.items = appendBranches(
       n.outline.items,
       primary.items,
-      result.items[0].items,
+      result.items[pages.indexOf(primary)].items,
     )
     validate(current, n, pages, true)
   }
@@ -293,7 +290,15 @@ export function commitOutline(root, current, n, b, followup) {
                 decisionKey,
               }))
           : undefined,
-      addedItems: followup ? additionsSince(pages[0], n.outline) : undefined,
+      addedItems: followup
+        ? additionsSince(
+            pages.find(
+              (p) =>
+                p.path === (t.primary ? anchor : t.id.slice('routes'.length)),
+            ),
+            t.primary ? n.outline : undefined,
+          )
+        : undefined,
       plan,
       pages: t.primary
         ? pages

@@ -8,6 +8,7 @@ export function mountTree({
   drawVersionHistory,
   diffVersions,
   edit,
+  editItem,
   toggleMode,
   requestChange,
   preview,
@@ -95,7 +96,19 @@ export function mountTree({
     })
     log.setAttribute('aria-pressed', String(comparing))
     log.disabled = running
-    const editButton = button(header, '편집', () => edit(originals))
+    const editable = (item) =>
+      item &&
+      !page.outlineDraft &&
+      (['outline', 'detail'].includes(item.origin) ||
+        page.drafts?.some((d) => d.id === item.id))
+    const selected = page.verification.items.find((i) => i.id === active)
+    const editButton = button(header, '편집', () =>
+      !originals && editable(selected) ? editItem(selected) : edit(originals),
+    )
+    editButton.title =
+      !originals && editable(selected)
+        ? '선택한 요구사항 수정'
+        : '전체 구조 편집'
     editButton.disabled = running
     editButton.hidden = comparing
     editButton.id = 'editTree'
@@ -309,6 +322,12 @@ export function mountTree({
         )
         b.title = test.title
         b.disabled = running
+      }
+      if (editable(item)) {
+        const change = button(actions, '요구사항 수정', () => editItem(item))
+        change.className = 'primary'
+        change.id = 'editRequirement'
+        change.disabled = running
       }
       button(actions, '수정 요청', () => requestChange(item)).disabled = running
       button(actions, advanced ? '기본 모드' : '고급 모드', toggleMode)

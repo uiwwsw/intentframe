@@ -21,8 +21,12 @@ const p=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 const login={statement:'예약을 신청한다',expected:'예약 폼 표시',children:[{statement:'인원 선택',expected:'인원 선택 표시'},{statement:'예약 취소',expected:'취소 안내'}]}
 const help={statement:'도움말 열기',expected:'도움말 표시'}
 let result
-if(p.task.startsWith('Plan pages')&&p.verification[0].sources.some(s=>s.text==='좌석 색을 바꿔줘')){
- if(p.verification[0].sources.length!==1||!p.verification[0].singlePage)process.exit(9)
+if(p.task.startsWith('Plan pages')&&p.verification[0].sources.some(s=>s.text==='주문 내역 페이지도 추가해줘')){
+ if(p.verification[0].singlePage || !p.verification[0].occupied.includes('/help'))process.exit(31)
+ result={items:[{path:'/orders',title:'주문 내역',items:[{statement:'주문 내역 조회',expected:'내 주문 목록 표시'}]},{path:'/',title:'예약',items:[{statement:'주문 내역 링크',expected:'목록으로 이동'}]}]}
+}
+else if(p.task.startsWith('Plan pages')&&p.verification[0].sources.some(s=>s.text==='좌석 색을 바꿔줘')){
+ if(p.verification[0].sources.length!==1||p.verification[0].singlePage)process.exit(9)
  result={items:[{path:'/',title:'예약',items:[{statement:'좌석 색상 변경',expected:'파란 좌석 표시'}]}]}
 }
 else if(p.task.startsWith('Plan pages')&&p.verification[0].existing){
@@ -32,7 +36,7 @@ else if(p.task.startsWith('Plan pages')&&p.verification[0].existing){
 else if(p.task.startsWith('Plan pages'))result={items:[{path:'/',title:'예약',items:[login]},{path:'/help',title:'도움말',items:[help]}]}
 else if(p.task.startsWith('Split the selected'))result={items:[{statement:'인원 수 조절',expected:'인원 수 입력란이 보인다'}]}
 else if(p.role==='implement'){
- if(p.outline&&p.outline.pages.length!==2)process.exit(5)
+ if(p.outline&&![2,3].includes(p.outline.pages.length))process.exit(5)
  if(!p.outline&&(!p.implementationScope||p.verification.items.some(i=>i.origin==='outline')))process.exit(6)
  result={files:Object.fromEntries(Object.entries(p.files).map(([file,text])=>[file,text||'<main>도움말</main>']))}
 }else result={items:p.verification.map(i=>({id:i.id,status:'pass',reason:'test double',criteria:[]}))}
@@ -305,6 +309,59 @@ try {
         r.request === retry.find((r) => r.type === 'feedback').key,
     ),
   )
+  await loc('#requestText').fill('주문 내역 페이지도 추가해줘')
+  await loc('#detailFeedback').check()
+  await loc('#fix').click()
+  await page.waitForFunction(() =>
+    document.querySelector('#tree').innerText.includes('주문 내역'),
+  )
+  await loc('#feedbackStatus')
+    .filter({ hasText: /수정 후/ })
+    .waitFor({ timeout: 45000 })
+  assert.ok(existsSync(join(root, '.intentframe/app/src/orders/index.html')))
+  assert.ok(
+    readFileSync(join(root, 'routes/orders/page.md'), 'utf8').includes(
+      '주문 내역 조회',
+    ),
+  )
+  assert.deepEqual(read().outline.items.slice(0, -1), accepted.items)
+  await loc('#requestText').fill('보존할 다음 요청')
+  await loc('#newPlan').setInputFiles({
+    name: 'draft.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('draft'),
+  })
+  const previous = read().outline
+  const expected = structuredClone(previous)
+  const first = expected.items[0].children[0]
+  await rail
+    .locator('.reqSelect')
+    .filter({ hasText: first.statement })
+    .first()
+    .click()
+  await loc('#editRequirement').click()
+  assert.equal(await loc('#request').inputValue(), first.statement)
+  assert.equal(await loc('textarea:visible').count(), 1)
+  await loc('#request').fill('저장하지 않을 내용')
+  await loc('#cancelItem').click()
+  assert.deepEqual(read().outline, previous)
+  await loc('#editTree').click()
+  first.statement = '인원은 네 명까지 변경'
+  first.expected = '4명 초과 입력 불가'
+  await loc('#request').fill(first.statement)
+  await loc('#singleEdit [data-field=expected]').click()
+  await loc('#request').fill(first.expected)
+  await loc('#saveItem').click()
+  await rail.getByText(first.statement, { exact: true }).waitFor()
+  assert.equal(await loc('#requestText').inputValue(), '보존할 다음 요청')
+  assert.equal(
+    await loc('#newPlan').evaluate((input) => input.files[0]?.name),
+    'draft.md',
+  )
+  assert.deepEqual(read().outline, expected)
+  assert.ok(read().text.includes(seed))
+  await page.reload()
+  await rail.getByText(first.statement, { exact: true }).waitFor()
   assert.deepEqual(errors, [])
   console.log('Outline smoke passed')
 } catch (e) {

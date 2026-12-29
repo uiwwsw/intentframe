@@ -33,6 +33,7 @@ import { hash, safe, lockFile } from './guard.mjs'
 import { targetFor } from './targets.mjs'
 import { setAgent, setGoal, patch, readDocument } from './config.mjs'
 import { progress, saveQA, capture, preview } from './qa.mjs'
+import { reviseBranch } from './outline.mjs'
 import { cliRuntime, stopCli } from './cli-runtime.mjs'
 import { usage, runAgent } from './agent.mjs'
 import { archive, brief, event, history, evidence } from './history.mjs'
@@ -773,6 +774,40 @@ export function studio(root, port, compose = false) {
         })
         return send(flow.snapshot())
       }
+      if (n.qa && b.action === 'editRequirement') {
+        const item = n.verification.items.find((row) => row.id === b.item)
+        if (!item || n.outlineDraft)
+          throw Error('편집할 요구사항을 다시 선택하세요.')
+        const { statement, expected } = b
+        if (item.origin === 'outline') {
+          const key = item.source.slice(n.file.length + 1)
+          const items = reviseBranch(n.outline.items, key, statement, expected)
+          await flow.exclusive(n.id, () =>
+            commitOutline(root, current, n, {
+              key: n.outline.plan,
+              pages: [{ ...n.outline, items }],
+            }),
+          )
+          return send(flow.snapshot())
+        }
+        if (item.origin === 'detail') {
+          const groups = structuredClone(n.checklist)
+          const rows = groups
+            .filter((g) => g.source === item.parent)
+            .flatMap((g) => g.items)
+            .filter((i) => i.selected && i.statement === item.text)
+          if (rows.length !== 1) throw Error('상세 조건이 변경됐습니다.')
+          Object.assign(rows[0], { statement, expected })
+          b.text = applyChoices(n, n.proposal?.key || '', groups)
+        } else {
+          const draft = n.drafts.find((d) => d.id === item.id)
+          if (!draft) throw Error('원문에서 관리하는 항목입니다.')
+          b.text = saveIntake(n.text, n.drafts, [
+            { key: draft.key, use: 'accept', statement, expected },
+          ])
+        }
+        b.action = 'save'
+      }
       if (n.qa && b.action === 'saveOutline') {
         const ids = await flow.exclusive(n.id, () =>
           commitOutline(root, current, n, b),
@@ -1338,6 +1373,7 @@ export async function submitFeedback(
   try {
     const { key, width, height } = request
     let revision = current.revision
+    let addedPages = []
     if (b.updateBrief === true) {
       const lines = (
         plans.length &&
@@ -1459,7 +1495,7 @@ export async function submitFeedback(
         )
         if (state(root).revision !== revision)
           throw Error('구체화 중 파일 변경')
-        commitOutline(
+        addedPages = commitOutline(
           root,
           next,
           { ...page, outlineDraft: proposal },
@@ -1492,11 +1528,31 @@ export async function submitFeedback(
       { single: b.updateBrief !== true },
     )
     if (result.problem) throw Error(result.problem)
+    let latestRevision = result.revision
+    for (const id of addedPages.filter((id) => id !== n.id)) {
+      const child = await implement(root, id, latestRevision, {
+        key,
+        kind: 'feature',
+      })
+      if (child.problem) throw Error(child.problem)
+      latestRevision = child.revision
+      result.failures.push(
+        ...child.failures.map((failure) => id + ' · ' + failure),
+      )
+      event(root, id, {
+        type: 'result',
+        version: child.version,
+        request: key,
+        revision: latestRevision,
+        failures: child.failures,
+      })
+    }
     event(root, n.id, {
       type: 'result',
+      addedPages: addedPages.filter((id) => id !== n.id),
       version: result.version,
       request: key,
-      revision: result.revision,
+      revision: latestRevision,
       failures: result.failures,
     })
     return {
