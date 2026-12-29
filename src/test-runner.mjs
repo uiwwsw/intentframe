@@ -36,7 +36,14 @@ export function validSteps(steps) {
   )
 }
 
-export async function checkSteps(browser, target, viewport, steps, record) {
+export async function checkSteps(
+  browser,
+  target,
+  viewport,
+  steps,
+  record,
+  isolatedStore = false,
+) {
   if (!validSteps(steps)) throw Error('지원하지 않는 검증 명령')
   const page = await browser.newPage({
     viewport,
@@ -55,7 +62,10 @@ export async function checkSteps(browser, target, viewport, steps, record) {
       const r = route.request()
       if (
         new URL(r.url()).origin === origin &&
-        ['GET', 'HEAD'].includes(r.method())
+        (['GET', 'HEAD'].includes(r.method()) ||
+          (isolatedStore &&
+            r.method() === 'POST' &&
+            r.url() === origin + '/__intentframe/store'))
       )
         return route.continue()
       blocked = true
@@ -74,7 +84,10 @@ export async function checkSteps(browser, target, viewport, steps, record) {
         const next = steps[index + 1]
         if (next?.[0] === 'appears' && (await text(next[1]).count()))
           throw Error('클릭 전부터 결과가 표시됨')
-        await button(a).click()
+        const target = button(a)
+          .or(page.getByRole('link', { name: a, exact: true }))
+          .filter({ visible: true })
+        await target.click()
       }
       if (op === 'fill') await page.getByLabel(a, { exact: true }).fill(b)
       if (op === 'offline') await page.context().setOffline(true)

@@ -5,7 +5,7 @@ import { imageLine, requestImage } from './request-image.mjs'
 import { scene, updateLayout } from './scene.mjs'
 import { saveIntake, markdown } from './intake.mjs'
 import { track, decide, timeline } from './tracking.mjs'
-import { doctor } from './local-cli.mjs'
+import { doctor, installCodex } from './local-cli.mjs'
 import { mcpConfig } from './mcp.mjs'
 import {
   readContract,
@@ -407,18 +407,22 @@ export async function regression(root, current, page) {
         (l.tests || []).every((t) => t.status === 'pass'),
     })
   }
+  const untested = input.items
+    .filter(
+      (i) =>
+        !['policy', 'delivery'].includes(i.origin) &&
+        !cases.some((c) => c.id === i.id),
+    )
+    .map((i) => i.id)
+  for (const item of contract?.items || [])
+    if (item.criteria?.some((c) => c.manual) && !untested.includes(item.id))
+      untested.push(item.id)
   return {
     page: page.id,
     output: page.settings.output,
     checks,
-    untested: input.items
-      .filter(
-        (i) =>
-          !['policy', 'delivery'].includes(i.origin) &&
-          !cases.some((c) => c.id === i.id),
-      )
-      .map((i) => i.id),
-    pass: checks.every((c) => c.pass),
+    untested,
+    pass: !untested.length && checks.length > 0 && checks.every((c) => c.pass),
   }
 }
 export async function implement(root, id, revision, feedback, control = {}) {
@@ -515,7 +519,7 @@ export async function implement(root, id, revision, feedback, control = {}) {
     correction = feedback
   for (;;) {
     checkContract()
-    if (!control.verifyOnly) {
+    if (!control.verifyOnly && (!control.inspectFirst || attempts)) {
       stage(
         attempts
           ? '자동 수정 ' + attempts + '/' + settings.maxRepairAttempts
@@ -710,6 +714,16 @@ export function studio(root, port, compose = false) {
         if (data.length > 30000000) throw Error('문서가 너무 큽니다.')
       }
       const b = JSON.parse(data)
+      if (b.action === 'installCodex') {
+        if (
+          b.execute !== true ||
+          b.agent !== 'codex' ||
+          context.busy ||
+          flow?.busy
+        )
+          throw Error('진행 중인 작업과 설치 동의를 확인하세요.')
+        return send(await installCodex(root))
+      }
       if (b.action === 'doctor') return send(await doctor(root, b.agent))
       if (b.action === 'setup') {
         setup(root, b.signature, b.drafts, b.goal)
@@ -1102,6 +1116,23 @@ export function studio(root, port, compose = false) {
       if (b.action === 'decision') {
         decide(root, n, b)
         return send(flow.snapshot())
+      }
+      if (b.action === 'retryChecks') {
+        if (!n.qa || b.execute !== true || n.settings.mode !== 'auto')
+          throw Error('자동 검사 실행 동의가 필요합니다.')
+        stopPreview()
+        context.busy = true
+        try {
+          const result = await flow.exclusive(n.id, () =>
+            implement(root, n.id, current.revision, undefined, {
+              inspectFirst: true,
+            }),
+          )
+          if (result.problem) throw Error(result.problem)
+          return send(flow.snapshot())
+        } finally {
+          context.busy = false
+        }
       }
       if (b.action === 'verifyPage' || b.action === 'selection') {
         if (!n.qa || b.execute !== true)

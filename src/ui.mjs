@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 const treeCSS = readFileSync(new URL('./tree.css', import.meta.url), 'utf8')
 const mapCSS = readFileSync(new URL('./map.css', import.meta.url), 'utf8')
 import { registerUI, registerStyle } from './register-ui.mjs'
-import { goalFields, goalStyle } from './projects.mjs'
+import { goalFields, goalStyle, cliButtons } from './projects.mjs'
 import { requestStatus } from './request-status.mjs'
 import { studioTheme } from './studio-theme.mjs'
 import { indicator } from './loading.mjs'
@@ -55,6 +55,8 @@ function client(
   let goalChanged = false
   function cliHint() {
     const option = $('projectAgent').selectedOptions[0]
+    $('installCodex').hidden =
+      option?.value !== 'codex' || option.dataset.installed === 'true'
     $('agentHint').textContent =
       option?.value === 'custom'
         ? '이 컴퓨터에서 INTENTFRAME_CUSTOM_CLI로 지정한 신뢰하는 실행 파일만 사용합니다.'
@@ -63,16 +65,6 @@ function client(
             : '이 컴퓨터에서 실행 파일을 찾지 못했습니다.') +
           ' CLI를 바꾸면 프로젝트 모델은 기본값으로 돌아갑니다.'
   }
-  bind('checkAgent', async () => {
-    const [r] = await api('doctor', { agent: $('projectAgent').value })
-    $('agentHint').textContent = [
-      r.name,
-      r.label,
-      r.auth !== 'ready' && r.login,
-    ]
-      .filter(Boolean)
-      .join(' · ')
-  })
   function fillGoal(settings) {
     $('platform').hidden =
       !!data?.nodes?.some((page) => page.existing) ||
@@ -1290,7 +1282,38 @@ function client(
       !n.resources.length
         ? '글이나 링크를 입력하거나 파일을 첨부하세요.'
         : f.issues.join(' · '))
+    const unresolved =
+      n.verification?.items.filter(
+        (i) => i.status !== 'pass' && !i.approved && !i.stale && i.reason,
+      ) || []
+    if (!running && unresolved.length && !$('summary').textContent) {
+      const issue =
+        unresolved.find((i) => i.status === 'blocked' || i.status === 'fail') ||
+        unresolved[0]
+      const v = n.verification
+      $('summary').textContent = [
+        '자동 검사 ' + v.passed + '/' + v.total + ' 통과',
+        v.attempts ? '자동 수정 ' + v.attempts + '회' : '',
+        issue.text.slice(0, 90) + ' · ' + issue.reason.slice(0, 220),
+        v.reason,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    }
     $('summary').hidden = !$('summary').textContent
+    $('retryChecks').hidden =
+      running ||
+      !unresolved.length ||
+      n.settings.mode !== 'auto' ||
+      !unresolved.some((i) => i.origin !== 'design' && !i.manual)
+    $('setupCli').hidden =
+      running ||
+      !n.qa ||
+      n.settings.agent !== 'codex' ||
+      ($('projectAgent').selectedOptions[0].dataset.installed === 'true' &&
+        !/CLI|로그인/.test(
+          [f.reason, ...unresolved.map((i) => i.reason)].join(' '),
+        ))
     $('editing').disabled = f.phase === 'running'
     $('savedBriefs').hidden = true
     controls()
@@ -1951,6 +1974,28 @@ function client(
       await render(await api('create', { name }), 'routes/' + name)
     }
   })
+  bind('setupCli', async () => {
+    if (dirty) await render(await api('save', { text: text.value }))
+    if (!discard()) return
+    await render(await api('state'), 'project')
+    $('brief').open = true
+    $('checkAgent').scrollIntoView({ block: 'center' })
+    $('checkAgent').click()
+  })
+  bind('retryChecks', async () => {
+    if (dirty) throw Error('먼저 작성한 내용을 저장하세요.')
+    if (
+      !confirm(
+        warnRun() +
+          ' 먼저 다시 검사하고, 명확히 실패한 항목만 자동 수정할까요?',
+      )
+    )
+      return
+    status('검증 기준을 확인하고 다시 검사하는 중…')
+    const fresh = await api('retryChecks', { execute: true })
+    await render(fresh)
+    status(n.verification.reason || '검사 결과를 기록했습니다.')
+  })
   bind('run', async () => {
     if (!dirty && (outlineDirty || n.outlineDraft)) return planRun()
     if (automatic()) return makePlan()
@@ -2344,7 +2389,7 @@ export function html(nonce, compose = false, root) {
 <p id="itemError" role="alert"></p>
 <div class="row actions"><button id="cancelItem">취소</button><button class="primary" id="saveItem">변경 저장</button></div></section>
 <section id="workProgress" hidden></section>
-<p id="summary" hidden></p>
+<div class="nextCheck"><p id="summary" hidden></p><button id="setupCli" type="button" hidden>Codex 연결 설정</button><button id="retryChecks" type="button" hidden>미통과 항목 다시 검사·수정</button></div>
 <p id="prototype" hidden></p><details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
 <details id="brief"><summary id="file">요구사항</summary>
 <fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields(root)}<div class="row"><label for="request">어떤 기능이 필요한가요?</label><details id="versionTools"><summary>버전 지정</summary><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></details></div></div><div class="composer" id="requestBox"><textarea id="request" placeholder="요구사항을 적거나 링크를 붙여넣으세요. 이미지나 파일을 이곳에 드래그해서 첨부해도 됩니다."></textarea><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div id="linked"></div>${picker('attachments', '파일당 최대 20MB')}</div></section>
@@ -2368,5 +2413,5 @@ ${registerStyle}</style>
 <div id="checksSlot"></div></section></div></div></main>
 <dialog id="sourceDialog"><div class="row"><b id="sourceTitle"></b><a id="sourceDownload">원본 받기</a><button id="closeSource">닫기</button></div><div id="sourceBody"></div></dialog>
 <footer id="footer"><span class="status"></span><span id="message" role="status">불러오는 중…</span><button id="changes" hidden></button><button id="accept" hidden>변경 승인</button></footer>
-<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${moveBranch.toString()},${requirementTree.toString()},${mountTree.toString()},${drawVersionHistory.toString()},${diffVersions.toString()},${materialKind.toString()},${receiveFiles.toString()})</script></body></html>`
+<script nonce="${nonce}">(${cliButtons.toString()})('${nonce}');(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${moveBranch.toString()},${requirementTree.toString()},${mountTree.toString()},${drawVersionHistory.toString()},${diffVersions.toString()},${materialKind.toString()},${receiveFiles.toString()})</script></body></html>`
 }

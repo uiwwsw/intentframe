@@ -474,7 +474,8 @@ try {
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
-  assert.equal(history.filter((r) => r.role === 'plan').length, 2)
+  // The welcome page returned empty steps and gets one limited coverage retry.
+  assert.equal(history.filter((r) => r.role === 'plan').length, 3)
   assert.equal(history.filter((r) => r.role === 'review').length, 3)
   assert.equal(history.filter((r) => r.applied).length, 3)
   assert.equal(new Set(history.map((r) => r.id)).size, 2)

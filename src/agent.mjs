@@ -343,7 +343,14 @@ export async function runAgent(
         const info = cliFailure({ ...result, status: result.status || 1 })
         receipt.failure = info.code
         if (info.code === 'missing') receipt.cost = 0
-        const login = info.code === 'auth' ? agents[request.agent].login : ''
+        const login =
+          info.code === 'auth'
+            ? request.agent === 'codex'
+              ? 'npx intent login codex'
+              : agents[request.agent].login
+            : info.code === 'missing' && request.agent === 'codex'
+              ? '프로젝트 설정에서 Codex를 설치하거나 npx intent doctor codex --install 을 실행하세요.'
+              : ''
         throw Object.assign(
           Error(
             request.agent + ' · ' + info.message + (login ? ' · ' + login : ''),
@@ -377,7 +384,7 @@ export async function runAgent(
       let proposal
       try {
         const fenced =
-          planningPages &&
+          (role === 'plan' || role === 'review') &&
           typeof body === 'string' &&
           body.trim().match(/^\x60{3}(?:json)?\s*\n([\s\S]*?)\n\x60{3}$/i)
         proposal = JSON.parse(fenced ? fenced[1] : body)

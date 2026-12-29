@@ -558,19 +558,33 @@ export async function capture(root, framework, path, width, height, proof) {
     if (proof?.tests?.length) {
       lifecycle.tests = []
       const startTests = Date.now()
+      async function runTest(test) {
+        // Use a new in-memory database for every independent journey.
+        const isolated = server.isolatedStore
+          ? await preview(root, framework, true)
+          : null
+        try {
+          return await checkSteps(
+            browser,
+            isolated
+              ? target.replace(origin, 'http://127.0.0.1:' + isolated.port)
+              : target,
+            { width, height },
+            test.steps,
+            proof.recordTest
+              ? (bytes) => proof.recordTest(lifecycle.tests.length, bytes)
+              : undefined,
+            !!isolated,
+          )
+        } finally {
+          isolated?.close()
+        }
+      }
       for (const test of proof.tests) {
         const result =
           Date.now() - startTests > 90000
             ? { status: 'blocked', reason: '자동 검사 시간 초과' }
-            : await checkSteps(
-                browser,
-                target,
-                { width, height },
-                test.steps,
-                proof.recordTest
-                  ? (bytes) => proof.recordTest(lifecycle.tests.length, bytes)
-                  : undefined,
-              )
+            : await runTest(test)
         lifecycle.tests.push({ id: test.id, title: test.title, ...result })
       }
     }

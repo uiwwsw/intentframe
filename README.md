@@ -59,6 +59,8 @@ npx intent doctor
 npx intent plan --json
 ```
 
+Use **CLI 연결 확인** or `npx intent doctor codex` to check the Codex launcher and login without spending tokens. If missing, **Codex 설치** or `npx intent doctor codex --install` installs the official npm package under the user home. Sign in directly using `npx intent login codex`. For a nonstandard installation, set `INTENTFRAME_CODEX_CLI` to an absolute executable outside the project before starting Studio. The official npm `bin/codex.js` entrypoint also works on Windows.
+
 CLI calls have no time limit by default. Studio shows elapsed time and warns after a minute without new output. A quiet CLI can still be working. Stop the current call with **실행 중단**. The incomplete reply is discarded. Set **CLI 시간 제한(분)** in advanced mode or add `cliTimeoutMinutes = 30` to `intent.md` for a 30-minute limit per call. A page can override this in `page.md`. Set it to `0` to wait without a deadline.
 
 **Database and hosting.** Configure **DB와 실행 환경** during setup or in project settings. The defaults `database = auto` and `infrastructure = auto` in `intent.md` give new vanilla apps a local Node.js server and SQLite at `.intentframe/data/app.sqlite`. Automated checks use a separate in-memory database. React, Next.js and static exports use browser IndexedDB, separate per origin. Existing apps keep their own data layer. Select `sqlite`, `indexeddb` or `none` for storage and `local` or `static` for hosting. Static export does not copy SQLite data. Generated apps use async `window.intentFrame.store.get(key)`, `.set(key, value)` and `.remove(key)`. Use only non-sensitive single-user prototype data. No cloud resources are provisioned.
@@ -79,7 +81,8 @@ A page can have an implementation while checks are still outstanding. Open **트
 
 - **Behavior.** After implementation, Studio repeats checks in fresh Chrome sessions and flags inconsistent results. Automatic repair defaults to at most three attempts and can stop on a regression or lack of progress.
 - **Rendering.** Inspect entry, return navigation, blank screens, overflow and broken images. Overlay a design or compare side by side. Turning off interaction captures keeps the checks running. Exact pixel comparison, randomized input and mandatory plan scenarios are optional.
-- **Coverage.** Isolated checks allow same-origin GET and HEAD requests. Test authentication, payment, server writes and unspecified behavior separately. An AI review cannot promote a blocked or failed check to a pass.
+- **Automatic repairs.** With retries enabled, Studio requests missing test steps once more. Explicit functional failures can trigger repairs against the same checks. Defaults stop after three repairs, a regression or no improvement. **미통과 항목 다시 검사·수정** starts with a fresh inspection.
+- **Coverage.** Isolated checks allow same-origin GET and HEAD requests and writes to a test-only in-memory database. Test authentication, payment, server writes and unspecified behavior separately. An AI review cannot promote a blocked or failed check to a pass.
 
 ## Compare revisions
 
