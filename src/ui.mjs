@@ -1332,15 +1332,24 @@ function client(
               }[r.failure] || '미반영')),
         $('history'),
       )
-    status(
-      data.errors.join(' · ') ||
-        (data.pending.length
-          ? '구현 대기 ' + data.pending.length + '건'
-          : data.drift.length
-            ? '검토할 파일 ' + data.drift.length + '개'
-            : '명세 검증 완료'),
-      !!data.errors.length,
+    if (
+      !advanced &&
+      n.qa &&
+      !n.text.trim() &&
+      data.errors.length === 1 &&
+      data.errors[0] === n.id + ' Missing requirements: required'
     )
+      status('첫 요구사항을 입력하거나 파일을 첨부하세요.')
+    else
+      status(
+        data.errors.join(' · ') ||
+          (data.pending.length
+            ? '구현 대기 ' + data.pending.length + '건'
+            : data.drift.length
+              ? '검토할 파일 ' + data.drift.length + '개'
+              : '명세 검증 완료'),
+        !!data.errors.length,
+      )
     if (result) {
       await showQA()
       if ($('qaTools').open) showCapture()
