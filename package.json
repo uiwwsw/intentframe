@@ -1,7 +1,32 @@
 {
   "name": "create-intentframe",
   "version": "0.10.0",
-  "description": "Track, implement and verify individual web requirements with local coding CLIs, browser evidence and versioned approvals",
+  "description": "Harness engineering studio for AI coding agents. Track Markdown requirements, run local CLIs and verify each change with browser tests.",
+  "keywords": [
+    "intentframe",
+    "harness",
+    "harness engineering",
+    "harness-engineering",
+    "agent-harness",
+    "ai-coding",
+    "coding-agents",
+    "spec-driven-development",
+    "requirements-management",
+    "requirements-traceability",
+    "browser-testing",
+    "playwright",
+    "visual-regression-testing",
+    "markdown",
+    "codex",
+    "claude-code",
+    "developer-tools",
+    "하네스",
+    "하네스 엔지니어링",
+    "하네스엔지니어링",
+    "AI 코딩",
+    "요구사항 관리",
+    "브라우저 테스트"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22.18.0"

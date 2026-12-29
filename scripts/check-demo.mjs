@@ -6,6 +6,7 @@ import { extname, join } from 'node:path'
 const root = 'site-dist'
 const headers = JSON.parse(readFileSync('vercel.json')).headers[0].headers
 const types = {
+  '.jpg': 'image/jpeg',
   '.mjs': 'text/javascript',
   '.html': 'text/html',
   '.svg': 'image/svg+xml',
@@ -25,7 +26,7 @@ await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
 const origin = 'http://127.0.0.1:' + server.address().port
 const browser = await chromium.launch({ channel: 'chrome' })
 try {
-  for (const width of [1440, 375, 320]) {
+  for (const width of [1440, 1024, 768, 375, 320]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } })
     const errors = []
     page.setDefaultTimeout(6000)
@@ -42,97 +43,89 @@ try {
         await page.evaluate(() => document.documentElement.scrollWidth),
         width,
       )
-    const score = async (text) =>
-      assert.equal(await page.locator('#score').innerText(), text)
-    await score('v1 검증 1/5 · 20%')
-    await page.locator('#draftDemo summary').click()
-    await page.locator('#specPreview').click()
-    assert.match(
-      await page.locator('#specDoc').innerText(),
-      /예매 버튼을 날짜 위로 옮긴다/,
-    )
-    assert.match(await page.locator('#specDoc').innerText(), /현재 상태인가요/)
-    await checkWidth()
-    await page.locator('#draftDemo summary').click()
-    await checkWidth()
-    assert.equal(
-      await page
-        .locator('#command')
-        .evaluate((el) =>
-          Math.round(
-            el.clientHeight / parseFloat(getComputedStyle(el).lineHeight),
-          ),
-        ),
-      2,
-    )
-    if (process.env.SCRATCH_DIR)
-      await page.screenshot({
-        path: join(process.env.SCRATCH_DIR, 'demo-' + width + '.png'),
-        fullPage: true,
-      })
-    const atlas = page.locator('#atlas')
-    const map = atlas.locator('svg')
-    await atlas.getByText('선택', { exact: true }).click()
-    await map.locator('[data-element="book"]').click()
-    assert.equal(await atlas.locator('.im-item').count(), 2)
-    await map.focus()
-    await page.keyboard.press('ArrowLeft')
-    await page.keyboard.press('=')
-    if (width === 1440)
-      await map.locator('[data-page="ticket"] [data-definition]').waitFor()
-    await atlas.locator('.im-item[data-id="move"] .im-primary').click()
-    assert.match(
-      await atlas.locator('.im-item[data-id="move"]').innerText(),
-      /실패/,
-    )
-    await atlas.getByText('전체', { exact: true }).click()
-    if (width < 500) {
-      assert.equal(await atlas.getAttribute('data-level'), 'overview')
-      await map.locator('[data-page="ticket"] [data-handle]').dblclick()
-      assert.equal(await atlas.getAttribute('data-level'), 'screen')
-    }
-    await checkWidth()
-    const choose = (i) => page.locator('#choices button').nth(i).click()
-    await page.locator('#verify').click()
-    assert.match(await page.locator('#results').innerText(), /실패/)
-    for (let i = 1; i <= 3; i++) {
-      await choose(i)
-      await page.locator('#apply').click()
-      await score('v' + (i + 1) + ' 검증 1/5 · 20%')
+    const click = (s) => page.locator(s).click()
+    const expectText = async (s, re) =>
+      assert.match(await page.locator(s).innerText(), re)
+    const shot = async (name) => {
       await checkWidth()
+      if (process.env.SCRATCH_DIR)
+        await page.screenshot({
+          path: join(
+            process.env.SCRATCH_DIR,
+            'demo-' + width + '-' + name + '.png',
+          ),
+          fullPage: true,
+        })
     }
-    for (let i = 0; i < 5; i++) {
-      await choose(i)
-      await page.locator('#verify').click()
-    }
-    await score('v4 검증 5/5 · 100%')
-    await page.locator('#approve').click()
-    assert.match(await page.locator('#counts').innerText(), /승인 1/)
-    await page.locator('#compare').click()
-    await score('v3 검증 1/5 · 20%')
-    assert.ok(await page.locator('#verify').isDisabled())
-    await page.locator('#compare').click()
-    await score('v4 검증 5/5 · 100%')
-    await page.locator('#history button').first().click()
-    assert.equal(await page.locator('#seats').isVisible(), false)
-    await page.locator('#reset').click()
-    await choose(2)
-    await page.locator('#apply').click()
-    await score('v2 검증 1/5 · 20%')
-    assert.match(await page.locator('#results').innerText(), /42석/)
-    await page.locator('.import summary').click()
-    assert.match(await page.locator('#brief').innerText(), /예매하기/)
+    await expectText('h1', /하네스 엔지니어링/)
+    await expectText('.score', /5\/5/)
+    assert.ok(
+      await page.evaluate(() =>
+        [...document.images].every((i) => i.naturalWidth > 0),
+      ),
+    )
+    const commands = 'npm install -D github:uiwwsw/intentframe\nnpx intent dev'
+    assert.equal(await page.locator('code').textContent(), commands)
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async (text) => (window.copied = text) },
+      }),
+    )
+    await click('#copy')
+    assert.equal(await page.evaluate(() => window.copied), commands)
+    await shot('start')
+    await click('.toggle')
+    assert.equal(await page.locator('.item').count(), 2)
+    await click('.toggle')
+    await click('[data-id="sum"]')
+    await click('.proof button')
+    await expectText('.proof', /재검사 통과.*52,000원/)
+    await click('article:first-child button:first-child')
+    await expectText('dialog', /8조각/)
+    await click('dialog button')
+    await click('.stepper button:first-child')
+    assert.equal(await page.locator('.receipt>button').isDisabled(), true)
+    await click('[data-add="pepperoni"]')
+    await click('.receipt>button')
+    await expectText('dialog', /실제 주문/)
+    await click('dialog button')
+    await click('#next')
+    await expectText('.score', /5\/6/)
+    await expectText('.proof', /11판/)
+    await expectText('#build', /v2/)
+    for (let i = 0; i < 10; i++) await click('.stepper button:last-child')
+    await expectText('output', /^11$/)
+    await click('[data-view="original"]')
+    await click('summary')
+    await expectText('pre', /intentframe:tree/)
     await checkWidth()
-    await page.locator('#seats').evaluate((el) => (el.hidden = true))
-    await page.locator('#verify').click()
-    await score('v2 검증 0/5 · 0%')
-    await page.reload()
-    await score('v1 검증 1/5 · 20%')
+    await click('#next')
+    await expectText('#build', /v3/)
+    await expectText('.score', /6\/6/)
+    await expectText('output', /^10$/)
+    assert.ok(await page.locator('.stepper button:last-child').isDisabled())
+    assert.ok(await page.locator('[data-add="pepperoni"]').isDisabled())
+    await click('[data-add="margherita"]')
+    await expectText('.total', /196,000원/)
+    await click('[data-row="pepperoni"] .stepper button:first-child')
+    assert.ok(await page.locator('[data-add="pepperoni"]').isEnabled())
+    await click('#next')
+    await expectText('.vhHistory', /추가 1 · 수정 1/)
+    await shot('history')
+    await page.getByText('구현 및 검증 기록 · 2회').click()
+    await page.locator('details[open] details summary:visible').last().click()
+    await expectText('.vhHistory', /실패.*10판/)
+    await page.getByLabel('비교 기준').selectOption('1')
+    await expectText('.vhHistory', /추가 3/)
+    await page.getByLabel('볼 버전').selectOption('1')
+    await expectText('.vhHistory', /v1 전체 트리/)
+    await checkWidth()
+    await click('#reset')
+    await expectText('.score', /5\/5/)
     assert.deepEqual(errors, [])
     await page.close()
-    console.log(width + 'px OK')
+    console.log('Pizza demo OK at ' + width)
   }
-  console.log('Demo QA', process.env.SCRATCH_DIR)
 } finally {
   await browser.close()
   server.close()

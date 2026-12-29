@@ -6,8 +6,8 @@
   "category": "개발 도구",
   "symbol": "[]",
   "color": "#91b8ff",
-  "description": "처음 쓴 요청부터 AI가 정리한 조건까지 페이지별로 보관합니다. 두 버전의 트리를 비교하고 당시 구현과 검증 결과를 확인하세요.",
-  "summary": "AI로 만든 서비스의 요구사항과 검증 근거를 버전별로 남기는 로컬 스튜디오",
+  "description": "요구사항부터 검증까지, 하네스 엔지니어링을 구조화하세요. 피자 주문 데모에서 수량 제한을 추가하고 수정 전후의 검증 기록을 비교해 보세요.",
+  "summary": "AI 코딩 에이전트의 작업을 요구사항별로 검증하고 기록하는 하네스 엔지니어링 스튜디오",
   "features": [
     "트리에서 기능별 검증 상태를 펼쳐 보고 원문 확인, 순서 변경과 하위 조건 편집",
     "기존 HTML·React·Next.js 화면에서 요구사항 초안과 누락 후보 찾기",
@@ -34,6 +34,6 @@
   ],
   "evidence": {
     "verifiedAt": "2026-12-29",
-    "note": "Local checks cover page attachments, QA history, responsive layouts and a simulated coding CLI. npm publication pending."
+    "note": "The interactive pizza demo uses prepared code and browser checks. Local Studio runs a configured coding CLI. Install from GitHub."
   }
 }

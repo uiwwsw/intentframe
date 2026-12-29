@@ -1,72 +1,94 @@
-/**
- * IntentFrame 콘서트 예약 데모 - 순수 JS 상태 로직
- * DOM이나 외부 라이브러리 없이 순수 JS로 구현된 상태 관리 모듈
- */
-
-/**
- * 요청 목록 - 이동, 좌석 표시, 디자인 변경
- */
-export const requests = [
-  { id: 'move', label: '예매 버튼을 날짜 위로 옮겨 줘', kind: 'QA 수정' },
-  { id: 'seats', label: '남은 좌석을 보여 줘', kind: '신규 기능' },
-  { id: 'color', label: '티켓을 보라색으로 바꿔 줘', kind: '디자인' },
+export const menu = [
+  {
+    key: 'pepperoni',
+    name: '페퍼로니 피자',
+    price: 18000,
+    description: '짭짤한 페퍼로니와 고소한 모차렐라',
+  },
+  {
+    key: 'margherita',
+    name: '마르게리타 피자',
+    price: 16000,
+    description: '산뜻한 토마토와 향긋한 생바질',
+  },
 ]
 
-/**
- * 스냅샷 생성 함수
- * @param {string[]} applied - 적용된 요청 ID 배열
- * @param {number} [index=applied.length] - 역사적 인덱스 (0 = 원본)
- * @returns {object} 스냅샷 객체
- */
-export function snapshot(applied, index = applied.length) {
-  // 요청 ID 검증: 고유성 확인
-  const uniqueIds = new Set(applied)
-  if (uniqueIds.size !== applied.length) {
-    throw new Error('요청 ID는 반복될 수 없습니다')
-  }
-
-  // 모든 ID가 requests에 존재하는지 검증
-  const validIds = new Set(requests.map((r) => r.id))
-  for (const id of applied) {
-    if (!validIds.has(id)) {
-      throw new Error(`알 수 없는 요청 ID: ${id}`)
-    }
-  }
-
-  // 인덱스 검증: 0 이상이고 applied.length 이하여야 함
-  if (!Number.isInteger(index) || index < 0 || index > applied.length) {
-    throw new Error(`인덱스는 0 이상 ${applied.length} 이하여야 합니다`)
-  }
-
-  // applied.slice(0, index)로 상태 계산
-  const currentApplied = applied.slice(0, index)
-
+export function revision(number) {
+  const request = [
+    '피자를 골라 장바구니에 담고 합계를 보여 줘.',
+    '장바구니에서 수량을 바꾸고 0판이 되면 삭제해 줘.',
+    '피자는 메뉴별로 10판까지만 담게 해줘.',
+  ][number - 1]
+  if (!request) throw new RangeError('Unknown revision')
+  const item = (id, text, expected, children = []) => ({
+    id,
+    text,
+    expected,
+    children,
+  })
+  const children = [
+    item(
+      'sum',
+      '합계를 확인한다',
+      '모든 메뉴의 가격에 수량을 곱해 더한 금액이 표시된다.',
+    ),
+  ]
+  if (number >= 2)
+    children.push(
+      item(
+        'count',
+        '수량을 변경한다',
+        number === 3
+          ? '10판 미만에서 +를 누르면 한 판 늘고, −를 누르면 한 판 줄어든다.'
+          : '+를 누르면 한 판 늘고, −를 누르면 한 판 줄어든다.',
+      ),
+      item(
+        'remove',
+        '0판이면 삭제한다',
+        '마지막 한 판을 빼면 해당 메뉴가 장바구니에서 사라진다.',
+      ),
+    )
+  if (number === 3)
+    children.push(
+      item(
+        'limit',
+        '메뉴별로 10판까지 담는다',
+        '10판이 되면 그 메뉴의 +와 담기만 비활성화된다.',
+      ),
+    )
   return {
-    moved: currentApplied.includes('move'),
-    seats: currentApplied.includes('seats'),
-    purple: currentApplied.includes('color'),
-    version: index + 1,
+    number,
+    request,
+    items: [
+      item(
+        'menu',
+        '피자 메뉴를 확인한다',
+        '두 메뉴의 이름과 가격이 모두 보인다.',
+      ),
+      item(
+        'cart',
+        '피자를 장바구니에 담는다',
+        '담기를 누르면 선택한 피자가 장바구니에 나타난다.',
+        children,
+      ),
+    ],
   }
 }
 
-/**
- * 요청 적용 함수
- * @param {string[]} applied - 현재 적용된 요청 ID 배열
- * @param {string} id - 적용할 요청 ID
- * @returns {string[]} 새로운 요청 배열
- */
-export function applyRequest(applied, id) {
-  // 알 수 없는 ID 검사
-  const validIds = new Set(requests.map((r) => r.id))
-  if (!validIds.has(id)) {
-    throw new Error(`알 수 없는 요청 ID: ${id}`)
+export function cartTotal(cart) {
+  return menu.reduce(
+    (total, { key, price }) => total + price * (cart[key] || 0),
+    0,
+  )
+}
+export function adjust(cart, key, delta, version) {
+  if (!menu.some((m) => m.key === key) || Math.abs(delta) !== 1)
+    throw new RangeError('Invalid adjustment')
+  return {
+    ...cart,
+    [key]: Math.max(
+      0,
+      Math.min(version >= 3 ? 10 : Infinity, (cart[key] || 0) + delta),
+    ),
   }
-
-  // 중복 검사
-  if (applied.includes(id)) {
-    throw new Error(`이미 적용된 요청 ID: ${id}`)
-  }
-
-  // 새로운 배열 반환 (불변성 유지)
-  return [...applied, id]
 }
