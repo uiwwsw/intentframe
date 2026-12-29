@@ -280,3 +280,17 @@ test('manual first tree keeps the source and rejects a stale page', (t) => {
     0,
   )
 })
+
+import { upgrade } from '../src/handoff.mjs'
+
+test('upgrade restores tree assets to existing projects without touching their brief', (t) => {
+  const { root } = fixture(t)
+  const brief = join(root, 'routes/page.md')
+  const original = readFileSync(brief)
+  const css = join(root, '.intentframe/src/tree.css')
+  rmSync(css)
+  assert.ok(upgrade(root, false).files.includes('src/tree.css'))
+  upgrade(root, true)
+  assert.deepEqual(readFileSync(css), readFileSync('src/tree.css'))
+  assert.deepEqual(readFileSync(brief), original)
+})

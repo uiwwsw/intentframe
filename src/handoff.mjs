@@ -118,7 +118,9 @@ export function upgrade(root, accept) {
   const files = [
     'bin/intent.mjs',
     ...readdirSync(safe(base, 'src'))
-      .filter((f) => f === 'map.css' || /^[a-z-]+\.mjs$/.test(f))
+      .filter(
+        (f) => f === 'map.css' || f === 'tree.css' || /^[a-z-]+\.mjs$/.test(f),
+      )
       .map((f) => 'src/' + f),
   ]
   const changes = files.flatMap((file) => {
