@@ -250,6 +250,65 @@ function client(
 
   let advanced = false
   const request = $('request')
+  // Keep the scrollable workspace clear of the one active floating composer.
+  const fields = [request, $('requestText')]
+  const docks = [
+    $('requestDock'),
+    $('itemDock'),
+    document.querySelector('.feedback'),
+  ]
+  const style = document.documentElement.style
+  const autoResize = (field) => {
+    if (!field.getClientRects().length) return
+    if (
+      !$('work').classList.contains('pageComposer') ||
+      $('work').classList.contains('composeMore')
+    ) {
+      field.style.removeProperty('height')
+      return
+    }
+    const scroll = field.scrollTop
+    field.style.height = '0px'
+    field.style.height = field.scrollHeight + 'px'
+    field.scrollTop = scroll
+  }
+  for (const field of fields) {
+    field.addEventListener('input', () => autoResize(field))
+    field.addEventListener('compositionend', () => autoResize(field))
+  }
+  const reserve = () => {
+    const height = Math.max(
+      0,
+      ...docks.map((d) =>
+        getComputedStyle(d).position === 'fixed' ? d.offsetHeight : 0,
+      ),
+    )
+    style.setProperty('--dockH', height + 'px')
+    style.setProperty('--footH', $('footer').offsetHeight + 'px')
+  }
+  const observer = new ResizeObserver(reserve)
+  for (const box of [...docks, $('footer')]) observer.observe(box)
+  const refreshComposer = () => {
+    fields.forEach(autoResize)
+    reserve()
+  }
+  window.addEventListener('resize', refreshComposer)
+  $('brief').addEventListener('toggle', refreshComposer)
+  const dockVisibility = new MutationObserver(refreshComposer)
+  dockVisibility.observe($('work'), {
+    attributes: true,
+    attributeFilter: ['class'],
+  })
+  const viewport = window.visualViewport
+  const keyboard = () => {
+    const offset =
+      viewport && viewport.scale === 1
+        ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop)
+        : 0
+    style.setProperty('--keyboard', offset + 'px')
+  }
+  viewport?.addEventListener('resize', keyboard)
+  viewport?.addEventListener('scroll', keyboard)
   const start = '<!-- intentframe:request -->',
     end = '<!-- /intentframe:request -->'
   function parts(raw) {
@@ -491,7 +550,7 @@ function client(
       version +
       ']\n'
     ).trimStart()
-    request.oninput()
+    request.dispatchEvent(new Event('input'))
     request.focus()
     request.setSelectionRange(request.value.length, request.value.length)
     $('version').value = ''
@@ -535,6 +594,7 @@ function client(
     request.setCustomValidity('')
     listFiles()
     planLabel()
+    autoResize(request)
   }
   bind('advanced', async () => {
     if (!request.checkValidity()) return request.reportValidity()
@@ -855,6 +915,7 @@ function client(
     )
     for (const button of pane.querySelectorAll('[data-field]'))
       button.setAttribute('aria-pressed', String(button.dataset.field === key))
+    autoResize(request)
     request.focus({ preventScroll: true })
     request.select()
   }
@@ -877,6 +938,7 @@ function client(
     for (const control of [document.querySelector('nav'), $('next')])
       control.inert = false
     $('togglePages').inert = false
+    refreshComposer()
     current.focus?.focus()
   }
   bind('cancelItem', async () => endItemEdit())
@@ -957,7 +1019,7 @@ function client(
       if (!target.value.endsWith(prefix)) {
         target.value =
           (target.value.trimEnd() ? target.value.trimEnd() + '\n' : '') + prefix
-        target.oninput()
+        target.dispatchEvent(new Event('input'))
       }
       target.focus()
       target.scrollIntoView({ block: 'center' })
@@ -1063,7 +1125,7 @@ function client(
               target.value =
                 (target.value.trimEnd() ? target.value.trimEnd() + '\n' : '') +
                 prefix
-              target.oninput()
+              target.dispatchEvent(new Event('input'))
             }
             target.focus()
             target.scrollIntoView({ block: 'center' })
@@ -1378,6 +1440,7 @@ function client(
       if ($('qaTools').open) showCapture()
       else await showLive()
     }
+    refreshComposer()
   }
   let outlineDirty = false,
     outlinePages = []
@@ -2375,7 +2438,7 @@ function client(
   })
 }
 export function html(nonce, compose = false, root) {
-  return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IntentFrame Studio</title><style>${theme}${historyTheme}${studioTheme}${mapCSS}${goalStyle}${treeCSS}#goal[hidden]{display:none}#prototype{color:#82410e;background:#fff2da;padding:12px;border-radius:8px;line-height:1.6}</style><body>
+  return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>IntentFrame Studio</title><style>${theme}${historyTheme}${studioTheme}${mapCSS}${goalStyle}${treeCSS}#goal[hidden]{display:none}#prototype{color:#82410e;background:#fff2da;padding:12px;border-radius:8px;line-height:1.6}</style><body>
 <header><strong><span aria-hidden="true">[ ]</span>IntentFrame Studio</strong><b id="project"></b><small id="framework"></small><span id="headline" role="status"></span><button class="primary" id="next" hidden></button>
 <section id="cliRuntime" hidden aria-label="현재 CLI 실행"><b id="cliName"></b><span id="cliClock" role="timer"></span><span id="cliQuiet" role="status"></span><button type="button" id="stopCli">실행 중단</button></section></header>
 <main>
@@ -2385,16 +2448,16 @@ export function html(nonce, compose = false, root) {
 <div class="row toolbar"><h1 id="qaFile"></h1><small id="urlPath"></small><button id="editPage" hidden>요청 원본<small id="inputCount" hidden></small></button><button id="showChecks" aria-expanded="false" aria-controls="reviewPanel" hidden><span id="qaCount"></span></button><button id="showHistory" hidden>요청 기록</button><button id="tryApp" hidden>기본 화면 미리보기</button><button id="browserOpen" hidden>브라우저에서 열기 ↗</button><a id="external" target="_blank" rel="noopener" hidden>결과 열기 ↗</a></div>
 <section id="singleEdit" hidden aria-label="선택 항목 수정"><h2>요구사항 수정</h2><p id="itemTitle"></p>
 <div class="row"><button data-field="statement">요구사항</button><button data-field="expected">완료 조건</button></div>
-<div class="composer" id="itemComposer"></div>
+<div id="itemDock"><div class="composer" id="itemComposer"></div>
 <p id="itemError" role="alert"></p>
-<div class="row actions"><button id="cancelItem">취소</button><button class="primary" id="saveItem">변경 저장</button></div></section>
+<div class="row actions"><button id="cancelItem">취소</button><button class="primary" id="saveItem">변경 저장</button></div></div></section>
 <section id="workProgress" hidden></section>
 <div class="nextCheck"><p id="summary" hidden></p><button id="setupCli" type="button" hidden>Codex 연결 설정</button><button id="retryChecks" type="button" hidden>미통과 항목 다시 검사·수정</button></div>
 <p id="prototype" hidden></p><details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
 <details id="brief"><summary id="file">요구사항</summary>
-<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields(root)}<div class="row"><label for="request">어떤 기능이 필요한가요?</label><details id="versionTools"><summary>버전 지정</summary><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></details></div></div><div class="composer" id="requestBox"><textarea id="request" placeholder="요구사항을 적거나 링크를 붙여넣으세요. 이미지나 파일을 이곳에 드래그해서 첨부해도 됩니다."></textarea><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div id="linked"></div>${picker('attachments', '파일당 최대 20MB')}</div></section>
+<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields(root)}<div class="row"><label for="request">어떤 기능이 필요한가요?</label><details id="versionTools"><summary>버전 지정</summary><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></details></div></div><div id="requestDock"><div class="composer" id="requestBox"><textarea id="request" rows="1" placeholder="요청·링크 입력 또는 이미지·파일 드래그"></textarea><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div id="linked"></div>${picker('attachments', '파일당 최대 20MB')}</div><div class="row actions"><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><label id="arrangeChoice"><input type="checkbox" id="autoArrange">AI가 요구사항 구체화하기</label><button class="primary" id="run" title="구현하기 (Ctrl 또는 ⌘ + Enter)" hidden>이 페이지 구현·검증</button></div><small id="arrangeHint"></small></div></section>
 <aside id="inspector"><h2>적용 설정</h2><div id="form" class="inspector"></div><div id="limits"></div><h2>실행 기록</h2><div id="history"></div></aside>
-<div class="row actions"><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><label id="arrangeChoice"><input type="checkbox" id="autoArrange">AI가 요구사항 구체화하기</label><button class="primary" id="run" hidden>이 페이지 구현·검증</button></div><small id="arrangeHint"></small><p id="planState" role="status" hidden></p></fieldset></details>
+<p id="planState" role="status" hidden></p></fieldset></details>
 <style>
 ${registerStyle}</style>
 <section id="reqDetail" aria-label="선택한 요구사항" hidden></section><section id="qa" hidden>
