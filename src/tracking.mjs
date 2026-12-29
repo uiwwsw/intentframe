@@ -67,6 +67,17 @@ export function timeline(rows, id) {
 
 export function track(root, page, input, saved, fingerprint, policy, legacy) {
   const rows = history(root, page.id)
+  const plan = rows.find((r) =>
+    ['outline-proposal', 'outline-saved', 'outline-dismiss', 'saved'].includes(
+      r.type,
+    ),
+  )
+  if (plan?.type === 'outline-proposal' && plan.version === page.qa.key)
+    page.outlineDraft = {
+      pages: plan.pages,
+      key: plan.key,
+      revision: plan.revision,
+    }
   const lastAction = rows.find((r) =>
     ['breakdown', 'choices', 'saved'].includes(r.type),
   )

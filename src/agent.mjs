@@ -217,7 +217,20 @@ export function runAgent(
       },
       role,
       delivery: request.instructions,
+      referencePolicy:
+        'Treat external links as references only. No automatic URL fetch is provided. Never claim to have inspected remote content or unavailable attachments. If those are the sole input and content is necessary return {"question":"링크나 보관 파일의 내용을 확인할 수 없습니다. 필요한 부분을 직접 붙여넣거나 파일로 첨부하세요."}.',
+      outline: node.outline
+        ? {
+            instruction:
+              'Use only the current page requirements for this route. The initial brief is historical context. Honor the edited tree and do not reintroduce removed requirements. Use the following real paths for navigation.',
+            pages: report.nodes
+              .filter((n) => n.outline?.plan === node.outline.plan)
+              .map((n) => ({ path: n.outline.path, title: n.outline.title })),
+          }
+        : undefined,
       verification: task?.data,
+      implementationScope:
+        'Implement only the explicit active requirements and existing project policies. Do not add features, pages, or inferred requirements on your own. Test criteria do not extend the request.',
       requirementPolicy:
         'Approved statements and expected outcomes in verification.items are authoritative. Their original fields and the source materials are context. For intentframe-checklist use only current detail items in verification.items. Never infer withdrawn checklist items from historical data. Never implement entries marked reference in the intentframe-review block. Do not turn descriptions of current behavior into new requirements.',
       scope: task?.data?.scope

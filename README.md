@@ -12,9 +12,13 @@ IntentFrame is a local workspace for recording each requirement, its implementat
 
 ## From a page request to QA
 
-Select a page, write a request and attach designs, plans or annotated screenshots. Save the originals with the page Markdown. Designs set the comparison viewport. Request images are stored as Markdown image links and stay open for human review. Add a testable condition to verify behavior. Open saved attachments by name. Unlinking keeps the copied file.
+Type a request or paste a link. Drop images and files directly into the text box, paste them or use the attachment button. Files alone are also accepted.
 
-Ask the project CLI to draft a checklist from text, a readable plan or images attached to Codex. Review related requirements under each feature, edit their acceptance conditions and select which to include. Saving adds selected details to the page Markdown in an `intentframe-checklist` block. Local history keeps the proposals and selection decisions. Selection does not mark a test as passed. Run `intent report --markdown` to export grouped checkboxes reflecting actual automated results.
+The checkbox next to Implement controls automatic planning. Turn it on to organize the request into pages and editable conditions before implementation. Turn it off to work directly from the supplied brief without adding pages or requirements. Both modes keep the source and run verification.
+
+Split any requirement again, edit its expected result or remove its subtree. The planner supports ten pages, a hundred requirements and five levels per plan. Imported projects and custom frameworks keep planning within the selected page. Page Markdown retains the source request and current tree in an `intentframe-outline` block. Local history records proposals, accepted versions and removals. Run `intent report --markdown` to export grouped checkboxes reflecting actual automated results.
+
+Advanced mode lets you change which attached images are used for screen comparison. Codex receives supported images. Text plans can be MD, TXT, CSV or JSON. Other files are archived. Links are saved as addresses without automatically fetching their contents.
 
 From the result, mark a point and add a note, plan or request image. Recording alone preserves the local version and evidence. Organizing or executing the request also updates the page brief.
 

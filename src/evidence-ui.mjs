@@ -1,14 +1,15 @@
+import { picker } from './material.mjs'
 export const panel = `
 <div class="feedback">
 <div class="row"><h3>무엇을 바꿀까요?</h3><select id="requestKind" aria-label="요청 종류"><option value="">자동 분류</option><option value="qa">QA 수정</option><option value="feature">신규 기능</option><option value="plan">추가 기획</option></select><small id="basis"></small></div>
-<p id="originNote" hidden></p><textarea id="requestText" maxlength="4000" aria-label="수정 요청" placeholder="예: 로그인 버튼을 입력란 아래로 옮겨 주세요."></textarea>
-<div class="row planRow"><label for="newPlan">기획서 또는 요청 이미지</label><input id="newPlan" type="file" multiple accept=".md,.markdown,.txt,.csv,.json,.png,.jpg,.jpeg,.webp"><small>최대 5개 · 문서당 64,000자 · 첨부 합계 20MB</small><div id="planQueue"></div></div><small id="requestHelp"></small>
-<div class="row"><button id="location" title="선택한 위치 해제">화면을 눌러 위치 지정</button><button id="organize">요구사항으로 정리</button><button id="note">기록만 남기기</button><button class="primary" id="fix">수정 요청</button></div>
+<p id="originNote" hidden></p><div class="composer" id="changeBox"><textarea id="requestText" maxlength="4000" aria-label="수정 요청" placeholder="수정할 내용을 적거나 링크를 붙여넣으세요. 이미지나 파일을 이곳에 드래그해서 첨부해도 됩니다."></textarea><div id="planQueue"></div>${picker('newPlan', '최대 5개 · 합계 20MB')}</div><small id="requestHelp"></small>
+<div class="row"><button id="location" title="선택한 위치 해제">화면을 눌러 위치 지정</button><button id="organize">요구사항에 추가</button><button id="note">기록만 남기기</button><button class="primary" id="fix">수정 요청</button></div>
 <p id="feedbackStatus" role="status"></p>
 </div>
 <div id="historyPanel"><details id="proof"><summary>버전별 요청과 검수 기록</summary><select id="historyFilter" aria-label="기록 필터"><option value="all">모든 기록</option><option value="changes">요청만 보기</option><option value="pending">보관 중인 요청</option></select><div id="events"></div></details></div>`
 
 export function evidenceUI({
+  receiveFiles,
   $,
   el,
   task,
@@ -31,7 +32,14 @@ export function evidenceUI({
     files.forEach((file, i) => {
       dt.items.add(file)
       const row = el('div', '', box)
-      el('small', file.name, row)
+      el(
+        'small',
+        file.name +
+          (/\.(md|markdown|txt|csv|json|png|jpe?g|webp)$/i.test(file.name)
+            ? ''
+            : ' · 원본 보관'),
+        row,
+      )
       const del = el('button', '빼기', row)
       del.setAttribute('aria-label', file.name + ' 빼기')
       del.onclick = () => {
@@ -42,6 +50,12 @@ export function evidenceUI({
     $('newPlan').files = dt.files
     fileDrafts.set(scope, files)
   }
+  receiveFiles(
+    $('changeBox'),
+    $('requestText'),
+    () => !$('newPlan').disabled,
+    (files) => filesInDraft([...(fileDrafts.get(scope) || []), ...files]),
+  )
   $('newPlan').onchange = () =>
     filesInDraft([...(fileDrafts.get(scope) || []), ...$('newPlan').files])
   function showOrigin() {
@@ -105,7 +119,8 @@ export function evidenceUI({
       throw Error('첨부 합계는 20MB까지입니다.')
     const additions = []
     for (const file of files) {
-      if (/\.(png|jpe?g|webp)$/i.test(file.name)) {
+      const image = /\.(png|jpe?g|webp)$/i.test(file.name)
+      if (image || !/[.](md|markdown|txt|csv|json)$/i.test(file.name)) {
         const content = await new Promise((ok, fail) => {
           const reader = new FileReader()
           reader.onload = () => ok(reader.result.split(',')[1])
@@ -114,7 +129,8 @@ export function evidenceUI({
         })
         additions.push({
           name: file.name.normalize('NFC'),
-          image: true,
+          image,
+          attachment: !image,
           content,
         })
         continue
@@ -134,18 +150,18 @@ export function evidenceUI({
     const message = $('requestText').value.trim()
       ? $('requestText').value
       : files.length
-        ? (additions.some((f) => f.image)
+        ? (additions.some((f) => f.image || f.attachment)
             ? '첨부 자료 반영 · '
             : '추가 기획서 반영 · ') + additions.map((a) => a.name).join(', ')
         : ''
-    if (!message) throw Error('글, 기획서 또는 요청 이미지를 추가하세요.')
+    if (!message) throw Error('글, 링크 또는 파일을 추가하세요.')
     const capture = page.settings.capture !== false
     let captureFailed = false
     if (
       execute &&
       !confirm(
         page.settings.agent +
-          '에 요청, 명세, 기획서와 소스를 전송합니다. Codex에는 디자인, 요청 이미지와 검증 캡처도 전송합니다. 분석, 구현, 독립 검수와 최대 ' +
+          '에 요청, 명세, 첨부 자료와 소스를 전송합니다. Codex에는 검증 캡처도 전송합니다. 분석, 구현, 독립 검수와 최대 ' +
           (page.settings.autoRepair ? page.settings.maxRepairAttempts : 0) +
           '회 자동 수정에 비용이 발생할 수 있습니다. 계속할까요?',
       )
