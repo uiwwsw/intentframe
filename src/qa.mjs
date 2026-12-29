@@ -1,3 +1,4 @@
+import { walkOutline } from './outline.mjs'
 import { inspectScreen } from './scene.mjs'
 import { projectInputs } from './config.mjs'
 import { deliveryAssets, inspectDelivery } from './delivery.mjs'
@@ -58,7 +59,13 @@ export function progress(root, report, node, design = '') {
         (n) => e.startsWith(n.id + ' ') || e.startsWith(n.file),
       ),
   )
-  const criteria = node.fields.acceptance ?? node.fields.requirements ?? []
+  const criteria = [
+    ...(node.fields.acceptance ??
+      (node.outline ? [] : node.fields.requirements) ??
+      []),
+  ]
+  if (node.outline)
+    walkOutline(node.outline.items, (i) => criteria.push(i.statement))
   const checks = [
     { name: '명세 및 연결 자료', pass: valid },
     { name: '구현 파일', pass: ready },

@@ -1,3 +1,5 @@
+import { materialKind, picker, receiveFiles } from './material.mjs'
+import { drawBranches } from './outline-view.mjs'
 import { mountMap } from './map-ui.mjs'
 import { zoomAt, fit } from './geometry.mjs'
 import { mapInput } from './map-input.mjs'
@@ -22,6 +24,9 @@ function client(
   zoomAt,
   fit,
   mapInput,
+  drawBranches,
+  materialKind,
+  receiveFiles,
 ) {
   const $ = (id) => document.getElementById(id)
   const bind = (id, fn) => ($(id).onclick = () => task(fn))
@@ -110,6 +115,21 @@ function client(
       ].includes(action)
     )
       throw Error('먼저 상세 요구사항 선택을 저장하세요.')
+    if (
+      outlineDirty &&
+      ![
+        'saveOutline',
+        'splitBranch',
+        'dismissOutline',
+        'state',
+        'picture',
+        'history',
+        'source',
+        'timeline',
+        'evidence',
+      ].includes(action)
+    )
+      throw Error('편집한 페이지 구성을 먼저 저장하세요.')
     if (action === 'save' && !request.checkValidity())
       throw Error(request.validationMessage)
     if (
@@ -125,6 +145,8 @@ function client(
         'selection',
         'decision',
         'applyGroups',
+        'saveOutline',
+        'splitBranch',
         'applyDrafts',
         'propose',
         'exportReport',
@@ -171,6 +193,7 @@ function client(
     status('MCP 설정을 복사했습니다.')
   })
   const evidence = setupEvidence({
+    receiveFiles,
     $,
     el,
     task,
@@ -215,12 +238,7 @@ function client(
       after: lines.slice(to),
     }
   }
-  const labels = {
-    design: '디자인',
-    plan: '기획서',
-    requirements: '요청 이미지',
-    references: '참고',
-  }
+  const materialKeys = ['design', 'plan', 'references', 'requirements']
   const pending = new Map()
   function preview(name, type, content) {
     const dialog = $('sourceDialog')
@@ -262,7 +280,7 @@ function client(
       ).trim()
       const file = ref.startsWith('./') ? folder + ref.slice(2) : ref
       const linked = n.resources.find(
-        (r) => r.key === key && (r.file === file || r.url === ref),
+        (r) => r.file === file || (r.key === key && r.url === ref),
       )
       if (
         key === 'requirements' &&
@@ -274,7 +292,7 @@ function client(
     }
     for (const resource of n.resources) {
       if (
-        !labels[resource.key] ||
+        !materialKeys.includes(resource.key) ||
         dirty ||
         entries.some((e) => e.file === resource.file || e.ref === resource.url)
       )
@@ -291,8 +309,13 @@ function client(
           .split('/')
           .pop()
           .replace(/^[a-f0-9]{8}-/, '') || ref
+      if (
+        /^https?:\/\//i.test(ref) &&
+        key === 'requirements' &&
+        parts(text.value).body.includes(ref)
+      )
+        continue
       const row = el('div', '', box)
-      el('small', labels[key], row)
       const local = pending.get(file)
       if (local || n.resources.some((r) => file && r.file === file)) {
         const open = el('button', name, row)
@@ -305,8 +328,31 @@ function client(
       } else el('span', ref, row)
       if (local) el('small', '저장 전', row)
       if (index !== undefined) {
-        const remove = el('button', '연결 해제', row)
+        if (
+          advanced &&
+          n.qa &&
+          ['requirements', 'design'].includes(key) &&
+          /^\.\/resources\/[0-9a-f]{8}-[\p{L}\p{N}@._-]+\.(png|jpe?g|webp)$/iu.test(
+            ref,
+          )
+        ) {
+          const toggle = el(
+            'button',
+            key === 'design' ? '비교 기준 해제' : '비교 기준으로 사용',
+            row,
+          )
+          toggle.onclick = () => {
+            sourceLines[index] =
+              key === 'design'
+                ? 'requirements = ![요청 이미지](' + ref + ')'
+                : 'design = ' + ref
+            text.value = sourceLines.join('\n')
+            text.oninput()
+          }
+        }
+        const remove = el('button', '×', row)
         remove.setAttribute('aria-label', name + ' 연결 해제')
+        remove.title = '첨부에서 빼기'
         remove.onclick = () => {
           text.value = sourceLines.filter((_, i) => i !== index).join('\n')
           pending.delete(file)
@@ -317,11 +363,32 @@ function client(
         }
       }
     }
+    const urls = new Set(
+      parts(text.value).body.match(/https?:\/\/[^\s<>"\]]+/gi) || [],
+    )
+    for (const value of urls) {
+      let url
+      const href = value.replace(/[.,!?;]+$/, '').replace(/\)$/, '')
+      try {
+        url = new URL(href)
+      } catch {
+        continue
+      }
+      if (!['http:', 'https:'].includes(url.protocol)) continue
+      const row = el('div', '', box)
+
+      const open = el('a', url.hostname + url.pathname, row)
+      open.href = url.href
+      open.target = '_blank'
+      open.rel = 'noopener noreferrer'
+      open.title = href
+      el('small', '주소만 저장', row)
+    }
     $('inputCount').textContent =
-      (dirty ? '편집 중 · ' : '') + '첨부 ' + entries.length + '개'
-    $('materialNote').textContent = dirty
-      ? '저장 전 · 원문과 자료를 함께 저장하세요.'
-      : '원본 문서 · ' + n.file
+      (dirty ? '편집 중 · ' : '') +
+      (box.children.length
+        ? '자료 ' + box.children.length + '개'
+        : '글 또는 파일')
   }
   function pageFlow(ready, hasShot) {
     $('pageFlow').hidden = !n.qa
@@ -393,6 +460,7 @@ function client(
     $('advanced').setAttribute('aria-pressed', String(advanced))
     $('inspector').hidden = !advanced
     $('check').hidden = !advanced
+    $('saveOrganize').hidden = !advanced || !n.qa
     $('reverse').hidden = !n.existing || !n.qa
     $('run').hidden = !n.qa
     $('run').disabled = busy || data.flow.phase === 'running'
@@ -401,6 +469,7 @@ function client(
       : '이 페이지 구현·검증'
     $('markdown').hidden = advanced ? false : true
     $('plain').hidden = advanced
+    request.hidden = advanced
     $('simulation').hidden = !advanced
     $('file').textContent = advanced
       ? n.file
@@ -412,6 +481,7 @@ function client(
     request.value = parts(text.value).body
     request.setCustomValidity('')
     listFiles()
+    planLabel()
   }
   bind('advanced', async () => {
     if (!request.checkValidity()) return request.reportValidity()
@@ -461,19 +531,30 @@ function client(
     }
     box.replaceChildren()
     const items = (await api('history')).filter((x) =>
-      ['saved', 'original', 'breakdown', 'choices'].includes(x.type),
+      [
+        'saved',
+        'original',
+        'breakdown',
+        'choices',
+        'outline-proposal',
+        'outline-saved',
+        'branch',
+      ].includes(x.type),
     )
     if (!items.length) el('small', '저장된 변경 이력이 없습니다.', box)
     const seen = new Set()
     for (const item of items) {
-      if (!item.groups && seen.has(item.brief)) continue
-      if (!item.groups) seen.add(item.brief)
+      if (!item.groups && !item.pages && seen.has(item.brief)) continue
+      if (!item.groups && !item.pages) seen.add(item.brief)
       const details = el('details', '', box)
       el(
         'summary',
         new Date(item.at).toLocaleString() +
           ' · ' +
           {
+            'outline-proposal': 'AI 페이지 구성 초안',
+            'outline-saved': '저장한 페이지 구성',
+            branch: 'AI 세분화 · ' + item.parent,
             breakdown: 'AI 제안',
             choices: '상세 조건 선택',
             saved: '저장한 내용',
@@ -481,6 +562,17 @@ function client(
           }[item.type],
         details,
       )
+      for (const page of item.pages || []) {
+        el('h4', page.title + ' · ' + page.path, details)
+        const show = (items, parent) => {
+          const list = el('ul', '', parent)
+          for (const i of items) {
+            const row = el('li', i.statement + ' → ' + i.expected, list)
+            if (i.children.length) show(i.children, row)
+          }
+        }
+        show(page.items, details)
+      }
       for (const g of item.groups || []) {
         el('h4', g.title, details)
         const source = item.sources?.find((s) => s.id === g.source)
@@ -582,6 +674,7 @@ function client(
   text.oninput = () => {
     dirty = true
     $('groupRows').inert = true
+    $('outline').inert = true
     $('next').hidden = false
     $('next').textContent =
       data.nodes.filter((p) => p.qa).length > 1
@@ -589,16 +682,18 @@ function client(
         : '저장 후 시작'
     listFiles()
     numbers()
+    planLabel()
     status('저장되지 않은 변경 사항 · 설정값은 검증 후 갱신됩니다.')
   }
   window.onbeforeunload = (e) => {
-    if (dirty || groupDirty) {
+    if (dirty || groupDirty || outlineDirty) {
       e.preventDefault()
       e.returnValue = true
     }
   }
   const discard = () =>
-    !(dirty || groupDirty) || confirm('저장하지 않은 수정 내용을 버릴까요?')
+    !(dirty || groupDirty || outlineDirty) ||
+    confirm('저장하지 않은 수정 내용을 버릴까요?')
   function form(settings) {
     $('form').replaceChildren()
     for (const [key, title, list] of [
@@ -686,7 +781,7 @@ function client(
           if (
             action === 'review' &&
             !confirm(
-              '현재 요구사항을 다시 검사하고 Codex CLI에 명세, 코드, 디자인, 요청 이미지와 검증 화면 최대 8장을 전달합니다. 비용이 발생할 수 있습니다. 검수할까요?',
+              '현재 요구사항을 다시 검사하고 Codex CLI에 명세, 코드, 첨부 자료와 검증 화면 최대 8장을 전달합니다. 비용이 발생할 수 있습니다. 검수할까요?',
             )
           )
             return
@@ -831,6 +926,7 @@ function client(
     pending.clear()
     dirty = false
     groupDirty = false
+    outlineDirty = false
     numbers()
     $('file').textContent = n.file
     $('qaFile').textContent = n.qa
@@ -842,7 +938,6 @@ function client(
     $('saveOrganize').hidden = !n.qa
     $('reviewHeading').hidden = !n.qa
     $('qaTitle').hidden = !n.qa
-    $('requestImages').closest('label').hidden = !n.qa
     $('add').disabled = data.flow.phase === 'running'
     $('add').hidden = !!n.existing
     const ready = !!n.qa?.checks[1].pass
@@ -884,6 +979,7 @@ function client(
     if (pages.length) meter($('progressBar'), done, pages.length)
     $('atlas').hidden = !n.qa
     if (!$('atlas').hidden) atlas.update(data.scene, n.id)
+    drawOutline(changed)
     drawGroups(changed)
     drawRegister(data, n, changed)
     $('headline').textContent = {
@@ -909,13 +1005,17 @@ function client(
     $('next').disabled = busy || !!f.pausing
     $('summary').textContent =
       f.reason ||
-      (n.qa && !n.fields.requirements?.length
-        ? '원하는 기능을 적거나 기획서를 첨부하세요.'
+      (n.qa &&
+      !n.outline &&
+      !n.fields.requirements?.length &&
+      !n.resources.length
+        ? '글이나 링크를 입력하거나 파일을 첨부하세요.'
         : f.issues.join(' · '))
     $('summary').hidden = !$('summary').textContent
     $('editing').disabled = f.phase === 'running'
     $('savedBriefs').hidden = true
     controls()
+    planLabel()
     form(n.settings)
     const rows = data.usage.filter((r) => !n.qa || r.id === n.id).reverse()
     $('history').textContent = rows.length ? '' : '실행 기록이 없습니다.'
@@ -953,8 +1053,243 @@ function client(
     )
     if (ready) await showQA()
   }
+  let outlineDirty = false,
+    outlinePages = []
+  const preferences = new Map()
+  function automatic() {
+    return (
+      n?.qa &&
+      !n.outlineDraft &&
+      $('autoArrange').checked &&
+      (!n.outline ||
+        dirty ||
+        n.sources.some((s) => !n.outline.sources.includes(s.id)))
+    )
+  }
+  function planLabel() {
+    const multi = data.nodes.filter((p) => p.qa).length > 1
+    const canArrange = n.qa && !n.outlineDraft && data.flow.phase !== 'running'
+    const choice = $('arrangeChoice')
+    choice.hidden = !canArrange
+    $('autoArrange').checked =
+      preferences.get(n.id) ??
+      (!n.outline &&
+        !multi &&
+        !n.existing &&
+        !n.implemented &&
+        !n.checklist?.length &&
+        n.settings.mode === 'auto' &&
+        data.flow.phase !== 'paused')
+    $('run').textContent = n.implemented
+      ? '다시 구현'
+      : multi
+        ? '이 페이지 구현'
+        : '구현하기'
+    const inEditor =
+      $('brief').open ||
+      multi ||
+      !n.qa ||
+      ['paused', 'running', 'qa', 'done'].includes(data.flow.phase)
+    const target = inEditor ? $('run') : $('next')
+    if (choice.nextElementSibling !== target) target.before(choice)
+    $('next').classList.toggle(
+      'editorRun',
+      !!n.qa &&
+        $('brief').open &&
+        !multi &&
+        !['paused', 'running'].includes(data.flow.phase),
+    )
+    $('arrangeHint').hidden = !canArrange
+    $('arrangeHint').textContent = $('autoArrange').checked
+      ? n.outline
+        ? '새로 입력한 요청을 정리해 기존 조건에 추가합니다.'
+        : n.existing || n.settings.framework === 'custom'
+          ? '요청을 세부 조건으로 정리한 뒤 이 페이지를 구현합니다.'
+          : '필요한 페이지와 세부 조건을 정리해 추가한 뒤 구현합니다.'
+      : '입력한 요청 그대로 구현합니다. 새 요구사항을 추가하지 않습니다.'
+    choice.title = $('arrangeHint').textContent
+  }
+  $('autoArrange').onchange = () => {
+    preferences.set(n.id, $('autoArrange').checked)
+    planLabel()
+  }
+  $('brief').ontoggle = () => {
+    if (n) planLabel()
+  }
+  const warnRun = () =>
+    n.settings.agent +
+    '에 명세, 첨부 자료, 코드와 검증 화면을 전달합니다. 페이지별 구현과 검수, 재시도에 비용이 발생할 수 있습니다.'
+  async function persistOutline(run) {
+    if (run && outlinePages.some((p) => !p.items.length))
+      throw Error('구현할 조건을 한 개 이상 작성하세요.')
+    $('outlineEditor').inert = true
+    try {
+      const fresh = await api('saveOutline', {
+        pages: outlinePages,
+        key: n.outlineDraft?.key || n.outline.plan,
+        execute: run,
+      })
+      await render(fresh)
+      if (run && fresh.flow.phase === 'running') {
+        $('brief').open = false
+        $('outline').open = false
+        status('구성을 저장했습니다. 페이지별 구현과 검증을 진행합니다.')
+      } else if (run)
+        status(
+          '구성을 저장했습니다. ' +
+            (fresh.flow.issues[0] || '구현 대기 상태를 확인하세요.'),
+          true,
+        )
+      else status('페이지별 요구사항과 편집 기록을 저장했습니다.')
+    } finally {
+      $('outlineEditor').inert = false
+    }
+  }
+  async function makePlan() {
+    if (outlineDirty || groupDirty)
+      throw Error('먼저 편집한 조건을 저장하세요.')
+    if (
+      !confirm($('arrangeHint').textContent + ' ' + warnRun() + ' 시작할까요?')
+    )
+      return
+    if (dirty) await render(await api('save', { text: text.value }))
+    $('editing').disabled = true
+    status('AI가 페이지와 세부 요구사항을 정리하고 있습니다…')
+    try {
+      const fresh = await api('planPages', { execute: true })
+      await render(fresh)
+      if (!n.outlineDraft) throw Error('원본이 변경되어 다시 구성해야 합니다.')
+      $('outline').open = true
+      $('outline').scrollIntoView({ block: 'start' })
+      await persistOutline(true)
+    } finally {
+      $('editing').disabled = data.flow.phase === 'running'
+    }
+  }
+  bind('saveOutline', () => persistOutline(false))
+  async function planRun() {
+    if (confirm(warnRun() + ' 현재 구성대로 구현할까요?'))
+      await persistOutline(true)
+  }
+  bind('runOutline', planRun)
+  bind('cancelOutline', async () => {
+    if (!discard()) return
+    await render(data)
+  })
+  bind('dismissOutline', async () => {
+    if (confirm('초안을 닫을까요? 저장 기록에서 다시 읽을 수 있습니다.'))
+      await render(await api('dismissOutline', { key: n.outlineDraft.key }))
+  })
+  function drawOutline(changed) {
+    const panel = $('outline'),
+      box = $('outlineEditor')
+    panel.hidden = !n.outline && !n.outlineDraft
+    panel.inert = data.flow.phase === 'running'
+    if (panel.hidden) return
+    if (changed || n.outlineDraft) panel.open = !!n.outlineDraft
+    $('dismissOutline').hidden = !n.outlineDraft
+    $('outlineHint').textContent = n.outlineDraft
+      ? '초안을 수정하거나 불필요한 페이지를 제외하세요. 저장하면 페이지별 Markdown이 생깁니다.'
+      : '이 페이지의 조건을 편집하세요. 삭제한 내용은 기록에 남고 저장 후 검증 대상에서 빠집니다.'
+    outlinePages = structuredClone(n.outlineDraft?.pages || [n.outline])
+    const update = () => {
+      const count = (items) =>
+        items.reduce((sum, i) => sum + 1 + count(i.children), 0)
+      $('outlineTitle').textContent =
+        (n.outlineDraft
+          ? '페이지 구성 초안 · ' + outlinePages.length + '페이지'
+          : '기능과 요구사항') +
+        ' · ' +
+        outlinePages.reduce((s, p) => s + count(p.items), 0) +
+        '개' +
+        (outlineDirty ? ' · 편집 중' : '')
+    }
+    const change = (redraw = false) => {
+      outlineDirty = true
+      $('editing').disabled = true
+      $('groupRows').inert = true
+      if (redraw) draw()
+      update()
+      status('편집한 구성을 저장하면 QA 항목이 갱신됩니다.')
+    }
+    const draw = () => {
+      box.replaceChildren()
+      for (const page of outlinePages) {
+        const section = el('article', '', box)
+        const head = el('div', '', section)
+        head.className = 'planHead'
+        const title = el('input', '', head)
+        title.value = page.title
+        title.maxLength = 100
+        title.setAttribute('aria-label', '페이지 이름')
+        title.oninput = () => {
+          page.title = title.value
+          change()
+        }
+        if (
+          page.path === n.fields.path[0] &&
+          (!n.outlineDraft || page === anchor)
+        )
+          el('code', page.path, head)
+        else {
+          const path = el('input', '', head)
+          path.value = page.path
+          path.setAttribute('aria-label', '새 페이지 경로')
+          path.oninput = () => {
+            page.path = path.value
+            change()
+          }
+          el('button', '페이지 제외', head).onclick = () => {
+            if (!confirm('초안에서 이 페이지를 제외할까요?')) return
+            outlinePages.splice(outlinePages.indexOf(page), 1)
+            change(true)
+          }
+        }
+        const split = (node) =>
+          task(async () => {
+            if (!node.statement.trim())
+              throw Error('나눌 요구사항을 작성하세요.')
+            if (
+              !confirm(
+                n.settings.agent +
+                  '에 명세와 선택한 조건을 전송합니다. 비용이 발생할 수 있습니다. 세부 조건을 추가할까요?',
+              )
+            )
+              return
+            panel.inert = true
+            status('선택한 요구사항을 세분화하는 중…')
+            try {
+              const result = await api('splitBranch', {
+                execute: true,
+                node,
+                page: page.title,
+              })
+              node.children.push(...result.items)
+              change(true)
+            } finally {
+              panel.inert = false
+            }
+          })
+        drawBranches(section, page.items, { el, change, split })
+        el('button', '＋ 요구사항 추가', section).onclick = () => {
+          page.items.push({ statement: '', expected: '', children: [] })
+          change(true)
+        }
+      }
+    }
+    const anchor = outlinePages.find((p) => p.path === n.fields.path[0])
+    draw()
+    update()
+  }
   async function advance() {
     if (data.flow.phase === 'running') return render(await api('pause'))
+    if (!dirty && (outlineDirty || n.outlineDraft)) return planRun()
+    if (
+      automatic() &&
+      data.nodes.filter((p) => p.qa).length === 1 &&
+      data.flow.phase !== 'paused'
+    )
+      return makePlan()
     if (dirty) await render(await api('save', { text: text.value }))
     const f = data.flow,
       pages = data.nodes.filter((p) => p.qa)
@@ -987,7 +1322,7 @@ function client(
     if (
       confirm(
         plan.join('\n') +
-          '\n\n명세, 기획 자료와 코드를 제공자에 전송합니다. Codex에는 시안, 요청 이미지와 검증 캡처도 전달합니다. 계획, 구현, 독립 검수와 재시도마다 비용이 발생할 수 있습니다. 시작할까요?',
+          '\n\n명세, 첨부 자료와 코드를 제공자에 전송합니다. Codex에는 검증 캡처도 전달합니다. 계획, 구현, 독립 검수와 재시도마다 비용이 발생할 수 있습니다. 시작할까요?',
       )
     )
       await render(await api('start', { execute: true }))
@@ -995,7 +1330,6 @@ function client(
   let groupDirty = false
   function drawGroups(changed) {
     const panel = $('breakdown')
-    $('extract').hidden = !n.qa
     panel.hidden = !n.qa || !n.checklist.length
     if (changed) panel.open = !!n.proposal
     if (panel.hidden) return
@@ -1003,6 +1337,7 @@ function client(
       groupDirty = false
       $('editing').disabled = data.flow.phase === 'running'
       drawGroups(false)
+      $('outline').inert = false
       status('저장한 선택으로 돌아왔습니다.')
     })
     const groups = structuredClone(n.checklist)
@@ -1025,6 +1360,7 @@ function client(
     }
     const edit = () => {
       groupDirty = true
+      $('outline').inert = true
       $('editing').disabled = true
       update()
       status('선택을 저장하면 구현과 QA에 반영됩니다.')
@@ -1119,32 +1455,6 @@ function client(
       )
     })
   }
-  bind('extract', async () => {
-    if (groupDirty) throw Error('먼저 상세 요구사항 선택을 저장하세요.')
-    if (
-      !confirm(
-        '원본을 저장한 후 ' +
-          n.settings.agent +
-          '에 프로젝트 명세와 연결된 자료를 전송합니다. ' +
-          (n.settings.agent === 'codex' ? '' : '이미지는 분석하지 않습니다. ') +
-          '비용이 발생할 수 있습니다. 상세 요구사항을 뽑을까요?',
-      )
-    )
-      return
-    if (dirty) await render(await api('save', { text: text.value }))
-    status('AI가 원본에서 요구사항과 완료 조건을 정리하고 있습니다…')
-    $('editing').disabled = true
-    try {
-      await render(await api('breakdown', { execute: true }))
-      $('breakdown').open = true
-      $('breakdown').scrollIntoView({ block: 'start' })
-      status(
-        'AI 제안을 기록했습니다. 조건을 검토하고 반영할 항목을 선택하세요.',
-      )
-    } finally {
-      $('editing').disabled = data.flow.phase === 'running'
-    }
-  })
   bind('saveOrganize', async () => {
     if (dirty) await render(await api('save', { text: text.value }))
     $('intake').open = true
@@ -1173,49 +1483,44 @@ function client(
           await render(fresh)
       })
   }, 1300)
-  for (const [id, kind] of [
-    ['attachments', 'design'],
-    ['plans', 'plan'],
-    ['requestImages', 'requirements'],
-  ]) {
-    $(id).onchange = () =>
-      task(async () => {
-        const files = Array.from($(id).files)
-        $(id).value = ''
-        for (const file of files) {
-          if (file.size > 20 * 1024 * 1024 || !file.size)
-            throw Error('파일당 1바이트~20MB까지 첨부할 수 있습니다.')
-          const content = await new Promise((ok, fail) => {
-            const reader = new FileReader()
-            reader.onload = () => ok(reader.result.split(',')[1])
-            reader.onerror = () => fail(reader.error)
-            reader.readAsDataURL(file)
-          })
-          const { ref, line } = await api('attach', {
-            kind,
-            name: file.name,
-            content,
-          })
-          const filePath =
-            n.file.slice(0, n.file.lastIndexOf('/') + 1) + ref.slice(2)
-          pending.set(filePath, { type: file.type, content })
-          if (
-            kind === 'plan' &&
-            n.qa &&
-            !advanced &&
-            !request.value.trim() &&
-            !n.fields.requirements?.length
-          ) {
-            request.value = '첨부한 기획서에 맞게 이 페이지를 구현해 주세요.'
-            request.oninput()
-          }
-          text.value = text.value.trimEnd() + '\n' + line + '\n'
-          text.oninput()
-          text.scrollTop = text.scrollHeight
-        }
-        status('파일을 복사했습니다. 저장하면 명세에 연결됩니다.')
-      })
+  function attachFiles(files) {
+    return task(async () => {
+      for (const file of files) {
+        const kind = materialKind(file.name)
+        if (file.size > 20 * 1024 * 1024 || !file.size)
+          throw Error('파일당 1바이트~20MB까지 첨부할 수 있습니다.')
+        const content = await new Promise((ok, fail) => {
+          const reader = new FileReader()
+          reader.onload = () => ok(reader.result.split(',')[1])
+          reader.onerror = () => fail(reader.error)
+          reader.readAsDataURL(file)
+        })
+        const { ref, line } = await api('attach', {
+          kind,
+          name: file.name,
+          content,
+        })
+        const filePath =
+          n.file.slice(0, n.file.lastIndexOf('/') + 1) + ref.slice(2)
+        pending.set(filePath, { type: file.type, content })
+        text.value = text.value.trimEnd() + '\n' + line + '\n'
+        text.oninput()
+        text.scrollTop = text.scrollHeight
+      }
+      status('파일을 복사했습니다. 저장하면 명세에 연결됩니다.')
+    })
   }
+  $('attachments').onchange = () => {
+    const files = Array.from($('attachments').files)
+    $('attachments').value = ''
+    attachFiles(files)
+  }
+  receiveFiles(
+    $('requestBox'),
+    request,
+    () => !$('editing').disabled && !busy,
+    attachFiles,
+  )
   bind('save', async () => {
     await render(await api('save', { text: text.value }))
     if (!data.errors.length)
@@ -1253,6 +1558,8 @@ function client(
     }
   })
   bind('run', async () => {
+    if (!dirty && (outlineDirty || n.outlineDraft)) return planRun()
+    if (automatic()) return makePlan()
     if (dirty) await render(await api('save', { text: text.value }))
     const req = await api('run')
     if (req.issues.length) throw Error(req.issues.join(' · '))
@@ -1564,7 +1871,8 @@ function client(
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 's') {
       e.preventDefault()
-      if (groupDirty) $('applyGroups').click()
+      if (outlineDirty) $('saveOutline').click()
+      else if (groupDirty) $('applyGroups').click()
       else if (dirty) $('save').click()
     }
   })
@@ -1589,21 +1897,15 @@ export function html(nonce, compose = false, root) {
 </div><p id="summary" hidden></p>
 <p id="prototype" hidden></p><details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
 <details id="brief"><summary id="file">요구사항</summary>
-<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields(root)}<div class="row"><label for="request">어떤 기능이 필요한가요?</label><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></div><textarea id="request" placeholder="예: 이메일로 로그인하고 원래 보던 페이지로 돌아가게 해 주세요."></textarea></div><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div class="attachments">
-<div id="filesByRole">
-<label class="fileBucket"><b>디자인</b><small>비교할 화면 시안</small><span>＋ 시안 추가</span><input type="file" multiple id="attachments" aria-label="디자인 추가" accept=".jpg,.jpeg,.png,.webp"></label>
-<label class="fileBucket"><b>기획서</b><small>기능과 정책을 담은 문서</small><span>＋ 기획서 추가</span><input type="file" multiple id="plans" aria-label="기획서 추가"></label>
-<label class="fileBucket"><b>요청 이미지</b><small>수정 표시나 참고 캡처</small><span>＋ 이미지 추가</span><input type="file" multiple id="requestImages" aria-label="요청 이미지 추가" accept=".jpg,.jpeg,.png,.webp"></label>
-</div>
-<div id="linked"></div>
-<small id="materialNote"></small>
-<small>파일당 최대 20MB · 원본은 이 페이지의 resources 폴더에 복사됩니다. Markdown과 첨부 파일을 커밋하면 공유됩니다.</small>
-<small>이미지 전달은 Codex에서 지원합니다. 기획서 자동 분석은 MD, TXT, CSV, JSON을 사용하세요.</small>
-</div></section>
+<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields(root)}<div class="row"><label for="request">무엇을 만들까요?</label><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></div></div><div class="composer" id="requestBox"><textarea id="request" placeholder="요구사항을 적거나 링크를 붙여넣으세요. 이미지나 파일을 이곳에 드래그해서 첨부해도 됩니다."></textarea><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div id="linked"></div>${picker('attachments', '파일당 최대 20MB')}</div></section>
 <aside id="inspector"><h2>적용 설정</h2><div id="form" class="inspector"></div><div id="limits"></div><h2>실행 기록</h2><div id="history"></div></aside>
-<div class="row actions"><button id="extract">AI로 상세 요구사항 뽑기</button><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><button class="primary" id="run" hidden>이 페이지 구현·검증</button></div></fieldset></details>
+<div class="row actions"><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><label id="arrangeChoice"><input type="checkbox" id="autoArrange">요구사항 자동 정리</label><button class="primary" id="run" hidden>이 페이지 구현·검증</button></div><small id="arrangeHint"></small></fieldset></details>
 <style>
-${registerStyle}</style><details id="breakdown" hidden><summary id="checklistTitle">상세 요구사항</summary><p>체크한 조건을 원본 요구사항에 추가합니다. 체크는 검증 통과를 뜻하지 않습니다.</p><div id="groupRows"></div><div class="row"><button id="cancelGroups">편집 취소</button><button id="applyGroups" class="primary">선택 저장</button></div></details><details id="intake" hidden><summary>요구사항 정리</summary><div id="drafts"></div></details><details id="requirementsProgress" hidden><summary>요구사항 검증</summary><div id="requirementsList"></div><button id="verifyPage">페이지 전체 검증만 실행</button></details>
+${registerStyle}</style>
+<details id="outline" hidden><summary id="outlineTitle">페이지 구성</summary>
+<p id="outlineHint"></p><div id="outlineEditor"></div>
+<div class="row"><button id="dismissOutline">초안 닫기</button><button id="cancelOutline">편집 취소</button><button id="saveOutline">구성 저장</button><button class="primary" id="runOutline">저장 후 구현</button></div></details>
+<details id="breakdown" hidden><summary id="checklistTitle">상세 요구사항</summary><p>체크한 조건을 원본 요구사항에 추가합니다. 체크는 검증 통과를 뜻하지 않습니다.</p><div id="groupRows"></div><div class="row"><button id="cancelGroups">편집 취소</button><button id="applyGroups" class="primary">선택 저장</button></div></details><details id="intake" hidden><summary>요구사항 정리</summary><div id="drafts"></div></details><details id="requirementsProgress" hidden><summary>요구사항 검증</summary><div id="requirementsList"></div><button id="verifyPage">페이지 전체 검증만 실행</button></details>
 <h2 class="phaseTitle" id="qaTitle" hidden></h2><section id="qa" hidden>
 <details id="qaTools"><summary id="qaTab">검수 도구</summary><div class="row viewTools"><button id="solo" class="active">결과</button><button id="side">나란히</button><button id="overlay">겹쳐 보기</button><button id="capture" class="primary">캡처</button></div><div class="row tools"><b>디자인</b><select id="design" aria-label="디자인"></select><button id="captureAll" hidden>전체 캡처</button><small id="designHint">디자인이 없으면 요구사항에 첨부하세요.</small><label id="opacity" hidden>실제 화면 비율 <input id="alpha" aria-label="투명도" type="range" value="50"><span id="value">50%</span></label></div>
 <div class="recordBar"><label><input type="checkbox" role="switch" id="recordFeatures" aria-describedby="recordHint"> 기능별 캡처</label><small id="recordHint"></small></div>
@@ -1616,5 +1918,5 @@ ${registerStyle}</style><details id="breakdown" hidden><summary id="checklistTit
 <div id="checksSlot"></div></div></div></main>
 <dialog id="sourceDialog"><div class="row"><b id="sourceTitle"></b><a id="sourceDownload">원본 받기</a><button id="closeSource">닫기</button></div><div id="sourceBody"></div></dialog>
 <footer id="footer"><span class="status"></span><span id="message" role="status">불러오는 중…</span><button id="changes" hidden></button><button id="accept" hidden>변경 승인</button></footer>
-<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()})</script></body></html>`
+<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${materialKind.toString()},${receiveFiles.toString()})</script></body></html>`
 }

@@ -1,3 +1,5 @@
+import { planOutline, commitOutline } from './outline-store.mjs'
+import { readOutline } from './outline.mjs'
 import { imageLine, requestImage } from './request-image.mjs'
 import { scene, updateLayout } from './scene.mjs'
 import { saveIntake, markdown } from './intake.mjs'
@@ -108,6 +110,7 @@ function signature(root, id) {
 }
 export function state(root, remember = false) {
   const report = analyze(root)
+  const revision = hash(JSON.stringify(report.lock))
   const nodes = report.nodes.map((n) => {
     const text = readFileSync(safe(root, n.file), 'utf8')
     const page = n.file.endsWith('/page.md') && n.fields.path
@@ -173,6 +176,8 @@ export function state(root, remember = false) {
       )
       pageState.checklist = checklist(text, pageState.proposal?.groups)
       pageState.sources = input.sources
+      if (pageState.outlineDraft?.revision !== revision)
+        delete pageState.outlineDraft
     }
     return pageState
   })
@@ -185,7 +190,7 @@ export function state(root, remember = false) {
     pending: report.pending,
     drift: report.drift,
     usage: usage(root),
-    revision: hash(JSON.stringify(report.lock)),
+    revision,
   }
 }
 
@@ -711,6 +716,39 @@ export function studio(root, port, compose = false) {
       const n = current.nodes.find((n) => n.id === b.id)
       if (!n || n.rev !== b.rev || b.revision !== current.revision)
         throw Error('파일이 변경됐습니다. 새로고침 후 다시 시도하세요.')
+      if (n.qa && ['planPages', 'splitBranch'].includes(b.action)) {
+        const result = await flow.exclusive(n.id, () =>
+          planOutline(root, current, n, b),
+        )
+        return send(b.action === 'splitBranch' ? result : flow.snapshot())
+      }
+      if (
+        n.qa &&
+        b.action === 'dismissOutline' &&
+        n.outlineDraft?.key === b.key
+      ) {
+        event(root, n.id, {
+          type: 'outline-dismiss',
+          proposal: b.key,
+          version: n.qa.key,
+        })
+        return send(flow.snapshot())
+      }
+      if (n.qa && b.action === 'saveOutline') {
+        const ids = await flow.exclusive(n.id, () =>
+          commitOutline(root, current, n, b),
+        )
+        const next = flow.snapshot()
+        if (
+          b.execute === true &&
+          ['ready', 'paused'].includes(next.flow.phase)
+        ) {
+          stopPreview()
+          flow.start(next.revision, ids).catch(() => {})
+          return send(flow.snapshot())
+        }
+        return send(next)
+      }
       if (b.action === 'layout') return send(updateLayout(root, current, b))
       if (b.action === 'reverse' && n.existing && n.qa) {
         const file = n.fields.owns[0]
@@ -919,7 +957,10 @@ export function studio(root, port, compose = false) {
             errors: current.errors,
             changed: text !== n.text,
           })
-        if (n.qa) readGroups(text)
+        if (n.qa) {
+          readGroups(text)
+          readOutline(text)
+        }
         const dest = safe(root, n.file)
         const tmp = dest + '.' + randomBytes(8).toString('hex')
         writeFileSync(tmp, text, { flag: 'wx' })
@@ -1155,6 +1196,24 @@ export async function submitFeedback(
   if (!Array.isArray(plans) || plans.length > 5)
     throw Error('추가 자료는 최대 5개입니다.')
   for (const file of plans) {
+    if (file?.attachment === true) {
+      if (
+        file.image ||
+        typeof file.name !== 'string' ||
+        !file.name ||
+        file.name.length > 180 ||
+        /[\\/\0\r\n]/.test(file.name) ||
+        file.name.startsWith('.') ||
+        /\.(md|markdown|txt|csv|json|png|jpe?g|webp)$/i.test(file.name) ||
+        typeof file.content !== 'string' ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(file.content)
+      )
+        throw Error('첨부 내용을 확인하세요.')
+      file.bytes = Buffer.from(file.content, 'base64')
+      if (!file.bytes.length || file.bytes.length > 20 * 1024 * 1024)
+        throw Error('파일은 1바이트~20MB까지 첨부할 수 있습니다.')
+      continue
+    }
     if (file?.image === true) {
       if (
         typeof file.name !== 'string' ||
@@ -1193,9 +1252,12 @@ export async function submitFeedback(
     digest: archive(
       root,
       n.id,
-      file.image === true ? file.bytes : Buffer.from(file.text),
+      file.image === true || file.attachment === true
+        ? file.bytes
+        : Buffer.from(file.text),
     ),
     image: file.image === true || undefined,
+    attachment: file.attachment === true || undefined,
   }))
   const request = event(root, n.id, {
     type: 'feedback',
@@ -1231,7 +1293,7 @@ export async function submitFeedback(
       const lines = (
         plans.length &&
         message ===
-          (plans.some((f) => f.image === true)
+          (plans.some((f) => f.image === true || f.attachment === true)
             ? '첨부 자료 반영 · '
             : '추가 기획서 반영 · ') +
             plans.map((a) => a.name).join(', ')
@@ -1289,7 +1351,7 @@ export async function submitFeedback(
           mkdirSync(dirname(file), { recursive: true })
           writeFileSync(
             file,
-            freshPlans[i].image === true
+            freshPlans[i].image === true || freshPlans[i].attachment === true
               ? freshPlans[i].bytes
               : freshPlans[i].text,
             { flag: 'wx' },

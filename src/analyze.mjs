@@ -1,5 +1,6 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { dirname, posix } from 'node:path'
+import { readOutline } from './outline.mjs'
 import { loadProject, readDocument } from './config.mjs'
 import {
   existingFile,
@@ -134,6 +135,10 @@ export function analyze(root, config = loadProject(root)) {
         const links = [...value.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map(
           (m) => m[1],
         )
+        if (key === 'requirements' && !links.length) {
+          const urls = value.match(/https?:\/\/[^\s<>"\]]+/gi)
+          if (urls) links.push(...urls)
+        }
         for (const ref of links.length
           ? links
           : [value.replace(/^[^:]+:\s+(?=https?:\/\/|\.\/)/, '')]) {
@@ -181,21 +186,27 @@ export function analyze(root, config = loadProject(root)) {
       owners.set(owned, id)
     }
     if (global || shared(file)) continue
-    if (!fields.requirements?.length && fields.heading)
+    const outline = readOutline(read(file))
+    if (outline) node.outline = outline
+    if (!outline && !fields.requirements?.length && fields.heading)
       fields.requirements = fields.heading
     if (manifest.existing && !managed.length)
       problem('owns', 'Missing', 'Connect a supported file in the manifest')
-    if (!fields.design?.length && !fields.plan?.length) required('requirements')
+    if (!outline && !fields.design?.length && !fields.plan?.length)
+      required('requirements')
     const path = single('path', id === 'routes' ? '/' : id.slice(6), 'Inferred')
     if (!/^\/(?:[\p{L}\p{N}_~\[\]-]+(?:\/[\p{L}\p{N}_~\[\]-]+)*)?$/u.test(path))
       problem('path', 'Conflict', path)
     if (paths.has(path))
       problem('path', 'Conflict', 'also used by ' + paths.get(path))
     paths.set(path, id)
+    if (outline && outline.path !== path)
+      problem('path', 'Conflict', '페이지 구성의 경로와 일치하지 않습니다.')
     const explicitTitle = fields.title?.length
     const title = single(
       'title',
-      fields.heading?.[0] ??
+      outline?.title ??
+        fields.heading?.[0] ??
         fields.requirements
           ?.find((s) => !s.startsWith('![요청 이미지]('))
           ?.slice(0, 65) ??

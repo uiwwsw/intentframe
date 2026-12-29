@@ -173,11 +173,15 @@ try {
     }
   }
   await page.goto('http://127.0.0.1:' + server.address().port)
-  await page.locator('#next').waitFor()
+  await page.locator('#next:visible,#run:visible').first().waitFor()
   const save = async (name) => {
     if (out) await page.screenshot({ path: join(out, name + '.png') })
   }
-  await page.getByText('구현하기', { exact: true }).waitFor()
+  await page
+    .getByText('구현하기', { exact: true })
+    .filter({ visible: true })
+    .first()
+    .waitFor()
   await save('overview')
   await page.locator('#tree button').last().click()
   await save('editor')
@@ -334,7 +338,7 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('#text').value.includes('small@4x.png'),
   )
-  await page.locator('#plans').setInputFiles({
+  await page.locator('#attachments').setInputFiles({
     name: 'brief.txt',
     mimeType: 'text/plain',
     buffer: Buffer.from('Keep next steps\nShow Next Steps → Next Steps'),
@@ -829,7 +833,7 @@ try {
       ),
     )
     await page.locator('#editPage').click()
-    await page.locator('#requestImages').setInputFiles({
+    await page.locator('#attachments').setInputFiles({
       name: '요청 원본.png',
       mimeType: 'image/png',
       buffer: png,
@@ -897,8 +901,31 @@ try {
       2,
     )
     await page.locator('#editPage').click()
-    await page.locator('#extract').click()
-    await page.locator('#groupRows .condition').first().waitFor()
+    // A checklist proposed by an older Studio version remains editable.
+    const current = (await load('studio')).state(sample)
+    const node = current.nodes.find((n) => n.id === 'routes')
+    const spec = (await load('contract')).contractInput(
+      sample,
+      current.nodes[0],
+      node,
+    ).key
+    const source = node.sources.find((i) => i.origin === 'image').id
+    ;(await load('history')).event(sample, node.id, {
+      type: 'breakdown',
+      spec,
+      version: node.qa.key,
+      ...(await load('history')).brief(sample, current.nodes[0], node),
+      groups: [
+        {
+          source,
+          title: '좌석 선택',
+          items: [
+            { statement: '다음 단계 표시', expected: '좌석 수를 볼 수 있다' },
+            { statement: '선택 수량 표시', expected: '수량을 볼 수 있다' },
+          ],
+        },
+      ],
+    })
     assert.equal(
       scoped('requirements').filter((i) => i.origin === 'detail').length,
       0,

@@ -74,6 +74,7 @@ export function freeze(root, id, key, items, tests, goal) {
   return { ...plan, tests }
 }
 
+import { walkOutline } from './outline.mjs'
 import { readGroups, sourcesFor } from './breakdown.mjs'
 import { applyIntake, draftsFor } from './intake.mjs'
 import { reconcile } from './identity.mjs'
@@ -112,6 +113,22 @@ export function contractInput(root, project, node, remember = false) {
         parent: group.source,
       })
     }
+  }
+  if (node.outline) {
+    for (const i of definitions) {
+      if (i.origin === 'user' && node.outline.sources.includes(i.id))
+        i.use = 'reference'
+    }
+    walkOutline(node.outline.items, (item, parents) => {
+      definitions.push({
+        id: 'REQ-' + hash(node.id + item.key).slice(0, 12),
+        source: node.file + '#' + item.key,
+        origin: 'outline',
+        text: item.statement,
+        expected: item.expected,
+        group: [node.outline.title, ...parents].join(' › '),
+      })
+    })
   }
   const all = reconcile(before, definitions)
   const items = all.filter((i) => i.use !== 'reference')

@@ -1,0 +1,200 @@
+import { studio, state } from '../src/studio.mjs'
+import { chromium } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import {
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  existsSync,
+  rmSync,
+} from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import assert from 'node:assert/strict'
+import { history } from '../src/history.mjs'
+const base = mkdtempSync(join(tmpdir(), 'outline-'))
+const root = join(base, 'site')
+execFileSync(process.execPath, ['bin/create.mjs', root])
+const code = `#!${process.execPath}
+const p=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const login={statement:'예약을 신청한다',expected:'예약 폼 표시',children:[{statement:'인원 선택',expected:'인원 선택 표시'},{statement:'예약 취소',expected:'취소 안내'}]}
+const help={statement:'도움말 열기',expected:'도움말 표시'}
+let result
+if(p.task.startsWith('Plan pages')&&p.verification[0].existing){
+ if(p.verification[0].sources.length!==1||p.verification[0].sources[0].text!=='예약 시간 선택')process.exit(7)
+ result={items:[{path:'/',title:'예약',items:[{statement:'예약 시간 선택',expected:'시간 목록 표시'}]}]}
+}
+else if(p.task.startsWith('Plan pages'))result={items:[{path:'/',title:'예약',items:[login]},{path:'/help',title:'도움말',items:[help]}]}
+else if(p.task.startsWith('Split the selected'))result={items:[{statement:'인원 수 조절',expected:'인원 수 입력란이 보인다'}]}
+else if(p.role==='implement'){
+ if(p.outline&&p.outline.pages.length!==2)process.exit(5)
+ if(!p.outline&&(!p.implementationScope||p.verification.items.some(i=>i.origin==='outline')))process.exit(6)
+ result={files:Object.fromEntries(Object.entries(p.files).map(([file,text])=>[file,text||'<main>도움말</main>']))}
+}else result={items:p.verification.map(i=>({id:i.id,status:'pass',reason:'test double',criteria:[]}))}
+console.log(JSON.stringify({item:{type:'agent_message',text:JSON.stringify(result)}}))
+`
+writeFileSync(join(base, 'codex'), code, { mode: 0o755 })
+const browser = await chromium.launch({ channel: 'chrome' })
+process.env.PATH = base
+const server = await studio(root, 0)
+const page = await browser.newPage({ viewport: { width: 1260, height: 900 } })
+const errors = []
+page.on('pageerror', (e) => {
+  errors.push(e.message)
+  console.error(e.message)
+})
+page.on('dialog', (d) => d.accept())
+page.setDefaultTimeout(7000)
+const loc = (s) => page.locator(s)
+const read = () => state(root).nodes.find((p) => p.id === 'routes')
+try {
+  await page.goto('http://127.0.0.1:' + server.address().port)
+  await loc('#editPage').click()
+  const url = 'https://example.org/brief?id=2&mode=mobile'
+  await loc('#request').fill(url)
+  await loc('#save').click()
+  await loc('#message').filter({ hasText: '저장 완료' }).waitFor()
+  await page.reload()
+  await loc('#editPage').click()
+  assert.equal(await loc('#request').inputValue(), url)
+  assert.equal(await loc('#linked a').getAttribute('href'), url)
+  await loc('#request').fill('')
+  assert.equal(await loc('#extract,#planPages,#filesByRole').count(), 0)
+  assert.match(await loc('#request').getAttribute('placeholder'), /드래그/)
+  await loc('#request').evaluate((el) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(
+      new File(['예약 요청'], 'drop.txt', { type: 'text/plain' }),
+    )
+    el.dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
+    )
+  })
+  await page.getByLabel('drop.txt 연결 해제').click()
+  const png = await page.screenshot()
+  await loc('#attachments').setInputFiles([
+    { name: '화면.png', mimeType: 'image/png', buffer: png },
+    {
+      name: 'notes.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from('예약 기능'),
+    },
+    {
+      name: '원본.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('pdf fixture'),
+    },
+  ])
+  await loc('#linked').getByText('원본.pdf').waitFor()
+  assert.doesNotMatch(
+    await loc('#requestBox').innerText(),
+    /기획서|디자인|요청 이미지/,
+  )
+  await loc('#advanced').click()
+  await loc('#linked').getByText('비교 기준으로 사용').click()
+  await loc('#advanced').click()
+  await loc('#save').click()
+  await loc('#message').filter({ hasText: '저장 완료' }).waitFor()
+  assert.equal(await loc('#request').inputValue(), '')
+  assert.equal(read().designs.length, 1)
+  assert.equal(read().resources.filter((r) => r.key === 'plan').length, 2)
+  await loc('#advanced').click()
+  await loc('#linked').getByText('비교 기준 해제').click()
+  await loc('#linked').getByText('비교 기준으로 사용').waitFor()
+  await loc('#advanced').click()
+  for (const name of ['화면.png', 'notes.md', '원본.pdf'])
+    await page.getByLabel(name + ' 연결 해제').click()
+  const seed = '예약을 신청하고 도움말을 볼 수 있는 사이트'
+  await loc('#request').fill(seed)
+  await loc('#autoArrange').uncheck()
+  await loc('#run').click()
+  await loc('#message')
+    .filter({ hasText: '구현 반영' })
+    .waitFor({ timeout: 40000 })
+  assert.equal(read().outline, undefined)
+  assert.equal(existsSync(join(root, 'routes/help/page.md')), false)
+  assert.ok(!history(root, 'routes').some((r) => r.type === 'outline-proposal'))
+  assert.equal(
+    read().verification.items.filter((i) => i.origin === 'user').length,
+    1,
+  )
+  await loc('#editPage').click()
+  await loc('#autoArrange').check()
+  await loc('#run').click()
+  await loc('#headline[data-phase=running]').waitFor()
+  await loc('#headline[data-phase=qa],#headline[data-phase=done]').waitFor({
+    timeout: 50000,
+  })
+  assert.ok(existsSync(join(root, '.intentframe/app/src/help/index.html')))
+  assert.ok(read().text.includes(seed))
+  assert.equal(
+    read().verification.items.filter((i) => i.origin === 'outline').length,
+    3,
+  )
+  const before = read().verification.items.find((i) => i.text === '인원 선택')
+  await loc('#outlineTitle').click()
+  const children = loc('#outlineEditor .branchChildren>.branch')
+  await children.first().getByText('AI 세분화', { exact: true }).click()
+  await loc('.branchChildren .branchChildren').waitFor()
+  await children
+    .first()
+    .getByLabel('요구사항', { exact: true })
+    .first()
+    .fill('인원 변경')
+  await loc('#outlineEditor article>.branch>.branchChildren>.branch')
+    .last()
+    .getByText('삭제', { exact: true })
+    .click()
+  for (const width of [1260, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    assert.ok(await loc('body').evaluate((e) => e.scrollWidth <= innerWidth))
+    if (process.env.SCRATCH_DIR)
+      await loc('#outline').screenshot({
+        path: join(process.env.SCRATCH_DIR, 'outline-' + width + '.png'),
+      })
+  }
+  await loc('#saveOutline').click()
+  await loc('#message').filter({ hasText: '편집 기록' }).waitFor()
+  const after = read()
+  const modified = after.verification.items.find((i) => i.text === '인원 변경')
+  assert.equal(modified.id, before.id)
+  assert.ok(modified.version > before.version)
+  assert.equal(
+    after.outline.items[0].children[0].children[0].statement,
+    '인원 수 조절',
+  )
+  assert.ok(!after.text.includes('예약 취소'))
+  assert.ok(
+    history(root, 'routes').some(
+      (r) =>
+        r.type === 'requirements' &&
+        r.changes.some((c) => c.removed && c.text === '예약 취소'),
+    ),
+  )
+  await loc('#editPage').click()
+  await loc('#request').fill(seed + '\n예약 시간 선택')
+  await loc('#autoArrange').check()
+  await loc('#run').click()
+  await loc('#headline[data-phase=running]').waitFor()
+  await loc('#headline[data-phase=qa],#headline[data-phase=done]').waitFor({
+    timeout: 45000,
+  })
+  const revised = read().outline.items
+  assert.equal(revised.length, 2)
+  assert.deepEqual(revised[0], after.outline.items[0])
+  assert.equal(revised[1].statement, '예약 시간 선택')
+  assert.deepEqual(errors, [])
+  console.log('Outline smoke passed')
+} catch (e) {
+  console.error(
+    'UI',
+    await loc('#message').innerText(),
+    await loc('#summary').textContent(),
+    await loc('#headline').innerText(),
+  )
+  throw e
+} finally {
+  server.close()
+  await browser.close()
+  rmSync(base, { recursive: true, force: true })
+}

@@ -241,7 +241,7 @@ export function workflow(root, read, run = execute) {
         active = null
       }
     },
-    start(revision) {
+    start(revision, scope) {
       const current = snapshot()
       if (
         active ||
@@ -257,7 +257,12 @@ export function workflow(root, read, run = execute) {
         mode: 0o600,
       })
       active = { pause: false, token }
-      return loop(current.flow.queue, revision)
+      return loop(
+        scope
+          ? current.flow.queue.filter((id) => scope.includes(id))
+          : current.flow.queue,
+        revision,
+      )
     },
   }
 }
