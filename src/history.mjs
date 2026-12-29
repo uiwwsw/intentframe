@@ -23,8 +23,11 @@ export function archive(root, id, bytes) {
 export function event(root, id, fields) {
   const base = dir(id)
   mkdirSync(safe(root, base), { recursive: true })
-  const key = Date.now() + '-' + randomUUID()
-  const record = { ...fields, key, id, at: new Date().toISOString() }
+  // Preserve write order when an original, a save and its QA share one millisecond.
+  const now = Date.now()
+  const tick = process.hrtime.bigint().toString(16).padStart(16, '0')
+  const key = now + '-' + tick + '-' + randomUUID()
+  const record = { ...fields, key, id, at: new Date(now).toISOString() }
   const temp = safe(root, base + '/' + key + '.tmp')
   writeFileSync(temp, JSON.stringify(record), { flag: 'wx', mode: 0o600 })
   renameSync(temp, safe(root, base + '/' + key + '.json'))

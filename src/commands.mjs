@@ -1,3 +1,4 @@
+import { versionsFor } from './versions.mjs'
 import { markdown } from './intake.mjs'
 import { timeline, reportFor } from './tracking.mjs'
 import { basename, relative, resolve } from 'node:path'
@@ -34,6 +35,7 @@ export const localCommands = [
   'pause',
   'resume',
   'history',
+  'versions',
 ]
 const print = (value) => console.log(JSON.stringify(value, null, 2))
 async function select(root, v) {
@@ -64,6 +66,7 @@ export async function command(root, cmd, target, v) {
     ![
       'agent',
       'history',
+      'versions',
       'doctor',
       'add',
       'fix',
@@ -118,7 +121,7 @@ export async function command(root, cmd, target, v) {
           : 'routes/page.md에 첫 요구사항을 적어 주세요.',
     })
   }
-  const flow = workflow(root, () => state(root), implement)
+  const flow = workflow(root, () => state(root, cmd === 'versions'), implement)
   if (cmd === 'agent') {
     const current = loadProject(root).settings.agent
     if (!target) return print({ agent: current, options: installed(root) })
@@ -308,6 +311,13 @@ export async function command(root, cmd, target, v) {
       executed: execute,
       warning,
     })
+  }
+  if (cmd === 'versions') {
+    const page = initial.nodes.find(
+      (p) => p.qa && p.id === (target || 'routes'),
+    )
+    if (!page) throw Error('페이지 ID를 확인하세요.')
+    return print(versionsFor(root, page, initial.usage))
   }
   if (cmd === 'history') {
     const pages = initial.nodes.filter(

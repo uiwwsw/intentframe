@@ -1,4 +1,4 @@
 {
-  "description": "Track page requirements in an editable tree, build with a local coding CLI and inspect browser evidence, tests and revision history.",
+  "description": "Compare versioned Markdown requirement trees, implement changes with a local coding CLI and review browser evidence for each requirement.",
   "homepage": "https://intentframe-studio.vercel.app/"
 }

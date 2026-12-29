@@ -5,6 +5,8 @@ export function mountTree({
   api,
   task,
   requirementTree,
+  drawVersionHistory,
+  diffVersions,
   edit,
   toggleMode,
   requestChange,
@@ -23,7 +25,8 @@ export function mountTree({
   const collapsed = new Set()
   let pageId,
     active,
-    originals = false
+    originals = false,
+    comparing = false
   const button = (parent, text, action) => {
     const b = el('button', text, parent)
     b.type = 'button'
@@ -59,6 +62,7 @@ export function mountTree({
     if (pageId !== page.id) {
       active = null
       originals = false
+      comparing = false
       pageId = page.id
     }
     rail.hidden = !page.qa
@@ -77,17 +81,41 @@ export function mountTree({
       ['원문', true],
     ]) {
       const tab = button(toggle, label, () => {
+        comparing = false
         originals = raw
         active = null
         redraw()
       })
-      tab.setAttribute('aria-pressed', String(originals === raw))
+      tab.setAttribute('aria-pressed', String(!comparing && originals === raw))
     }
+    const log = button(toggle, '변경 이력', () => {
+      active = null
+      comparing = true
+      redraw()
+    })
+    log.setAttribute('aria-pressed', String(comparing))
+    log.disabled = running
     const editButton = button(header, '편집', () => edit(originals))
     editButton.disabled = running
+    editButton.hidden = comparing
     editButton.id = 'editTree'
     const body = el('div', '', rail)
     body.id = 'reqBody'
+    if (comparing) {
+      if (running) {
+        el('small', '실행이 끝나면 이력을 볼 수 있습니다.', body)
+        return
+      }
+      body.setAttribute('aria-busy', 'true')
+      api('versions')
+        .then((versions) => {
+          if (body.isConnected)
+            drawVersionHistory({ body, versions, el, diffVersions })
+        })
+        .catch((e) => el('p', e.message, body))
+        .finally(() => body.removeAttribute('aria-busy'))
+      return
+    }
     if (originals) {
       const sources = page.sources.filter(
         (i) => !['plan', 'image', 'design'].includes(i.origin),
@@ -96,6 +124,16 @@ export function mountTree({
       attachments(body, page, running)
       if (!body.childElementCount) el('p', '아직 등록된 원문이 없습니다.', body)
       return
+    }
+    if (page.requirementVersion) {
+      const badge = el(
+        'small',
+        '요구사항 v' +
+          page.requirementVersion +
+          (page.implemented ? ' · 구현 반영' : ' · 구현 확인 필요'),
+        body,
+      )
+      badge.className = 'vhBadge'
     }
     const roots = requirementTree(page)
     const counts = el('div', '', body)

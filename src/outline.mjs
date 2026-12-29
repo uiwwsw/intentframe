@@ -1,5 +1,72 @@
-import { randomUUID } from 'node:crypto'
+import { randomUUID, createHash } from 'node:crypto'
 const section = /^```intentframe-outline\r?\n([^\n]+)\r?\n```[ \t]*$/m
+const markdown =
+  /^<!-- intentframe:tree (.+) -->\r?\n([\s\S]*?)^<!-- \/intentframe:tree -->[ \t]*\r?$/m
+const escapeText = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+const unescapeText = (s) => s.replaceAll('&lt;', '<').replaceAll('&amp;', '&')
+
+function readMarkdown(text) {
+  const match = text.match(markdown)
+  if (
+    !match ||
+    text.match(/^<!-- intentframe:tree /gm)?.length !== 1 ||
+    text.match(/^<!-- \/intentframe:tree -->/gm)?.length !== 1 ||
+    section.test(text)
+  )
+    throw bad()
+  const { path, plan, sources } = JSON.parse(match[1])
+  const lines = match[2].split(/\r?\n/).filter((s) => s.trim())
+  const title = lines.shift()?.match(/^## (.+)$/)?.[1]
+  if (!title) throw bad()
+  const items = [],
+    levels = [items]
+  for (let i = 0; i < lines.length; i += 2) {
+    const row = /^( *)- (.+?)(?: <!-- req:([a-f0-9-]{36}) -->)?$/.exec(lines[i])
+    if (!row || row[1].length % 4 || row[2].includes('<!-- req:')) throw bad()
+    const depth = row[1].length / 4
+    const prefix = row[1] + '  > '
+    if (depth > 4 || !levels[depth] || !lines[i + 1]?.startsWith(prefix))
+      throw bad()
+    const statement = unescapeText(row[2])
+    const expected = unescapeText(lines[i + 1].slice(prefix.length))
+    // A newly typed pair has a stable identity until the next editor save.
+    const key =
+      row[3] ||
+      createHash('sha256')
+        .update(JSON.stringify([plan, i, statement]))
+        .digest('hex')
+        .slice(0, 36)
+    const children = []
+    levels[depth].push({ key, statement, expected, children })
+    levels.length = depth + 1
+    levels.push(children)
+  }
+  return { path, title: unescapeText(title), plan, sources, items }
+}
+
+function treeLines({ path, title, plan, sources, items }) {
+  const meta = JSON.stringify({ path, plan, sources })
+    .replaceAll('<', '\\u003c')
+    .replaceAll('>', '\\u003e')
+  const lines = [
+    '<!-- intentframe:tree ' + meta + ' -->',
+    '## ' + escapeText(title),
+    '',
+  ]
+  walkOutline(items, (item, parents) => {
+    const pad = '    '.repeat(parents.length)
+    lines.push(
+      pad +
+        '- ' +
+        escapeText(item.statement) +
+        ' <!-- req:' +
+        item.key +
+        ' -->',
+      pad + '  > ' + escapeText(item.expected),
+    )
+  })
+  return [...lines, '<!-- /intentframe:tree -->']
+}
 const bad = () =>
   Error('페이지 이름, 요구사항과 완료 조건은 각각 한 줄로 작성하세요.')
 function line(value, max = 500) {
@@ -82,11 +149,15 @@ export function keysFor(page) {
   return keys
 }
 export function readOutline(text = '') {
-  if (!/^\x60{3}intentframe-outline\s*$/m.test(text)) return null
-  const raw = text.match(section)?.[1]
-  if (!raw || text.match(/^```intentframe-outline[ \t]*\r?$/gm)?.length !== 1)
-    throw bad()
-  const page = JSON.parse(raw)
+  let page
+  if (/^<!-- \/?intentframe:tree\b/m.test(text)) page = readMarkdown(text)
+  else {
+    if (!/^\x60{3}intentframe-outline\s*$/m.test(text)) return null
+    const raw = text.match(section)?.[1]
+    if (!raw || text.match(/^```intentframe-outline[ \t]*\r?$/gm)?.length !== 1)
+      throw bad()
+    page = JSON.parse(raw)
+  }
   if (
     !Array.isArray(page.sources) ||
     page.sources.some((x) => typeof x !== 'string') ||
@@ -112,9 +183,14 @@ export function readOutline(text = '') {
   restore(clean.items, page.items)
   return { ...clean, plan: page.plan, sources: page.sources }
 }
-export function withOutline(text, page) {
+export function withOutline(text, page, legacy = false) {
   const nl = text.includes('\r\n') ? '\r\n' : '\n'
-  const body = ['```intentframe-outline', JSON.stringify(page), '```'].join(nl)
+  const body = (
+    legacy
+      ? ['```intentframe-outline', JSON.stringify(page), '```']
+      : treeLines(page)
+  ).join(nl)
+  if (markdown.test(text)) return text.replace(markdown, () => body)
   return section.test(text)
     ? text.replace(section, () => body)
     : text + (text ? nl + nl : '') + body + nl

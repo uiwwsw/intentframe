@@ -2,7 +2,7 @@ import { readFileSync, lstatSync } from 'node:fs'
 import { targetFor } from './targets.mjs'
 import { safe, hash } from './guard.mjs'
 
-export function collectRequirements(root, project, node) {
+export function collectRequirements(root, project, node, archivedPlan) {
   const requirements = []
   const addedIds = new Set()
 
@@ -63,12 +63,15 @@ export function collectRequirements(root, project, node) {
         if (!r.file || !/\.(md|markdown|txt|csv|json)$/i.test(r.file)) {
           throw new Error('Unsupported')
         }
-        const path = safe(root, r.file)
-        const stats = lstatSync(path)
-        if (stats.size > 256000 || !stats.isFile())
-          throw new Error('Not a file')
-
-        const content = readFileSync(path, 'utf8')
+        let content
+        if (archivedPlan) content = archivedPlan(r)
+        else {
+          const path = safe(root, r.file)
+          const stats = lstatSync(path)
+          if (stats.size > 256000 || !stats.isFile())
+            throw new Error('Not a file')
+          content = readFileSync(path, 'utf8')
+        }
         if (content.length > 64000) throw new Error('Oversized')
 
         let found = false

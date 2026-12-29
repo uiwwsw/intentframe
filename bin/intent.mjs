@@ -55,7 +55,7 @@ async function main() {
     throw Error('Use --brief with init')
   if (v.help || !cmd)
     return console.log(
-      'intent init [--brief <requirement>] | migrate --accept [--agent <cli>] | doctor [cli] | agent [cli] | requirements | refine [page] | report [--markdown] | status [--unverified|--failed|--remaining] | verify REQ-id | implement|fix REQ-id[,REQ-id] [--execute] | history REQ-id | run [--execute] | pause | resume [--execute] | fix|add [message] [--page id] [--plan file] [--from key] [--execute] | history [id] | qa [id] | mcp-config | mcp [--project path] | test [id] | handoff <id> [--evidence] | restore <id> --accept | upgrade [--accept] | studio | run <id> [--execute] | usage | dev [--port N] | preview | generate | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
+      'intent init [--brief <requirement>] | migrate --accept [--agent <cli>] | doctor [cli] | agent [cli] | requirements | refine [page] | report [--markdown] | status [--unverified|--failed|--remaining] | verify REQ-id | implement|fix REQ-id[,REQ-id] [--execute] | history REQ-id | run [--execute] | pause | resume [--execute] | fix|add [message] [--page id] [--plan file] [--from key] [--execute] | history [id] | versions [id] | qa [id] | mcp-config | mcp [--project path] | test [id] | handoff <id> [--evidence] | restore <id> --accept | upgrade [--accept] | studio | run <id> [--execute] | usage | dev [--port N] | preview | generate | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
     )
   if ((v.page || v.from || v.plan) && !['fix', 'add'].includes(cmd))
     throw Error('Invalid arguments. See intent --help')

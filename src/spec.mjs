@@ -1,7 +1,13 @@
 export function document(text) {
   const fields = Object.create(null)
   const entries = []
-  const lines = text.split('\n')
+  // Managed tree blocks have their own parser. Keep configuration line numbers.
+  const lines = text
+    .replace(
+      /^<!-- intentframe:tree .+ -->\r?\n[\s\S]*?^<!-- \/intentframe:tree -->[ \t]*\r?$/gm,
+      (block) => block.replace(/[^\n]/g, ''),
+    )
+    .split('\n')
   let currentKey = null
 
   const keyMap = {

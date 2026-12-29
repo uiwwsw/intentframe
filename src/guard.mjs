@@ -124,7 +124,9 @@ export function enforce(root, base, scope) {
       (d) =>
         p.startsWith(d) &&
         !p.endsWith('/page.md') &&
-        (!p.slice(d.length).includes('/') || p.startsWith(d + 'resources/')),
+        (!p.slice(d.length).includes('/') ||
+          p.startsWith(d + 'resources/') ||
+          /^history\/v\d{3,}\.md$/.test(p.slice(d.length))),
     )
   })
   if (blocked.length) throw Error('Outside scope: ' + blocked.join(', '))

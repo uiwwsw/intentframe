@@ -82,15 +82,17 @@ import { event } from './history.mjs'
 import { collectRequirements } from './requirements.mjs'
 import { explicitSteps, planInstruction } from './test-generator.mjs'
 
-export function contractInput(root, project, node, remember = false) {
+export function contractInput(root, project, node, remember = false, archive) {
   const registry = fileFor(node.id, 'requirements').replace(
     '.json',
     '.index.json',
   )
   const prior =
-    loadJSON(root, registry) ?? loadJSON(root, fileFor(node.id, 'requirements'))
+    archive ??
+    loadJSON(root, registry) ??
+    loadJSON(root, fileFor(node.id, 'requirements'))
   const before = prior?.items || []
-  const raw = collectRequirements(root, project, node)
+  const raw = collectRequirements(root, project, node, archive?.plan)
   const definitions = applyIntake(node.text, raw)
   const sources = sourcesFor(definitions, node.settings?.agent)
   const parents = new Map(
