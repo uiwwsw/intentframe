@@ -8,7 +8,7 @@ IntentFrame is a local workspace for recording each requirement, its implementat
 
 [Try the ticket demo](https://intentframe-studio.vercel.app/). Only one of five requirements passes initially. Check the booking button, apply the preset fix, compare versions and approve the result. The demo measures the rendered page directly.
 
-![IntentFrame Studio showing a working app beside a change request](docs/studio.webp)
+![IntentFrame Studio showing a working app above the change request box](docs/studio.webp)
 
 ## From a page request to QA
 
@@ -20,7 +20,9 @@ Split any requirement again, edit its expected result or remove its subtree. The
 
 Advanced mode lets you change which attached images are used for screen comparison. Codex receives supported images. Text plans can be MD, TXT, CSV or JSON. Other files are archived. Links are saved as addresses without automatically fetching their contents.
 
-From the result, mark a point and add a note, plan or request image. Recording alone preserves the local version and evidence. Organizing or executing the request also updates the page brief.
+Use the running app and request changes directly below it. The follow-up checkbox is off by default. Turn it on to turn just the new material into additional conditions on this page. Studio keeps existing branches and the source text in the page Markdown. Request history connects the original, attached files, generated conditions, both versions and verification evidence. Advanced mode also supports saving a note or updating the brief without running an agent.
+
+Each implementation or verification cycle checks the same assertions in two fresh Chrome sessions. If the outcomes disagree, Studio flags the item and retains the more severe result. Automatic repair targets repairable failures within the configured budget, then repeats the checks. Blocked environments and gaps in test coverage require review. Model review runs at most once per cycle.
 
 Run local verification per item. With Codex, automatic review, visual checks and capture enabled, opt into AI review for one item without changing code. Automatic reviews after implementation also prioritize per-test screenshots when recording is on. Up to eight verification images accompany the brief, code and supported attachments. Inspect the evidence for sensitive data before sending. Failed or blocked checks cannot be overridden by a model.
 
@@ -188,7 +190,7 @@ Studio runs the local app in Chrome after implementation. Only run trusted proje
 
 Optionally add up to ten lines like `scenario = Show Next Steps → Next Steps → Show Next Steps` to a page brief. Each line specifies an exact button name, newly visible text after the click and optional text expected on return. Other acceptance criteria require human review.
 
-Write a QA request or attach a plan. You can change the automatic category or select a new feature. Saving a note leaves the brief untouched. Filter history to pending requests and resume one with its text and attachments. Select a new location if the capture has changed. Confirm a paid revision to update the page brief and link the request to its source and verification outcome. Studio captures the baseline if needed and sends it to Codex when available. If the baseline capture fails, Studio saves the request for later without starting the agent. Set `capture = false` to skip automatic screenshots. Expand the evidence history for the original brief, plan attachments up to 20 MB each, request, coordinates, outcome, before and after images and downloadable side-by-side PNG. Remote references retain only the link. Exact pixel agreement requires identical RGBA values at the comparison size. This is separate from behavior checks.
+Write a QA request or attach a plan. Studio labels the request automatically. Saving a note in advanced mode leaves the brief untouched. Filter history to pending requests and resume one with its text and attachments. Select a new location if the capture has changed. Confirm a paid revision to update the page brief and link the request to its source and verification outcome. Studio captures the baseline if needed and sends it to Codex when available. If the baseline capture fails, Studio saves the request for later without starting the agent. Set `capture = false` to skip automatic screenshots. Expand the evidence history for the original brief, plan attachments up to 20 MB each, request, coordinates, outcome, before and after images and downloadable side-by-side PNG. Remote references retain only the link. Exact pixel agreement requires identical RGBA values at the comparison size. This is separate from behavior checks.
 
 Local evidence in `.intentframe/qa/` stays outside Git until manually removed. Avoid sensitive material.
 

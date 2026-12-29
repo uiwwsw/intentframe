@@ -1,12 +1,12 @@
 import { picker } from './material.mjs'
 export const panel = `
 <div class="feedback">
-<div class="row"><h3>무엇을 바꿀까요?</h3><select id="requestKind" aria-label="요청 종류"><option value="">자동 분류</option><option value="qa">QA 수정</option><option value="feature">신규 기능</option><option value="plan">추가 기획</option></select><small id="basis"></small></div>
+<div class="row"><h3><label for="requestText">무엇을 변경할까요?</label></h3><small id="basis"></small></div>
 <p id="originNote" hidden></p><div class="composer" id="changeBox"><textarea id="requestText" maxlength="4000" aria-label="수정 요청" placeholder="수정할 내용을 적거나 링크를 붙여넣으세요. 이미지나 파일을 이곳에 드래그해서 첨부해도 됩니다."></textarea><div id="planQueue"></div>${picker('newPlan', '최대 5개 · 합계 20MB')}</div><small id="requestHelp"></small>
-<div class="row"><button id="location" title="선택한 위치 해제">화면을 눌러 위치 지정</button><button id="organize">요구사항에 추가</button><button id="note">기록만 남기기</button><button class="primary" id="fix">수정 요청</button></div>
+<div class="row feedbackActions"><div id="deferRequest"><button id="organize">요구사항에 추가</button><button id="note">기록만 남기기</button></div><button id="location" hidden title="선택한 위치 해제"></button><label><input type="checkbox" id="detailFeedback"> AI가 요구사항 구체화하기</label><button class="primary" id="fix">요청하기</button></div>
 <p id="feedbackStatus" role="status"></p>
 </div>
-<div id="historyPanel"><details id="proof"><summary>버전별 요청과 검수 기록</summary><select id="historyFilter" aria-label="기록 필터"><option value="all">모든 기록</option><option value="changes">요청만 보기</option><option value="pending">보관 중인 요청</option></select><div id="events"></div></details></div>`
+<div id="historyPanel"><details id="proof"><summary>요청 기록</summary><select id="historyFilter" aria-label="기록 필터"><option value="all">모든 기록</option><option value="changes">요청만 보기</option><option value="pending">보관 중인 요청</option></select><div id="events"></div></details></div>`
 
 export function evidenceUI({
   receiveFiles,
@@ -22,9 +22,10 @@ export function evidenceUI({
   let page, variant, shot, point, scope
   const draft = new Map()
   const fileDrafts = new Map()
-  const kinds = new Map(),
-    origins = new Map()
-  $('requestKind').onchange = () => kinds.set(scope, $('requestKind').value)
+  const origins = new Map(),
+    choices = new Map()
+  $('detailFeedback').onchange = () =>
+    choices.set(scope, $('detailFeedback').checked)
   function filesInDraft(files) {
     const dt = new DataTransfer()
     const box = $('planQueue')
@@ -86,7 +87,7 @@ export function evidenceUI({
   function mark(p) {
     point = p
     $('pin').hidden = !p
-    $('location').disabled = !p
+    $('location').hidden = !p
     $('location').textContent = p
       ? '위치 ' + p.x + ', ' + p.y + ' ×'
       : '화면을 눌러 위치 지정'
@@ -171,8 +172,8 @@ export function evidenceUI({
       ? '요청을 기록하고 수정 중입니다…'
       : '기록 중입니다…'
     $('requestText').readOnly = true
-    $('requestKind').disabled = $('newPlan').disabled = true
-    $('fix').disabled = $('note').disabled = true
+    $('detailFeedback').disabled = $('newPlan').disabled = true
+    $('fix').disabled = $('note').disabled = $('organize').disabled = true
     try {
       if (!shot?.record && capture) {
         try {
@@ -192,9 +193,12 @@ export function evidenceUI({
       const result = await api('feedback', {
         captureFailed,
         originRequest: origins.get(scope)?.key,
-        kind:
-          $('requestKind').value ||
-          (additions.some((f) => !f.image) ? 'plan' : 'qa'),
+        arrange: execute && $('detailFeedback').checked,
+        kind: additions.some((f) => !f.image)
+          ? 'plan'
+          : /추가|신규|새로운|\badd\b/i.test(message)
+            ? 'feature'
+            : 'qa',
         message,
         additions,
         intake,
@@ -206,14 +210,19 @@ export function evidenceUI({
       })
       filesInDraft([])
       origins.delete(scope)
-      kinds.delete(scope)
-      $('requestKind').value = ''
+      choices.delete(scope)
+      $('detailFeedback').checked = false
       showOrigin()
       draft.delete(scope)
       fileDrafts.delete(scope)
       $('requestText').value = ''
       mark(null)
+      if (execute && !result.warning) {
+        $('qaTools').open = false
+        $('brief').open = false
+      }
       await render(result.state)
+      if (execute && !result.warning) $('work').scrollTop = 0
       if (result.intake) {
         $('intake').open = true
         $('intake').scrollIntoView({ block: 'start' })
@@ -236,8 +245,8 @@ export function evidenceUI({
       throw e
     } finally {
       $('requestText').readOnly = false
-      $('requestKind').disabled = $('newPlan').disabled = false
-      $('fix').disabled = $('note').disabled = false
+      $('detailFeedback').disabled = $('newPlan').disabled = false
+      $('fix').disabled = $('note').disabled = $('organize').disabled = false
     }
   }
   $('organize').onclick = () => task(() => submit(false, true))
@@ -278,6 +287,10 @@ export function evidenceUI({
       })
     }
     const names = {
+      'outline-proposal': 'AI가 제안한 요구사항',
+      'outline-saved': '페이지별 요구사항 저장',
+      'outline-dismiss': '구성안 닫기',
+      branch: '세부 요구사항 제안',
       transfer: '가져온 인계 기록',
       analysis: '검증 기준 저장',
       verification: '요구사항 검증',
@@ -298,6 +311,14 @@ export function evidenceUI({
     }
     const filter = $('historyFilter').value
     const entries = new Map()
+    const hasFeedback = records.some((record) => record.type === 'feedback')
+    if (!hasFeedback && filter === 'changes') {
+      el(
+        'p',
+        '아직 추가 요청이 없습니다. 첫 요청과 자료는 요청 원본에서 확인하세요.',
+        box,
+      )
+    }
     for (const r of records) {
       if (['saved', 'original'].includes(r.type)) continue
       if (
@@ -397,7 +418,43 @@ export function evidenceUI({
           row,
         )
       if (r.type === 'scope') el('p', r.ids.join(', '), row)
+      if (info) el('b', '요청 원문', row)
       if (r.message) el('p', r.message, row)
+      const saved = children.find((c) => c.type === 'saved')
+      const outline = children.find((c) => c.type === 'outline-saved')
+      if (info && r.file) {
+        const mode =
+          !r.execute && !saved
+            ? '기록만 보관'
+            : children.some((c) => c.type === 'reuse')
+              ? '기존 조건 재사용'
+              : outline
+                ? 'AI 구체화'
+                : r.arrange
+                  ? '구체화 미완료'
+                  : '원문 그대로'
+        el('small', mode + ' · ' + r.file, row)
+        if (saved?.lines?.length) {
+          el('b', '명세에 추가한 문장', row)
+          for (const line of saved.lines) el('p', '• ' + line, row)
+        }
+      }
+      function tree(parent, nodes) {
+        const list = el('ul', '', parent)
+        for (const i of nodes) {
+          const entry = el('li', i.statement, list)
+          el('small', '완료 조건 · ' + i.expected, entry)
+          if (i.children?.length) tree(entry, i.children)
+        }
+      }
+      if (outline?.addedItems?.length) {
+        el('b', 'AI가 구체화한 세부 조건', row)
+        tree(row, outline.addedItems)
+      }
+      for (const p of r.pages || []) {
+        el('b', p.title + ' · ' + p.path, row)
+        tree(row, p.items)
+      }
       const life =
         after?.lifecycle ||
         children.find(
@@ -490,6 +547,16 @@ export function evidenceUI({
         if (original?.pair) preview(tools, '수정 전 시안 비교', original.pair)
       }
       if (after) preview(tools, '수정 후', after.actual)
+      const latest = children.find((c) => c.type === 'verification') || r
+      if (latest.firstRecords) {
+        const first = records.find(
+          (c) =>
+            latest.firstRecords.includes(c.key) &&
+            c.variant === (r.variant || '') &&
+            c.actual,
+        )
+        if (first) preview(tools, '1차 검사 화면', first.actual)
+      }
       if (r.actual) preview(tools, '실제 화면', r.actual)
       const back = after?.returnImage || r.returnImage
       if (back) preview(tools, '재진입 화면', back)
@@ -588,6 +655,11 @@ export function evidenceUI({
               ' · 수정 ' +
               entry.summary.attempts +
               '회 · ' +
+              (entry.summary.rounds === 2
+                ? '반복 검사 2회 · 불일치 ' +
+                  entry.summary.unstable.length +
+                  '건 · '
+                : '') +
               entry.summary.reason,
             row,
           )
@@ -613,9 +685,8 @@ export function evidenceUI({
             files.items.add(new File([bytes], item.name))
           }
           filesInDraft(Array.from(files.files))
-          $('requestKind').value =
-            r.kind || (files.files.length ? 'plan' : 'qa')
-          $('requestKind').onchange()
+          $('detailFeedback').checked = !!r.arrange
+          $('detailFeedback').onchange()
           origins.set(scope, r)
           showOrigin()
           $('requestText').value = r.message
@@ -630,7 +701,9 @@ export function evidenceUI({
           )
           $('requestText').focus()
         })
-      if (r.brief) file(tools, 'page.md', r.brief)
+      const updated = outline?.brief || saved?.brief
+      if (updated) file(tools, '반영한 명세.md', updated)
+      if (r.brief) file(tools, updated ? '요청 전 명세.md' : 'page.md', r.brief)
       if (r.project) file(tools, 'intent.md', r.project)
       for (const plan of r.plans || []) {
         if (plan.digest) file(tools, plan.name.split('/').pop(), plan.digest)
@@ -664,7 +737,7 @@ export function evidenceUI({
     if (scope !== next || shot?.record !== q.capture?.record) {
       scope = next
       filesInDraft(fileDrafts.get(scope) || [])
-      $('requestKind').value = kinds.get(scope) || ''
+      $('detailFeedback').checked = choices.get(scope) || false
       mark(null)
       $('requestText').value = draft.get(scope) || ''
       $('feedbackStatus').textContent = ''
@@ -677,7 +750,7 @@ export function evidenceUI({
         : page.settings.capture === false
           ? '캡처 없이 기록합니다. '
           : '요청 시 기본 화면을 자동 캡처합니다. ') +
-      '기록만 남기면 아래 기록에서 나중에 이어서 요청할 수 있습니다.'
+      '원문과 검증 결과는 요청 기록에 남습니다.'
     $('visual').textContent = shot ? score(shot.score) : '캡처 대기'
     $('renderState').textContent = !shot?.lifecycle
       ? '렌더링 미확인'

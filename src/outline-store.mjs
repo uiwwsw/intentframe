@@ -45,12 +45,23 @@ function validate(current, n, pages, save = false) {
   )
 }
 
-export async function planOutline(root, current, n, b) {
+export async function planOutline(root, current, n, b, followup) {
   if (b.execute !== true) throw Error('AI 실행 동의가 필요합니다.')
   const split = b.action === 'splitBranch'
   const { anchor, occupied, singlePage } = context(current, n)
-  const sources = n.sources.filter((i) => !n.outline?.sources.includes(i.id))
-  const data = { anchor, occupied, singlePage, sources }
+  const sources = (followup?.sources ?? n.sources).filter(
+    (i) => !n.outline?.sources.includes(i.id),
+  )
+  const data = {
+    anchor,
+    occupied,
+    singlePage: !!followup || singlePage,
+    sources,
+  }
+  if (followup && !sources.length)
+    throw Error(
+      '구체화할 새 문장이나 지원되는 자료가 없습니다. 원문으로 요청할 수 있습니다.',
+    )
   if (!split && n.outline) {
     if (!sources.length)
       throw Error('새 요청을 추가하거나 자동 정리를 끄고 다시 구현하세요.')
@@ -78,7 +89,7 @@ export async function planOutline(root, current, n, b) {
     instruction: split
       ? splitPrompt
       : planPrompt +
-        (n.outline
+        (n.outline || followup
           ? ' Only return additions grounded in verification[0].sources. Existing items are context only. Never replace or repeat them.'
           : ''),
   })
@@ -120,6 +131,8 @@ export async function planOutline(root, current, n, b) {
     return { items }
   }
   const pages = validate(current, n, result.items)
+  if (followup && pages.length !== 1)
+    throw Error('수정 요청은 현재 페이지에서만 구체화할 수 있습니다.')
   if (n.outline) {
     const primary = pages[0]
     primary.title = n.outline.title
@@ -133,12 +146,13 @@ export async function planOutline(root, current, n, b) {
   const { key } = event(root, n.id, {
     ...record,
     type: 'outline-proposal',
+    request: followup?.key,
     pages,
   })
   return { pages, key }
 }
 
-export function commitOutline(root, current, n, b) {
+export function commitOutline(root, current, n, b, followup) {
   const proposal = n.outlineDraft
   if (!b.key || b.key !== (proposal?.key || n.outline?.plan))
     throw Error('구성안이 변경됐습니다. 다시 열어 주세요.')
@@ -149,7 +163,7 @@ export function commitOutline(root, current, n, b) {
     ? [
         ...new Set([
           ...(n.outline?.sources || []),
-          ...n.sources.map((s) => s.id),
+          ...(followup?.sources ?? n.sources).map((s) => s.id),
         ]),
       ]
     : n.outline.sources
@@ -216,6 +230,10 @@ export function commitOutline(root, current, n, b) {
     const node = t.primary ? n : { ...t, resources: [] }
     event(root, t.id, {
       type: 'outline-saved',
+      request: followup?.key,
+      addedItems: followup
+        ? pages[0].items.slice(n.outline?.items.length ?? 0)
+        : undefined,
       plan,
       pages: t.primary
         ? pages

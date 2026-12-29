@@ -66,7 +66,22 @@ try {
   server = await studio(root, 0)
   browser = await chromium.launch({ channel: 'chrome' })
   const page = await browser.newPage({ viewport: { width: 1400, height: 860 } })
-  page.setDefaultTimeout(30000)
+  page.setDefaultTimeout(12000)
+  async function advancedRequests() {
+    if (await page.locator('#note').isVisible()) return
+    await page.locator('#editPage').click()
+    await page.locator('#advanced').click()
+    await page.locator('#file').click()
+    await page.locator('#note').waitFor()
+  }
+  async function openTools() {
+    await page.locator('#tryApp').waitFor()
+    if (!(await page.locator('#qa').isVisible())) {
+      await page.locator('#tryApp').click()
+      await page.locator('#live').waitFor()
+    }
+    await page.locator('#qaTab').click()
+  }
   const errors = []
   page.on('pageerror', (e) => {
     console.error(e.message)
@@ -185,18 +200,21 @@ try {
   await save('overview')
   await page.locator('#tree button').last().click()
   await save('editor')
-  await page.locator('#qaTab').click()
+  assert.equal(await page.locator('#qa').isVisible(), false)
+  assert.equal(await page.locator('#showOutput,#requestKind').count(), 0)
+  await openTools()
   const toggle = page.getByRole('switch', { name: '기능별 캡처' })
   await toggle.waitFor()
   assert.equal(await toggle.isChecked(), true)
   await toggle.uncheck()
   await page.getByText(/다음 캡처부터 기능별 기록 꺼짐/).waitFor()
   await page.reload()
-  await page.locator('#qaTab').click()
+  await openTools()
   await toggle.waitFor()
   assert.equal(await toggle.isChecked(), false)
-  await page.locator('#requestKind').selectOption('feature')
+  assert.equal(await page.locator('#detailFeedback').isChecked(), false)
   await page.locator('#requestText').fill('예약 목록에 필터 추가')
+  await advancedRequests()
   await page.locator('#note').click()
   await page
     .locator('#feedbackStatus')
@@ -232,6 +250,7 @@ try {
   assert.ok(
     on.lifecycle.elements.some((e) => e.label === 'Show Next Steps' && e.w > 0),
   )
+  await page.locator('#showChecks').click()
   const atlas = page.locator('#atlas')
   await atlas.getByText('실제 화면', { exact: true }).click()
   await atlas.locator('svg image').waitFor()
@@ -260,6 +279,7 @@ try {
   await page.getByText('진입 · 이탈 · 재진입 통과').waitFor()
   await page.locator('#actual').click()
   await page.locator('#requestText').fill('버튼 위치를 확인해 주세요')
+  await advancedRequests()
   await page.locator('#note').click()
   await page.getByText('수정 요청을 기록했습니다.').first().waitFor()
   await page.locator('#proof summary').click()
@@ -277,12 +297,13 @@ try {
   await page.reload()
   // A manually checked acceptance line does not prove the rest of the brief.
   await page.locator('#headline[data-phase=qa]').waitFor()
+  await page.locator('#showChecks').click()
   await page
     .locator('#requirementsProgress summary')
     .filter({ hasText: '0%' })
     .waitFor()
   await page.locator('#tree button').last().click()
-  await page.locator('#file').click()
+  await page.locator('#editPage').click()
   await page.locator('#advanced').click()
   await page.locator('#run').waitFor()
   await page.getByLabel('추론 강도').selectOption('high')
@@ -292,7 +313,7 @@ try {
   await page.locator('#save').click()
   await page.getByText('전체 40% (2/5)').waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.locator('#qaTab').click()
+  await openTools()
   await page.locator('#capture').waitFor()
   assert.ok(
     await page.evaluate(
@@ -354,7 +375,7 @@ try {
     .getByText(/Keep next steps/)
     .waitFor()
   await page.locator('#closeSource').click()
-  await page.locator('#qaTab').click()
+  await openTools()
   assert.equal(await page.getByText('뷰포트').count(), 0)
   await page.locator('#captureAll').click()
   await page.getByText('모든 디자인 캡처 완료').waitFor({ timeout: 45000 })
@@ -365,7 +386,7 @@ try {
   await page.locator('#design').selectOption({ index: 2 })
   await page.getByText('320 × 200').waitFor()
   assert.equal(await page.locator('#checks input:enabled').isChecked(), false)
-  await page.locator('#qaTab').click()
+  await openTools()
   assert.ok(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -448,10 +469,32 @@ try {
   assert.equal(await page.locator('#final').isVisible(), false)
   await page.locator('#qa').waitFor()
   await page.setViewportSize({ width: 1320, height: 920 })
-  await page.locator('#actual').waitFor()
+  await page.locator('#live').waitFor()
   await page.locator('#tree button').filter({ hasText: 'IntentFrame' }).click()
-  await page.getByText('1280 × 800', { exact: true }).waitFor()
+  await page.locator('#live').waitFor()
+  await page
+    .getByText('1280 × 800', { exact: true })
+    .waitFor({ state: 'attached' })
+  assert.equal(await page.locator('#moreRequest').count(), 0)
+  assert.equal(await page.locator('#note').isVisible(), false)
   await save('result')
+  assert.ok(
+    await page
+      .locator('#fix')
+      .evaluate(
+        (el) =>
+          el.getBoundingClientRect().bottom <=
+          document.querySelector('footer').getBoundingClientRect().top,
+      ),
+  )
+  await page.setViewportSize({ width: 375, height: 812 })
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  )
+  await save('result-mobile')
+  await page.setViewportSize({ width: 1320, height: 920 })
   await page.locator('#requestText').fill('제목을 빨갛게 바꿔 주세요')
   const [external] = await Promise.all([
     page.waitForEvent('popup'),
@@ -463,7 +506,6 @@ try {
     await page.locator('#requestText').inputValue(),
     '제목을 빨갛게 바꿔 주세요',
   )
-  await page.locator('#tryApp').click()
   const live = page.frameLocator('#live')
   await live.getByRole('button', { name: 'Show Next Steps' }).click()
   await live.getByRole('heading', { name: 'Next Steps' }).waitFor()
@@ -485,6 +527,7 @@ try {
   })
   await page.locator('#requestText').fill('기획서와 제목 위치 검토')
   const priorBrief = readFileSync(join(root, 'routes/page.md'), 'utf8')
+  await advancedRequests()
   await page.locator('#note').click()
   await page
     .locator('#feedbackStatus')
@@ -492,7 +535,7 @@ try {
     .waitFor()
   assert.equal(readFileSync(join(root, 'routes/page.md'), 'utf8'), priorBrief)
   await page.reload()
-  await page.locator('#qaTab').click()
+  await openTools()
   await page.locator('#proof summary').first().click()
   await page.locator('#historyFilter').selectOption('pending')
   const pending = page
@@ -501,7 +544,7 @@ try {
   await pending.getByText('추가 기획 · 보관 중').waitFor()
   await pending.getByRole('button', { name: '이어서 요청' }).click()
   await page.getByRole('button', { name: '업데이트.md 빼기' }).waitFor()
-  assert.equal(await page.locator('#requestKind').inputValue(), 'plan')
+  assert.equal(await page.locator('#requestKind').count(), 0)
   assert.equal(
     await page.locator('#requestText').inputValue(),
     '기획서와 제목 위치 검토',
@@ -515,7 +558,7 @@ try {
     .first()
     .waitFor({ timeout: 60000 })
   await page.reload()
-  await page.locator('#qaTab').click()
+  await openTools()
   await page.locator('#proof summary').click()
   await page
     .locator('#events')
@@ -583,7 +626,7 @@ try {
   )
   appendFileSync(pageFile, '\nscenario = Show Next Steps → This is not shown\n')
   await page.reload()
-  await page.locator('#qaTab').click()
+  await openTools()
   await page.locator('#capture').click()
   await page.getByText('렌더링 확인 필요', { exact: true }).waitFor()
   await page.locator('#proof summary').click()
@@ -612,13 +655,14 @@ try {
   await save('final')
   appendFileSync(pageFile, '\ncapture = false\n')
   await page.reload()
-  await page.locator('#qaTab').click()
+  await openTools()
   await page
     .locator('#requestHelp')
     .filter({ hasText: '캡처 없이 기록' })
     .waitFor()
   const last = latestShot().key
   await page.locator('#requestText').fill('캡처 없이 기록하는 요구사항')
+  await advancedRequests()
   await page.locator('#note').click()
   await page
     .locator('#feedbackStatus')
@@ -634,7 +678,7 @@ try {
     .filter({ hasText: '요청 기록됨' })
     .waitFor()
   await page.reload()
-  await page.locator('#qaTab').click()
+  await openTools()
   await page.locator('#proof summary').first().click()
   await page
     .locator('.entry[data-kind="feedback"]')
@@ -676,7 +720,7 @@ try {
   const scopedStudio = await studio(sample, 0)
   try {
     await page.goto('http://127.0.0.1:' + scopedStudio.address().port)
-    await page.locator('#requirementsProgress > summary').click()
+    await page.locator('#showChecks').click()
     const row = page.locator('.reqItem').filter({ hasText: first.text }).first()
     await row.locator('summary').click()
     await row.getByText('변경 이력과 캡처').click()
@@ -783,12 +827,15 @@ try {
       scoped('history', first.id).find((r) => r.item).item.reviewImages.length,
       1,
     )
+    if (!(await page.locator('#qa').isVisible()))
+      await page.locator('#tryApp').click()
     await page.locator('#requestText').fill('잔여 좌석을 보여줘')
     await page.locator('#newPlan').setInputFiles({
       name: 'plan.md',
       mimeType: 'text/markdown',
       buffer: Buffer.from('# 현재 화면\n- 예매 버튼은 날짜 위에 있다'),
     })
+    await advancedRequests()
     await page.locator('#organize').click()
     const draft = page
       .locator('#drafts article')
@@ -868,6 +915,7 @@ try {
     await page
       .locator('#newPlan')
       .setInputFiles({ name: 'QA.png', mimeType: 'image/png', buffer: png })
+    await advancedRequests()
     await page.locator('#note').click()
     await page
       .locator('#feedbackStatus')
@@ -891,6 +939,7 @@ try {
       mimeType: 'image/png',
       buffer: Buffer.concat([png, Buffer.from('fixture')]),
     })
+    await advancedRequests()
     await page.locator('#organize').click()
     await page
       .locator('#feedbackStatus')

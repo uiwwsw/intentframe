@@ -126,3 +126,54 @@ describe('Verification API', () => {
     })
   })
 })
+
+describe('repeatable browser evidence', () => {
+  const plan = { items: [{ id: 'A' }], tests: [{ id: 'A' }] }
+  const sample = (status) => [
+    {
+      lifecycle: {
+        tests: [{ id: 'A', title: 'open', status, reason: 'fixture' }],
+      },
+    },
+  ]
+  const settings = {
+    mode: 'auto',
+    reviewer: 'auto',
+    autoRepair: true,
+    maxRepairAttempts: 1,
+  }
+  for (const [before, after, expected] of [
+    ['pass', 'pass', 'pass'],
+    ['pass', 'fail', 'fail'],
+    ['fail', 'pass', 'fail'],
+    ['blocked', 'pass', 'blocked'],
+    ['pass', 'unknown', 'unknown'],
+    ['fail', 'fail', 'fail'],
+  ]) {
+    it(before + ' then ' + after + ' yields ' + expected, async () => {
+      let reviews = 0
+      const [item] = await assess(
+        plan,
+        sample(after),
+        settings,
+        async () => {
+          reviews++
+          return [{ id: 'A', status: 'pass', reason: 'ok' }]
+        },
+        sample(before),
+      )
+      assert.strictEqual(reviews, 1)
+      assert.strictEqual(item.status, expected)
+      assert.strictEqual(item.unstable, before !== after)
+      assert.deepStrictEqual(
+        item.runs.map((r) => r.status),
+        [before, after],
+      )
+      assert.strictEqual(
+        repairDecision([item], settings, 0).retry,
+        expected === 'fail',
+      )
+      assert.strictEqual(repairDecision([item], settings, 1).retry, false)
+    })
+  }
+})

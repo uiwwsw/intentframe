@@ -20,7 +20,11 @@ const p=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 const login={statement:'예약을 신청한다',expected:'예약 폼 표시',children:[{statement:'인원 선택',expected:'인원 선택 표시'},{statement:'예약 취소',expected:'취소 안내'}]}
 const help={statement:'도움말 열기',expected:'도움말 표시'}
 let result
-if(p.task.startsWith('Plan pages')&&p.verification[0].existing){
+if(p.task.startsWith('Plan pages')&&p.verification[0].sources.some(s=>s.text==='좌석 색을 바꿔줘')){
+ if(p.verification[0].sources.length!==1||!p.verification[0].singlePage)process.exit(9)
+ result={items:[{path:'/',title:'예약',items:[{statement:'좌석 색상 변경',expected:'파란 좌석 표시'}]}]}
+}
+else if(p.task.startsWith('Plan pages')&&p.verification[0].existing){
  if(p.verification[0].sources.length!==1||p.verification[0].sources[0].text!=='예약 시간 선택')process.exit(7)
  result={items:[{path:'/',title:'예약',items:[{statement:'예약 시간 선택',expected:'시간 목록 표시'}]}]}
 }
@@ -183,6 +187,51 @@ try {
   assert.equal(revised.length, 2)
   assert.deepEqual(revised[0], after.outline.items[0])
   assert.equal(revised[1].statement, '예약 시간 선택')
+  await loc('#live').waitFor()
+  await loc('#requestText').fill('  좌석 색을 바꿔줘  ')
+  await loc('#detailFeedback').check()
+  await loc('#fix').click()
+  await loc('#feedbackStatus')
+    .filter({ hasText: /수정 후/ })
+    .waitFor({ timeout: 45000 })
+  await page.reload()
+  await loc('#live').waitFor()
+  await loc('#showHistory').click()
+  const entry = loc('.entry[data-kind="feedback"]').first()
+  await entry.getByText('AI가 구체화한 세부 조건').waitFor()
+  assert.match(await entry.innerText(), /파란 좌석 표시/)
+  assert.match(await entry.innerText(), /반복 검사 2회/)
+  const logs = history(root, 'routes')
+  const feedback = logs.find((r) => r.type === 'feedback')
+  assert.equal(feedback.message, '  좌석 색을 바꿔줘  ')
+  assert.equal(feedback.file, 'routes/page.md')
+  const related = logs.filter((r) => r.request === feedback.key)
+  assert.equal(
+    related.find((r) => r.type === 'outline-saved').addedItems.length,
+    1,
+  )
+  const verified = related.find((r) => r.type === 'verification')
+  assert.equal(verified.summary.rounds, 2)
+  assert.notEqual(verified.firstRecords[0], verified.records[0])
+  assert.deepEqual(read().outline.items.slice(0, -1), revised)
+  const accepted = read().outline
+  const original = read().text
+  await loc('#requestText').fill('좌석 색을 바꿔줘')
+  await loc('#detailFeedback').check()
+  await loc('#fix').click()
+  await loc('#feedbackStatus')
+    .filter({ hasText: /수정 후/ })
+    .waitFor({ timeout: 45000 })
+  assert.deepEqual(read().outline, accepted)
+  assert.equal(read().text, original)
+  const retry = history(root, 'routes')
+  assert.ok(
+    retry.some(
+      (r) =>
+        r.type === 'reuse' &&
+        r.request === retry.find((r) => r.type === 'feedback').key,
+    ),
+  )
   assert.deepEqual(errors, [])
   console.log('Outline smoke passed')
 } catch (e) {
