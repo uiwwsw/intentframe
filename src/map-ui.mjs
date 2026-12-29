@@ -507,42 +507,42 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
     ])
     const target = v.elements.find((e) => e.key === element)
     if (!target) element = null
-    const controls = add(panel, 'div', 'im-controls')
-    choose(
-      controls,
-      '지도 화면',
-      pages.map((pg) => [pg.id, pg.title + '  ' + pg.path]),
-      active,
-      (id) => {
-        select(id)
-        focus(id)
-      },
-    )
-    if (p.views.length > 1)
+    const context = add(panel, 'div', 'im-context')
+    add(context, 'b', '', p.title)
+    if (target) button(context, '전체 요구사항 보기', () => select(p.id))
+    if (mode === '시안' && p.views.length > 1) {
+      const field = add(panel, 'label', 'im-design', '비교할 디자인')
       choose(
-        controls,
-        '지도 시안',
-        p.views.map((v) => [v.variant, v.variant.split('/').pop()]),
+        field,
+        '비교할 디자인',
+        p.views.map((v) => [
+          v.variant,
+          v.variant
+            .split('/')
+            .pop()
+            .replace(/^[a-f0-9]{8}-/, ''),
+        ]),
         v.variant,
         (key) => {
           variants.set(active, key)
           element = null
-          resetLayer()
-          refresh()
+          layer('시안')
         },
       )
-    if (list.length)
-      choose(
-        controls,
-        '화면 요소',
-        [['', '화면 전체'], ...list],
-        element || '',
-        (key) => select(active, key),
-      )
+    }
+    if (list.length && save) {
+      const elements = add(panel, 'details', 'im-elements')
+      add(elements, 'summary', '', '요소 찾기 · ' + list.length)
+      for (const [id, name] of list)
+        button(elements, name, () => select(active, id))
+    }
     const actions = add(panel, 'div', 'im-row')
     const run = (action, i) => act(action, p, v, i, target)
-    button(actions, '결과 보기 ↗', () => run('result'))
-    if (save) button(actions, '수정 요청', () => run('request'))
+    if (!save || p.ready) button(actions, '결과 보기 ↗', () => run('result'))
+    if (save)
+      button(actions, p.ready ? '수정 요청' : '요구사항 작성', () =>
+        run('request'),
+      )
     const rows = v.items.filter(
       (i) => visible(i) && (!element || i.element === element),
     )
@@ -607,19 +607,35 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
       if (i.expected && i.expected !== i.text)
         add(item, 'div', 'im-meta', '완료 조건 · ' + i.expected)
       if (i.reason) add(item, 'div', 'im-reason', i.reason)
+      if (i.review)
+        add(
+          item,
+          'div',
+          'im-reason',
+          'AI 검수 · ' +
+            i.review +
+            (i.reviewImages?.length
+              ? ' · 기능 캡처 ' + i.reviewImages.length + '장'
+              : ''),
+        )
       if (i.source) add(item, 'div', 'im-meta', i.source)
       const buttons = add(item, 'div', 'im-row')
       if (p.ready) button(buttons, '검증', () => run('verify', i), 'im-primary')
+      if (p.ready && p.aiReview)
+        button(buttons, 'AI 검수', () => run('review', i))
       button(buttons, '근거·이력', () => run('proof', i))
       if (i.fixable) button(buttons, '수정 후 검증', () => run('fix', i))
-      if (save)
+      if (save) {
+        const edit = add(item, 'details', 'im-elements')
+        add(edit, 'summary', '', i.element ? '연결 변경' : '요소에 연결')
         choose(
-          item,
+          edit,
           '연결 대상 · ' + i.text,
           [['auto', '자동 추정'], ['', '화면 전체'], ...list],
           i.manual ? i.element || '' : 'auto',
           (key) => link(i, key),
         )
+      }
     }
   }
   const policy = add(root, 'details', 'im-policy')

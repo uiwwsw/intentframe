@@ -10,6 +10,16 @@ IntentFrame is a local workspace for recording each requirement, its implementat
 
 ![IntentFrame Studio showing a working app beside a change request](docs/studio.webp)
 
+## From a page request to QA
+
+Select a page, write a request and attach designs, plans or annotated screenshots. Save the originals with the page Markdown. Designs set the comparison viewport. Request images are stored as Markdown image links and stay open for human review. Add a testable condition to verify behavior. Open saved attachments by name. Unlinking keeps the copied file.
+
+Ask the project CLI to draft a checklist from text, a readable plan or images attached to Codex. Review related requirements under each feature, edit their acceptance conditions and select which to include. Saving adds selected details to the page Markdown in an `intentframe-checklist` block. Local history keeps the proposals and selection decisions. Selection does not mark a test as passed. Run `intent report --markdown` to export grouped checkboxes reflecting actual automated results.
+
+From the result, mark a point and add a note, plan or request image. Recording alone preserves the local version and evidence. Organizing or executing the request also updates the page brief.
+
+Run local verification per item. With Codex, automatic review, visual checks and capture enabled, opt into AI review for one item without changing code. Automatic reviews after implementation also prioritize per-test screenshots when recording is on. Up to eight verification images accompany the brief, code and supported attachments. Inspect the evidence for sensitive data before sending. Failed or blocked checks cannot be overridden by a model.
+
 ## Review requirements on the service map
 
 Run `npm run dev` and choose a page. The map shows project policy and each screen’s passed and total checks. Arrows connect observed local page links. Dashed lines show declared dependencies. Drag the background to pan or drag a title to move a screen. Double-click to focus. The focused map also supports arrow keys and +/−.

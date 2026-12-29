@@ -249,3 +249,41 @@
 .ifmap .im-panel select {
   width: 100%;
 }
+.ifmap .im-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  margin: 0 0 9px;
+  flex-wrap: wrap;
+}
+.ifmap .im-context button {
+  color: #3654af;
+  font-size: 12px;
+  border: none;
+  padding: 4px 0;
+}
+.ifmap .im-elements {
+  margin: 6px 0 10px;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+.ifmap .im-elements summary {
+  cursor: pointer;
+  color: #4b628a;
+  font-size: 12px;
+  font-weight: 520;
+  padding: 4px 0;
+}
+.ifmap .im-elements button {
+  margin: 2px 3px 2px 0;
+}
+.ifmap .im-design {
+  display: block;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.ifmap .im-design select {
+  margin-top: 4px;
+}

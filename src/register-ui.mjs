@@ -74,6 +74,7 @@ export function registerUI({ $, el, api, task, render, status, discard }) {
         )
       if (!r.item) continue
       const proof = r.item
+      if (proof.review) el('p', 'AI 검수 · ' + proof.review, entry)
       el('p', states[proof.status] + ' · ' + proof.reason, entry)
       for (const t of proof.results || [])
         el(
@@ -96,6 +97,8 @@ export function registerUI({ $, el, api, task, render, status, discard }) {
           image.hidden = false
         })
       }
+      for (const s of proof.reviewImages || [])
+        shot('AI 검수에 사용한 기능 캡처 · ' + (s.variant || '기본'), s.digest)
       for (const s of r.shots) {
         shot('결과 화면 ' + (s.variant || ''), s.actual)
         shot('디자인 비교', s.pair)
@@ -385,8 +388,14 @@ export function registerUI({ $, el, api, task, render, status, discard }) {
       const scroll = el('div', '', list)
       scroll.className = 'regScroll'
       if (!rows.length) el('p', '이 페이지에 해당하는 항목이 없습니다.', scroll)
+      const sections = new Map()
       for (const item of rows) {
-        const row = el('div', '', scroll)
+        if (item.group && !sections.has(item.group)) {
+          const section = el('section', '', scroll)
+          el('h3', item.group, section)
+          sections.set(item.group, section)
+        }
+        const row = el('div', '', sections.get(item.group) || scroll)
         row.dataset.item = item.id
         row.className = 'reqItem outcome-' + item.status
         const label = el('label', '', row)
@@ -398,6 +407,7 @@ export function registerUI({ $, el, api, task, render, status, discard }) {
           refresh()
         }
         el('b', item.text, label)
+        if (item.group) el('small', '완료 조건 · ' + item.expected, row)
         el(
           'span',
           [

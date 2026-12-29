@@ -109,6 +109,29 @@ export function markdown(nodes) {
       '## ' + clean(n.fields.path[0]) + ' · ' + n.qa.key.slice(0, 10),
       '',
     )
+    const features = new Map()
+    for (const item of n.verification.items) {
+      if (!item.group) continue
+      if (!features.has(item.group)) features.set(item.group, [])
+      features.get(item.group).push(item)
+    }
+    if (features.size) rows.push('### 상세 요구사항 · 자동 검사 통과 여부', '')
+    for (const [title, items] of features) {
+      rows.push('#### ' + clean(title), '')
+      for (const item of items)
+        rows.push(
+          '- [' +
+            (item.status === 'pass' && !item.stale ? 'x' : ' ') +
+            '] ' +
+            clean(item.text) +
+            ' · ' +
+            clean(item.expected) +
+            ' (' +
+            item.id +
+            ')',
+        )
+      rows.push('')
+    }
     for (const i of n.verification.items) {
       rows.push(
         '### ' + i.id + ' · v' + i.version,

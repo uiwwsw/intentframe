@@ -67,6 +67,15 @@ export function timeline(rows, id) {
 
 export function track(root, page, input, saved, fingerprint, policy, legacy) {
   const rows = history(root, page.id)
+  const lastAction = rows.find((r) =>
+    ['breakdown', 'choices', 'saved'].includes(r.type),
+  )
+  if (
+    lastAction?.type === 'breakdown' &&
+    lastAction.spec === input.key &&
+    lastAction.version === page.qa.key
+  )
+    page.proposal = { key: lastAction.key, groups: lastAction.groups }
   const latest = new Map(),
     decisions = new Map(),
     pastPass = new Set(),

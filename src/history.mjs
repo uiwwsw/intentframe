@@ -7,6 +7,7 @@ import {
   renameSync,
   readdirSync,
 } from 'node:fs'
+import { requestImage } from './request-image.mjs'
 import { randomUUID } from 'node:crypto'
 import { safe, hash } from './guard.mjs'
 
@@ -48,13 +49,17 @@ export function evidence(root, id, digest) {
 export function brief(root, project, node) {
   const id = node.id
   const plans = [...project.resources, ...node.resources]
-    .filter((r) => r.key === 'plan')
+    .filter((r) => ['plan', 'design'].includes(r.key) || requestImage(r))
     .map((r) => {
       if (!r.file) return { url: r.url }
       const path = safe(root, r.file)
       if (statSync(path).size > 20 * 1024 * 1024)
         return { name: r.file, skipped: true }
-      return { name: r.file, digest: archive(root, id, readFileSync(path)) }
+      return {
+        name: r.file,
+        kind: r.key,
+        digest: archive(root, id, readFileSync(path)),
+      }
     })
   return {
     plans,

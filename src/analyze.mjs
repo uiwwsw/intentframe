@@ -185,7 +185,7 @@ export function analyze(root, config = loadProject(root)) {
       fields.requirements = fields.heading
     if (manifest.existing && !managed.length)
       problem('owns', 'Missing', 'Connect a supported file in the manifest')
-    required('requirements')
+    if (!fields.design?.length && !fields.plan?.length) required('requirements')
     const path = single('path', id === 'routes' ? '/' : id.slice(6), 'Inferred')
     if (!/^\/(?:[\p{L}\p{N}_~\[\]-]+(?:\/[\p{L}\p{N}_~\[\]-]+)*)?$/u.test(path))
       problem('path', 'Conflict', path)
@@ -195,7 +195,11 @@ export function analyze(root, config = loadProject(root)) {
     const explicitTitle = fields.title?.length
     const title = single(
       'title',
-      fields.heading?.[0] ?? fields.requirements?.[0]?.slice(0, 65) ?? path,
+      fields.heading?.[0] ??
+        fields.requirements
+          ?.find((s) => !s.startsWith('![요청 이미지]('))
+          ?.slice(0, 65) ??
+        path,
       'Inferred',
     )
     const visibility = single('visibility', 'public')

@@ -165,7 +165,7 @@ write(
   '.intentframe/package.json',
   json({
     name: 'create-intentframe',
-    version: '0.7.0',
+    version: '0.8.0',
     private: true,
     type: 'module',
     bin: { intent: 'bin/intent.mjs' },
@@ -207,6 +207,9 @@ for (const file of [
   'src/identity.mjs',
   'src/tracking.mjs',
   'src/discover.mjs',
+  'src/breakdown.mjs',
+  'src/request-image.mjs',
+  'src/review-shots.mjs',
   'src/map-ui.mjs',
   'src/geometry.mjs',
   'src/map-input.mjs',
