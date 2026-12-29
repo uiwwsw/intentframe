@@ -182,7 +182,7 @@ export function setup(root, signature, edits, goal) {
   mkdirSync(safe(root, '.intentframe'))
   writeFileSync(
     join(root, '.intentframe', '.gitignore'),
-    'qa/\nrunning*/\nusage.jsonl\nflow.json\napp/dist/\napp/node_modules/\n',
+    'data/\nqa/\nrunning*/\nusage.jsonl\nflow.json\napp/dist/\napp/node_modules/\n',
     { flag: 'wx' },
   )
   if (!existing) {
@@ -213,7 +213,7 @@ function escape(text) {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
 }
-export function goalFields(root = process.cwd()) {
+export function goalFields(root = process.cwd(), existing = false) {
   const options = installed(root)
     .map(
       (r) =>
@@ -251,11 +251,14 @@ export function goalFields(root = process.cwd()) {
       .join('') +
     '</select><small id="outputHint">' +
     escape(targets.web.hint) +
-    '</small><label for="purpose">서비스 목적 <small>선택</small></label><input id="purpose" maxlength="240" placeholder="예) 관객이 공연을 찾고 좌석을 예매할 수 있게 해요"></div>'
+    '</small><label for="purpose">서비스 목적 <small>선택</small></label><input id="purpose" maxlength="240" placeholder="예) 관객이 공연을 찾고 좌석을 예매할 수 있게 해요">' +
+    '<details id="platform"' +
+    (existing ? ' hidden' : '') +
+    '><summary>DB와 실행 환경 · 자동 설정</summary><label for="infrastructure">실행 환경</label><select id="infrastructure"><option value="auto">자동</option><option value="local">로컬 개발 서버</option><option value="static">정적 사이트</option></select><label for="database">데이터베이스</label><select id="database"><option value="auto">자동</option><option value="sqlite">SQLite · 로컬 파일</option><option value="indexeddb">IndexedDB · 브라우저</option><option value="none">저장소 사용 안 함</option></select><small id="platformHint">기본 웹 프로젝트는 로컬 서버와 SQLite로 시작합니다. 정적 사이트와 React, Next.js는 브라우저에 저장합니다.</small></details></div>'
   )
 }
 export const goalStyle =
-  '#goal{display:grid;gap:8px;margin:0 0 20px;min-width:0}#goal select,#goal input{width:100%;min-width:0;padding:10px 12px;border:1px solid #cbd0dd;border-radius:8px;background:#fff;color:#191d31;font:inherit}#goal #checkAgent{justify-self:start;margin:0 0 8px;padding:7px 11px;background:#f1f5ff;color:#2649a7;border:1px solid #cbd9ff;font:inherit;font-size:13px;border-radius:7px;cursor:pointer}#goal label{font-weight:650}#goal small{color:#565e73;line-height:1.55;font-weight:400}#outputHint{margin-bottom:6px;overflow-wrap:anywhere}'
+  '#platform{padding:8px 12px;margin:6px 0;border:1px solid #d8dfec;border-radius:10px}#platform summary{padding:6px 0;cursor:pointer;font-weight:600;font-size:14px}#platform label,#platform small{display:block;margin:10px 0 5px}#goal{display:grid;gap:8px;margin:0 0 20px;min-width:0}#goal select,#goal input{width:100%;min-width:0;padding:10px 12px;border:1px solid #cbd0dd;border-radius:8px;background:#fff;color:#191d31;font:inherit}#goal #checkAgent{justify-self:start;margin:0 0 8px;padding:7px 11px;background:#f1f5ff;color:#2649a7;border:1px solid #cbd9ff;font:inherit;font-size:13px;border-radius:7px;cursor:pointer}#goal label{font-weight:650}#goal small{color:#565e73;line-height:1.55;font-weight:400}#outputHint{margin-bottom:6px;overflow-wrap:anywhere}'
 export function welcome(plan, nonce, root) {
   const { name, framework, existing, owners, issue, signature, drafts } = plan
   const sources = Object.values(owners).flat()
@@ -265,7 +268,7 @@ export function welcome(plan, nonce, root) {
  ${
    issue
      ? ''
-     : goalFields(root) +
+     : goalFields(root, existing) +
        (drafts
          ? Object.entries(drafts)
              .map(
@@ -290,10 +293,25 @@ export function welcome(plan, nonce, root) {
        '</button>'
  }
  <p role="status"></p></article></main>
- <script nonce="${nonce}">const output=document.getElementById('output');if(output)output.onchange=()=>document.getElementById('outputHint').textContent=output.selectedOptions[0].dataset.hint;const button=document.getElementById('startProject');if(button)(${setupDoctor.toString()})('${nonce}');if(button)button.onclick=async()=>{button.disabled=true;try{const data={action:'setup',goal:{agent:document.getElementById('projectAgent').value,output:output.value,purpose:document.getElementById('purpose').value},signature:'${signature}'};if(${!!drafts}){data.drafts={};document.querySelectorAll('textarea').forEach(t=>data.drafts[t.name]=t.value)}const response=await fetch('/api',{method:'POST',headers:{'X-Studio':'${nonce}'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.error);location.replace('/?edit')}catch(e){document.querySelector('[role=status]').textContent=e.message;button.disabled=false}}</script></html>`
+ <script nonce="${nonce}">const output=document.getElementById('output');if(output)output.onchange=()=>document.getElementById('outputHint').textContent=output.selectedOptions[0].dataset.hint;const button=document.getElementById('startProject');if(button)(${setupDoctor.toString()})('${nonce}');if(button)button.onclick=async()=>{button.disabled=true;try{const data={action:'setup',goal:{agent:document.getElementById('projectAgent').value,output:output.value,purpose:document.getElementById('purpose').value,database:document.getElementById('database').value,infrastructure:document.getElementById('infrastructure').value},signature:'${signature}'};if(${!!drafts}){data.drafts={};document.querySelectorAll('textarea').forEach(t=>data.drafts[t.name]=t.value)}const response=await fetch('/api',{method:'POST',headers:{'X-Studio':'${nonce}'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.error);location.replace('/?edit')}catch(e){document.querySelector('[role=status]').textContent=e.message;button.disabled=false}}</script></html>`
 }
 
 function setupDoctor(token) {
+  const host = document.getElementById('infrastructure')
+  const db = document.getElementById('database')
+  host.onchange = db.onchange = () => {
+    const local = host.value !== 'static'
+    db.querySelector('[value=sqlite]').disabled = !local
+    if (!local && db.value === 'sqlite') db.value = 'auto'
+    const driver =
+      db.value === 'auto' ? (local ? 'sqlite' : 'indexeddb') : db.value
+    document.getElementById('platformHint').textContent = {
+      sqlite:
+        '로컬 서버가 SQLite 파일을 관리합니다. 별도 설치가 필요 없습니다.',
+      indexeddb: '접속 주소와 브라우저별로 데이터를 저장합니다.',
+      none: '앱에 기본 저장소를 추가하지 않습니다.',
+    }[driver]
+  }
   const agent = document.getElementById('projectAgent'),
     check = document.getElementById('checkAgent'),
     hint = document.getElementById('agentHint')

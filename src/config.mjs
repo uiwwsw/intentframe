@@ -1,3 +1,4 @@
+import { storagePlan } from './storage.mjs'
 import { checkAgent } from './local-cli.mjs'
 import { readFileSync } from 'node:fs'
 import { targets } from './targets.mjs'
@@ -55,6 +56,8 @@ const page = {
 }
 const project = {
   agent: name,
+  database: choice('auto', 'sqlite', 'indexeddb', 'none'),
+  infrastructure: choice('auto', 'local', 'static'),
   ...page,
   output: choice(...Object.keys(targets)),
   purpose: (v) => (v.length <= 240 && !/[\x00-\x1f]/.test(v) ? v : undefined),
@@ -113,6 +116,8 @@ export const defaults = {
   framework: 'vanilla',
   output: 'web',
   agent: 'codex',
+  database: 'auto',
+  infrastructure: 'auto',
   model: 'default',
   reasoning: 'medium',
   strategy: 'balanced',
@@ -185,6 +190,11 @@ export function readDocument(text, file, base) {
   }
   const settings = { ...(base ?? defaults), ...own }
   if (!base) {
+    try {
+      storagePlan(settings)
+    } catch (e) {
+      errors.push(file + ' ' + e.message)
+    }
     settings.language ??= ['react', 'next'].includes(settings.framework)
       ? 'typescript'
       : 'javascript'
@@ -259,7 +269,10 @@ export function patch(text, key, value) {
   return lines.join('\n')
 }
 
-export function setGoal(text, { output = 'web', purpose = '', agent } = {}) {
+export function setGoal(
+  text,
+  { output = 'web', purpose = '', agent, database, infrastructure } = {},
+) {
   if (typeof output !== 'string' || !Object.hasOwn(targets, output))
     throw Error('결과물 유형을 확인하세요.')
   if (typeof purpose !== 'string' || !project.purpose(purpose || ' '))
@@ -273,8 +286,14 @@ export function setGoal(text, { output = 'web', purpose = '', agent } = {}) {
       .split('\n')
       .filter((_, i) => i !== rows[0].line - 1)
       .join('\n')
+  for (const [key, value] of Object.entries({ database, infrastructure })) {
+    if (value === undefined) continue
+    if (!project[key](value)) throw Error('지원하지 않는 설정입니다. ' + key)
+    updated = patch(updated, key, value)
+  }
   if (agent !== undefined) updated = setAgent(updated, agent)
   const doc = readDocument(updated, 'intent.md')
+  if (doc.errors.length) throw Error(doc.errors.join('\n'))
   if (
     doc.settings.output !== output ||
     doc.settings.purpose !== (purpose.trim() || undefined)

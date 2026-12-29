@@ -392,3 +392,144 @@ nav {
   overflow-wrap: anywhere;
   font-size: 12px;
 }
+
+/* The basic editor keeps one visible request surface at a time. */
+#work.pageComposer #brief[open] ~ #qa .feedback,
+#work .wrap:has(#singleEdit:not([hidden])) > :not(#singleEdit) {
+  display: none;
+}
+#work.singleStart #brief[open] > summary {
+  display: none;
+}
+#work.pageComposer #brief[open] {
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+#work.pageComposer #editing {
+  padding: 0;
+}
+#work.pageComposer .briefBar {
+  flex-wrap: wrap;
+}
+#work.pageComposer #plain > .row {
+  flex-wrap: wrap;
+  margin: 18px 0 12px;
+}
+#work.pageComposer #plain label {
+  font-size: clamp(19px, 2.2vw, 28px);
+  letter-spacing: -0.04em;
+}
+#versionTools {
+  margin: 0;
+  background: transparent;
+  border: none;
+}
+#versionTools summary {
+  padding: 6px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+#work.pageComposer #requestBox,
+#singleEdit .composer {
+  border-radius: 18px;
+  box-shadow: 0 6px 24px #213f8510;
+}
+#work.pageComposer #requestBox:focus-within,
+#singleEdit .composer:focus-within {
+  box-shadow: 0 0 0 3px #3158da18;
+}
+#work.pageComposer #request,
+#singleEdit #request {
+  min-height: clamp(178px, calc(100dvh - 565px), 700px);
+  padding: 22px;
+  font-size: 17px;
+  line-height: 1.7;
+}
+#togglePages {
+  display: none;
+}
+#work .feedback #basis {
+  margin-right: auto;
+}
+#composeMore {
+  font-size: 12px;
+  padding: 4px 9px;
+}
+#work.composeMore .wrap > :not(#qa):not(#singleEdit),
+#work.composeMore #qa > :not(.feedback) {
+  display: none;
+}
+#work.composeMore .feedback {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+#work.composeMore .feedback #requestText {
+  height: clamp(230px, calc(100dvh - 370px), 720px);
+  padding: 22px;
+  font-size: 17px;
+}
+@media (max-width: 720px) {
+  main:has(#work.singleStart) #togglePages {
+    display: block;
+    width: calc(100% - 24px);
+    margin: 12px;
+  }
+  body:not(.showPages) main:has(#work.singleStart) #pageRail {
+    display: none;
+  }
+  #togglePages[aria-expanded='true'] {
+    color: var(--brand);
+  }
+}
+#singleEdit {
+  max-width: 960px;
+  margin: 0 auto;
+}
+#singleEdit [aria-pressed='true'] {
+  background: #e6edff;
+  color: #1747b5;
+  border-color: #adc2f7;
+}
+#itemTitle {
+  margin: 8px 0 22px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+#itemError {
+  color: #a52338;
+  margin-top: 8px;
+}
+@media (max-width: 720px) {
+  #work.pageComposer #request,
+  #singleEdit #request {
+    min-height: 210px;
+    padding: 16px;
+    font-size: 16px;
+  }
+  #work.pageComposer #editing .actions {
+    gap: 10px;
+  }
+  #work.pageComposer #arrangeChoice {
+    margin-left: auto;
+  }
+}
+
+#work.singleStart #requestBox #request {
+  min-height: clamp(180px, calc(100dvh - 478px), 700px);
+}
+#planState {
+  margin: 8px 0 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #eaf0ff;
+  color: #193b94;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  #work.singleStart #requestBox #request {
+    min-height: clamp(165px, calc(100dvh - 530px), 450px);
+  }
+}

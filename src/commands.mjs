@@ -110,6 +110,8 @@ export async function command(root, cmd, target, v) {
       agent,
       brief: v.brief,
       purpose: v.purpose,
+      database: v.database,
+      infrastructure: v.infrastructure,
       output: v.output,
     })
     return print({

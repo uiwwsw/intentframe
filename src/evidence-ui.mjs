@@ -1,8 +1,8 @@
 import { picker } from './material.mjs'
 export const panel = `
 <div class="feedback">
-<div class="row"><h3><label for="requestText">무엇을 변경할까요?</label></h3><small id="basis"></small></div>
-<p id="originNote" hidden></p><div class="composer" id="changeBox"><textarea id="requestText" maxlength="4000" aria-label="수정 요청" placeholder="수정할 내용을 적거나 링크를 붙여넣으세요. 이미지나 파일을 이곳에 드래그해서 첨부해도 됩니다."></textarea><div id="planQueue"></div>${picker('newPlan', '최대 5개 · 합계 20MB')}</div><small id="requestHelp"></small>
+<div class="row"><h3><label for="requestText">다음 요구사항</label></h3><small id="basis"></small><button id="composeMore" aria-pressed="false">크게 쓰기</button></div>
+<p id="originNote" hidden></p><div class="composer" id="changeBox"><textarea id="requestText" maxlength="4000" aria-label="수정 요청" placeholder="기능을 추가하거나 바꿀 내용을 적어 주세요. 링크를 붙여넣거나 이미지와 파일을 드래그해서 첨부해도 됩니다."></textarea><div id="planQueue"></div>${picker('newPlan', '최대 5개 · 합계 20MB')}</div><small id="requestHelp"></small>
 <div class="row feedbackActions"><div id="deferRequest"><button id="organize">요구사항에 추가</button><button id="note">기록만 남기기</button></div><button id="location" hidden title="선택한 위치 해제"></button><label><input type="checkbox" id="detailFeedback"> AI가 요구사항 구체화하기</label><button class="primary" id="fix">요청하기</button></div>
 <p id="feedbackStatus" role="status"></p>
 </div>
@@ -24,6 +24,15 @@ export function evidenceUI({
   const fileDrafts = new Map()
   const origins = new Map(),
     choices = new Map()
+  function expandRequest(active) {
+    $('work').classList.toggle('composeMore', active)
+    $('composeMore').setAttribute('aria-pressed', String(active))
+    $('composeMore').textContent = active ? '결과 보기' : '크게 쓰기'
+    $('work').scrollTop = 0
+    if (active) $('requestText').focus()
+  }
+  $('composeMore').onclick = () =>
+    expandRequest(!$('work').classList.contains('composeMore'))
   $('detailFeedback').onchange = () =>
     choices.set(scope, $('detailFeedback').checked)
   function filesInDraft(files) {
@@ -110,6 +119,7 @@ export function evidenceUI({
         Math.floor(((e.clientY - r.top) / r.height) * shot.height),
       ),
     })
+    $('brief').open = false
     $('requestText').focus({ preventScroll: true })
   }
   $('requestText').oninput = () => draft.set(scope, $('requestText').value)
@@ -208,10 +218,13 @@ export function evidenceUI({
         execute,
         record: shot?.record,
       })
+      expandRequest(false)
       filesInDraft([])
       origins.delete(scope)
       choices.delete(scope)
-      $('detailFeedback').checked = false
+      $('detailFeedback').checked =
+        page.settings.mode === 'auto' &&
+        page.settings.requirementsMode !== 'manual'
       showOrigin()
       draft.delete(scope)
       fileDrafts.delete(scope)
@@ -699,6 +712,7 @@ export function evidenceUI({
               ? r.point
               : null,
           )
+          $('brief').open = false
           $('requestText').focus()
         })
       const updated = outline?.brief || saved?.brief
@@ -730,15 +744,21 @@ export function evidenceUI({
     if ($('proof').open) task(list)
   }
   return async (node, design, q) => {
+    if (page && page.id !== node.id) expandRequest(false)
     page = node
     variant = design
     $('basis').textContent = '기준 버전 ' + node.qa.key.slice(0, 8)
-    const next = node.id + '|' + design + '|' + node.qa.key
+    // Keep the unsent draft local to this route and design when a tree edit
+    // changes the version. Capture coordinates still belong to one screenshot.
+    const next = JSON.stringify([node.id, design])
     if (scope !== next || shot?.record !== q.capture?.record) {
       scope = next
       filesInDraft(fileDrafts.get(scope) || [])
       $('detailFeedback').checked =
-        choices.get(scope) ?? (!!page.outline && page.settings.mode === 'auto')
+        choices.get(scope) ??
+        (page.settings.mode === 'auto' &&
+          page.settings.requirementsMode !== 'manual' &&
+          (page.implemented || page.existing || !!page.outline))
       mark(null)
       $('requestText').value = draft.get(scope) || ''
       $('feedbackStatus').textContent = ''

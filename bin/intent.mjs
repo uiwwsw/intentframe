@@ -3,6 +3,7 @@ import { command, localCommands } from '../src/commands.mjs'
 import { mcpConfig, serveMcp } from '../src/mcp.mjs'
 import { parseArgs } from 'node:util'
 import { resolve, delimiter } from 'node:path'
+import { storagePlan } from '../src/storage.mjs'
 import { deliveryAssets } from '../src/delivery.mjs'
 import { targetFor } from '../src/targets.mjs'
 import { loadProject } from '../src/config.mjs'
@@ -37,6 +38,8 @@ async function main() {
       agent: { type: 'string' },
       brief: { type: 'string' },
       purpose: { type: 'string' },
+      database: { type: 'string' },
+      infrastructure: { type: 'string' },
       output: { type: 'string' },
       'non-interactive': { type: 'boolean' },
       project: { type: 'string' },
@@ -55,13 +58,17 @@ async function main() {
     throw Error('Use --brief with init')
   if (v.help || !cmd)
     return console.log(
-      'intent init [--brief <requirement>] | migrate --accept [--agent <cli>] | doctor [cli] | agent [cli] | requirements | refine [page] | report [--markdown] | status [--unverified|--failed|--remaining] | verify REQ-id | implement|fix REQ-id[,REQ-id] [--execute] | history REQ-id | run [--execute] | pause | resume [--execute] | fix|add [message] [--page id] [--plan file] [--from key] [--execute] | history [id] | versions [id] | qa [id] | mcp-config | mcp [--project path] | test [id] | handoff <id> [--evidence] | restore <id> --accept | upgrade [--accept] | studio | run <id> [--execute] | usage | dev [--port N] | preview | generate | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
+      'intent init [--brief <requirement>] [--database auto|sqlite|indexeddb|none] [--infrastructure auto|local|static] | migrate --accept [--agent <cli>] | doctor [cli] | agent [cli] | requirements | refine [page] | report [--markdown] | status [--unverified|--failed|--remaining] | verify REQ-id | implement|fix REQ-id[,REQ-id] [--execute] | history REQ-id | run [--execute] | pause | resume [--execute] | fix|add [message] [--page id] [--plan file] [--from key] [--execute] | history [id] | versions [id] | qa [id] | mcp-config | mcp [--project path] | test [id] | handoff <id> [--evidence] | restore <id> --accept | upgrade [--accept] | studio | run <id> [--execute] | usage | dev [--port N] | preview | generate | plan [id] | sync [--accept] | verify | build\nOptions: --json, --base <ref> --scope <id,id>',
     )
   if ((v.page || v.from || v.plan) && !['fix', 'add'].includes(cmd))
     throw Error('Invalid arguments. See intent --help')
   if (
     !['init', 'migrate'].includes(cmd) &&
-    (v.agent !== undefined || v.output !== undefined || v.purpose !== undefined)
+    (v.agent !== undefined ||
+      v.output !== undefined ||
+      v.purpose !== undefined ||
+      v.database !== undefined ||
+      v.infrastructure !== undefined)
   )
     throw Error('설정은 intent init 또는 intent agent 를 사용하세요.')
   if (v.markdown && cmd !== 'report') throw Error('Use --markdown with report')
@@ -198,6 +205,9 @@ async function main() {
       source,
       report.existing,
       deliveryAssets(report),
+      storagePlan(report.settings, report.existing).database === 'sqlite'
+        ? { root }
+        : undefined,
     )
     console.log('http://127.0.0.1:' + server.address().port)
     return
@@ -223,7 +233,7 @@ async function main() {
         throw Error('Use the original project build command.')
       return console.log('verify OK')
     }
-    const source = prepareLoading(root, report)
+    const source = prepareLoading(root, report, cmd === 'build')
     if (!vanilla || config.verify) run('verify')
     if (cmd === 'build')
       vanilla ? build(app, source, deliveryAssets(report)) : run('build')

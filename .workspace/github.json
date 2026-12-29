@@ -1,5 +1,5 @@
 {
-  "description": "Track Markdown requirements, monitor and stop local coding CLI runs, and compare Chrome checks and screenshots across versions. Try the interactive demo.",
+  "description": "Split requests into editable Markdown trees, build locally with SQLite or IndexedDB, and compare Chrome checks and screenshots across versions.",
   "homepage": "https://intentframe-studio.vercel.app/",
   "topics": [
     "harness-engineering",

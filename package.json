@@ -1,6 +1,6 @@
 {
   "name": "@uiwwsw/intentframe",
-  "version": "0.10.3",
+  "version": "0.10.4",
   "description": "Harness engineering studio for AI coding agents. Track Markdown requirements, run local CLIs and verify each change with browser tests.",
   "keywords": [
     "intentframe",
@@ -44,7 +44,7 @@
   "scripts": {
     "lint": "for file in demo/*.mjs bin/*.mjs scripts/*.mjs src/*.mjs test/*.mjs; do node --check \"$file\" || exit 1; done",
     "test": "node --test",
-    "test:studio": "node scripts/studio-check.mjs && node scripts/outline-check.mjs",
+    "test:studio": "node scripts/studio-check.mjs && node scripts/outline-check.mjs && node scripts/data-check.mjs",
     "build": "npm run build:demo && npm pack --dry-run",
     "build:demo": "node scripts/build-demo.mjs",
     "test:demo": "npm run build:demo && node scripts/check-demo.mjs"

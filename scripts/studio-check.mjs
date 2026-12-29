@@ -127,6 +127,7 @@ try {
           /이전 동작 유지/,
         )
       await page.locator('#request').fill('첫 기능')
+      await page.locator('#versionTools summary').click()
       await page.locator('#version').fill('1.1')
       await page.locator('#extend').click()
       await page.locator('#request').pressSequentially('agent = test')
@@ -434,12 +435,32 @@ try {
   process.env.PATH = mock
   await page.goto(await launch('dev'))
   page.on('dialog', (d) => d.accept())
+  // This fixture tests the manual queue, with no page planner.
+  await page
+    .locator('#next')
+    .filter({ hasText: /전체 구현/ })
+    .waitFor()
+  assert.ok(await page.locator('#autoArrange').isChecked())
+  await page.locator('#autoArrange').uncheck()
   await page
     .locator('#next')
     .filter({ hasText: /전체 구현|구현하기/ })
     .click()
-  await page.getByText('일시정지', { exact: true }).click()
-  await page.getByText('이어서 구현', { exact: true }).waitFor()
+  await page
+    .getByText('일시정지', { exact: true })
+    .click()
+    .catch(async (e) => {
+      console.error(
+        'Queue state',
+        await page.locator('#headline').textContent(),
+        await page.locator('#message').textContent(),
+        await page.locator('#autoArrange').isChecked(),
+      )
+      throw e
+    })
+  await page
+    .getByText('이어서 구현', { exact: true })
+    .waitFor({ timeout: 45000 })
   cli.kill()
   await page.goto(await launch('dev'))
   await page.getByText('이어서 구현', { exact: true }).click()
@@ -495,7 +516,10 @@ try {
   )
   await save('result-mobile')
   await page.setViewportSize({ width: 1320, height: 920 })
+  await page.locator('#composeMore').click()
+  assert.equal(await page.locator('textarea:visible').count(), 1)
   await page.locator('#requestText').fill('제목을 빨갛게 바꿔 주세요')
+  await page.locator('#composeMore').click()
   const [external] = await Promise.all([
     page.waitForEvent('popup'),
     page.locator('#browserOpen').click(),

@@ -61,15 +61,17 @@ npx intent plan --json
 
 CLI calls have no time limit by default. Studio shows elapsed time and warns after a minute without new output. A quiet CLI can still be working. Stop the current call with **실행 중단**. The incomplete reply is discarded. Set **CLI 시간 제한(분)** in advanced mode or add `cliTimeoutMinutes = 30` to `intent.md` for a 30-minute limit per call. A page can override this in `page.md`. Set it to `0` to wait without a deadline.
 
+**Database and hosting.** Configure **DB와 실행 환경** during setup or in project settings. The defaults `database = auto` and `infrastructure = auto` in `intent.md` give new vanilla apps a local Node.js server and SQLite at `.intentframe/data/app.sqlite`. Automated checks use a separate in-memory database. React, Next.js and static exports use browser IndexedDB, separate per origin. Existing apps keep their own data layer. Select `sqlite`, `indexeddb` or `none` for storage and `local` or `static` for hosting. Static export does not copy SQLite data. Generated apps use async `window.intentFrame.store.get(key)`, `.set(key, value)` and `.remove(key)`. Use only non-sensitive single-user prototype data. No cloud resources are provisioned.
+
 The CLI handles authentication. Studio does not ask for your API key. Running an agent may send source files, requests, attachments and screenshots to its provider and incur charges. Use trusted repositories and keep secrets out of your requests.
 
 ## From a brief to the next release
 
 1. **Keep the original.** Enter text or a link under **요청 원본**. Drop or paste files, even without text. Links are stored as addresses. Studio does not automatically read remote pages or PDF contents. Attach PNG, JPEG or WebP files for design comparison.
 2. **Choose the scope.** Enable **AI가 요구사항 구체화하기** to break a request into pages and observable conditions. Connected existing screens stay within the current page. Leave it off to implement the request as written while keeping the original and verification records.
-3. **Edit the tree.** Move requirements, split a broad item or edit, add and remove individual conditions. Parent counts include the parent's own check and each descendant exactly once. **구성 저장** saves the brief. **저장 후 구현** also requests implementation.
+3. **Edit the tree.** Select a row, choose **요구사항 수정**, and edit the requirement or its expected result in the composer. **변경 저장** updates just that item and preserves the original. Move requirements, split a broad item or edit, add and remove individual conditions. Parent counts include the parent's own check and each descendant exactly once. **구성 저장** saves the brief. **저장 후 구현** also requests implementation.
 4. **Use the result.** Start with **구현하기**. Interact with the app inside Studio or open it separately with **브라우저에서 열기**. Resume interrupted work with **이어서 구현** to skip pages whose completed records still match.
-5. **Request a change in context.** Under **무엇을 변경할까요?**, type a correction or attach a revised brief. Mark a location on a capture when useful. Request history links the starting version, original request, resulting changes and available evidence. Advanced mode can record a request without executing it.
+5. **Request a change in context.** Under **다음 요구사항**, type a correction or attach a revised brief. Use **크게 쓰기** to expand the composer. Automatic planning can add new pages when a follow-up needs them. Mark a location on a capture when useful. Request history links the starting version, original request, resulting changes and available evidence. Advanced mode can record a request without executing it.
 
 ## Read the results
 

@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { storageRuntime } from './storage.mjs'
 import { publishAssets, manifestRuntime } from './delivery.mjs'
 import { appDir, safe } from './guard.mjs'
 
@@ -185,8 +186,11 @@ export function runtime(report) {
     ');'
   )
 }
-export function prepareLoading(root, report) {
-  const source = runtime(report) + manifestRuntime(report)
+export function prepareLoading(root, report, staticBuild = false) {
+  const source =
+    runtime(report) +
+    manifestRuntime(report) +
+    storageRuntime(report, staticBuild)
   if (['react', 'next'].includes(report.settings.framework)) {
     publishAssets(root, report)
     const dir = appDir + '/public'
