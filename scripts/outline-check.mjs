@@ -59,6 +59,23 @@ const read = () => state(root).nodes.find((p) => p.id === 'routes')
 try {
   await page.goto('http://127.0.0.1:' + server.address().port)
   await loc('#editPage').click()
+  // Long requests grow within a bounded dock. Editing back to a single
+  // line must release the space, even after switching viewport sizes.
+  for (const width of [390, 1260]) {
+    await page.setViewportSize({ width, height: 900 })
+    const request = loc('#request')
+    await request.fill('예약')
+    const initial = await request.boundingBox()
+    assert.ok(initial.height <= 56)
+    await request.fill('예약 시간 선택\n'.repeat(24))
+    const expanded = await request.boundingBox()
+    assert.ok(expanded.height > initial.height && expanded.height <= 160)
+    const dock = await loc('#requestDock').boundingBox()
+    assert.ok(dock.x >= 0 && dock.x + dock.width <= width)
+    assert.ok(dock.y + dock.height <= (await loc('#footer').boundingBox()).y)
+    await request.fill('예약')
+    assert.equal((await request.boundingBox()).height, initial.height)
+  }
   const url = 'https://example.org/brief?id=2&mode=mobile'
   await loc('#request').fill(url)
   await loc('#save').click()
@@ -342,6 +359,10 @@ try {
   await loc('#editRequirement').click()
   assert.equal(await loc('#request').inputValue(), first.statement)
   assert.equal(await loc('textarea:visible').count(), 1)
+  const editor = await loc('#request').boundingBox()
+  assert.ok(
+    editor.y + editor.height <= (await loc('#saveItem').boundingBox()).y,
+  )
   await loc('#request').fill('저장하지 않을 내용')
   await loc('#cancelItem').click()
   assert.deepEqual(read().outline, previous)

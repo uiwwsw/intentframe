@@ -2,9 +2,9 @@ import { picker } from './material.mjs'
 export const panel = `
 <div class="feedback">
 <div class="row"><h3><label for="requestText">다음 요구사항</label></h3><small id="basis"></small><button id="composeMore" aria-pressed="false">크게 쓰기</button></div>
-<p id="originNote" hidden></p><div class="composer" id="changeBox"><textarea id="requestText" maxlength="4000" aria-label="수정 요청" placeholder="기능을 추가하거나 바꿀 내용을 적어 주세요. 링크를 붙여넣거나 이미지와 파일을 드래그해서 첨부해도 됩니다."></textarea><div id="planQueue"></div>${picker('newPlan', '최대 5개 · 합계 20MB')}</div><small id="requestHelp"></small>
-<div class="row feedbackActions"><div id="deferRequest"><button id="organize">요구사항에 추가</button><button id="note">기록만 남기기</button></div><button id="location" hidden title="선택한 위치 해제"></button><label><input type="checkbox" id="detailFeedback"> AI가 요구사항 구체화하기</label><button class="primary" id="fix">요청하기</button></div>
-<p id="feedbackStatus" role="status"></p>
+<p id="originNote" hidden></p><div class="composer" id="changeBox"><textarea id="requestText" rows="1" maxlength="4000" aria-label="수정 요청" placeholder="수정할 내용을 적거나 파일을 드래그하세요."></textarea><div id="planQueue"></div>${picker('newPlan', '최대 5개 · 합계 20MB')}</div>
+<div class="row feedbackActions"><div id="deferRequest"><button id="organize">요구사항에 추가</button><button id="note">기록만 남기기</button></div><button id="location" hidden title="선택한 위치 해제"></button><label><input type="checkbox" id="detailFeedback"> AI가 요구사항 구체화하기</label><button class="primary" id="fix" title="요청하기 (Ctrl 또는 ⌘ + Enter)">요청하기</button></div>
+<small id="requestHelp"></small><p id="feedbackStatus" role="status"></p>
 </div>
 <div id="historyPanel"><details id="proof"><summary>요청 기록</summary><select id="historyFilter" aria-label="기록 필터"><option value="all">모든 기록</option><option value="changes">요청만 보기</option><option value="pending">보관 중인 요청</option></select><div id="events"></div></details></div>`
 
@@ -703,7 +703,7 @@ export function evidenceUI({
           origins.set(scope, r)
           showOrigin()
           $('requestText').value = r.message
-          $('requestText').oninput()
+          $('requestText').dispatchEvent(new Event('input'))
           mark(
             r.point &&
               r.capture &&

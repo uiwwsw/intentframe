@@ -1,5 +1,5 @@
 {
-  "description": "Harness engineering studio for local coding agents. Set up Codex, organize requirements in Markdown and rerun Chrome checks after automatic fixes.",
+  "description": "Harness engineering studio for local coding agents. Turn requests into Markdown, refine requirements alongside previews and rerun Chrome checks after fixes.",
   "homepage": "https://intentframe-studio.vercel.app/",
   "topics": [
     "harness-engineering",

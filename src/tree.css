@@ -430,22 +430,6 @@ nav {
   font-size: 13px;
   color: var(--muted);
 }
-#work.pageComposer #requestBox,
-#singleEdit .composer {
-  border-radius: 18px;
-  box-shadow: 0 6px 24px #213f8510;
-}
-#work.pageComposer #requestBox:focus-within,
-#singleEdit .composer:focus-within {
-  box-shadow: 0 0 0 3px #3158da18;
-}
-#work.pageComposer #request,
-#singleEdit #request {
-  min-height: clamp(178px, calc(100dvh - 565px), 700px);
-  padding: 22px;
-  font-size: 17px;
-  line-height: 1.7;
-}
 #togglePages {
   display: none;
 }
@@ -503,23 +487,26 @@ nav {
   margin-top: 8px;
 }
 @media (max-width: 720px) {
-  #work.pageComposer #request,
-  #singleEdit #request {
-    min-height: 210px;
-    padding: 16px;
-    font-size: 16px;
+  body.basic:has(#work.pageComposer) {
+    display: grid;
+    height: 100dvh;
+    overflow: hidden;
   }
-  #work.pageComposer #editing .actions {
-    gap: 10px;
+  body.basic:has(#work.pageComposer) main {
+    min-height: 0;
+    overflow: auto;
+  }
+  body.basic:has(#work.pageComposer) footer {
+    position: static;
+  }
+  #work.pageComposer {
+    min-height: 100%;
   }
   #work.pageComposer #arrangeChoice {
     margin-left: auto;
   }
 }
 
-#work.singleStart #requestBox #request {
-  min-height: clamp(180px, calc(100dvh - 478px), 700px);
-}
 #planState {
   margin: 8px 0 0;
   padding: 10px 14px;
@@ -528,8 +515,336 @@ nav {
   color: #193b94;
   overflow-wrap: anywhere;
 }
+
+#work.pageComposer .wrap {
+  padding-bottom: calc(var(--dockH, 0px) + 44px);
+}
+/* Common styles for pageComposer elements */
+#work.pageComposer #brief[open] #requestDock,
+#work.pageComposer:not(.composeMore) .feedback,
+#work.pageComposer #itemDock {
+  position: fixed;
+  left: var(--rail);
+  right: 0;
+  margin-inline: auto;
+  width: min(800px, calc(100% - var(--rail) - 44px));
+  bottom: calc(max(var(--footH, 44px), var(--keyboard, 0px)) + 18px);
+  z-index: 15;
+  max-height: min(50dvh, 420px);
+  overflow: auto;
+  background: white;
+  border: 1px solid #d7ddea;
+  border-radius: 22px;
+  box-shadow: 0 6px 28px #12234412;
+}
+
 @media (max-width: 720px) {
-  #work.singleStart #requestBox #request {
-    min-height: clamp(165px, calc(100dvh - 530px), 450px);
+  #work.pageComposer #brief[open] #requestDock,
+  #work.pageComposer:not(.composeMore) .feedback,
+  #work.pageComposer #itemDock {
+    left: 0;
+    width: calc(100% - 24px);
+    bottom: calc(max(var(--footH, 44px), var(--keyboard, 0px)) + 10px);
   }
+}
+
+/* Compact chat controls. The textarea, attachments, and action bar share a single surface. */
+#work.pageComposer:not(.composeMore) :is(#requestDock, #itemDock, .feedback) {
+  padding: 4px 6px 8px;
+  margin-bottom: 0;
+  color: var(--ink);
+}
+#work.pageComposer:not(.composeMore)
+  :is(#requestDock, #itemDock, .feedback):is(:focus-within, :has(.receiving)) {
+  border-color: #91a8ed;
+  box-shadow:
+    0 0 0 3px #3158da0b,
+    0 8px 28px #273e7314;
+}
+#work.pageComposer:not(.composeMore)
+  :is(#requestDock, #itemDock, .feedback)
+  .composer:is(#requestBox, #changeBox, #itemComposer) {
+  margin: 0;
+  border: 0;
+  border-radius: 14px;
+  box-shadow: none;
+}
+#work.pageComposer:not(.composeMore)
+  :is(#requestDock, #itemDock, .feedback)
+  textarea:is(#request, #requestText) {
+  display: block;
+  height: 49px;
+  font-size: 16px;
+  line-height: 23px;
+  min-height: 49px;
+  max-height: min(160px, 26dvh);
+  margin: 0;
+  resize: none;
+  border: none;
+  box-shadow: none;
+  padding: 13px 12px;
+  overflow-y: auto;
+  background: transparent;
+}
+#work.pageComposer:not(.composeMore)
+  :is(#requestDock, #itemDock, .feedback)
+  :is(.actions, .feedbackActions) {
+  display: flex;
+  align-items: center;
+  margin: -36px 4px 0 46px;
+  position: relative;
+  gap: 10px;
+  padding-left: 0;
+  min-height: 36px;
+}
+#work.pageComposer:not(.composeMore) :is(#requestDock, .feedback) .attachRow {
+  position: relative;
+  padding: 3px 4px 0;
+  width: 44px;
+}
+#work.pageComposer:not(.composeMore) :is(#requestDock, .feedback) .pick {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0;
+  gap: 0;
+  border-radius: 50%;
+  background: #f1f4f9;
+  color: #374967;
+}
+#work.pageComposer:not(.composeMore) .pick svg {
+  width: 20px;
+  height: 20px;
+}
+#work.pageComposer:not(.composeMore)
+  :is(#requestDock, .feedback)
+  :is(.attachRow small, #arrangeHint, .row h3) {
+  display: none;
+}
+#work.pageComposer:not(.composeMore)
+  :is(#requestDock, #itemDock, .feedback)
+  button:not(.primary) {
+  border: 0;
+  padding: 7px 9px;
+  background: transparent;
+  min-width: 0;
+  font-size: 13px;
+  color: #53627c;
+}
+#work.pageComposer:not(.composeMore)
+  :is(#requestDock, #itemDock, .feedback)
+  button:not(.primary):hover {
+  background: #f0f4fa;
+}
+#work.pageComposer:not(.composeMore) :is(#run, #saveItem, #fix) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 13px;
+  height: 36px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  background: #254fc7;
+  color: white;
+  white-space: nowrap;
+}
+#work.pageComposer:not(.composeMore) :is(#run, #saveItem, #fix)::after {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 16px;
+  background: center/contain no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M10 17V3M4 9l6-6 6 6'/%3E%3C/svg%3E");
+}
+#work.pageComposer:not(.composeMore) :is(#linked, #planQueue) {
+  max-height: 92px;
+  overflow: auto;
+}
+#work.pageComposer:not(.composeMore) .feedback > .row:first-child {
+  padding: 3px 6px 0 12px;
+}
+#work.pageComposer:not(.composeMore) .feedback #basis {
+  font-size: 12px;
+}
+#work.pageComposer:not(.composeMore) .feedback #feedbackStatus:not(:empty) {
+  font-size: 13px;
+  padding: 5px 12px;
+  overflow-wrap: anywhere;
+}
+
+#work.pageComposer:not(.composeMore)
+  :is(#arrangeChoice, .feedbackActions label) {
+  font-weight: 500;
+  font-size: 13px;
+  gap: 6px;
+  color: #45536b;
+  cursor: pointer;
+}
+#work.pageComposer:not(.composeMore) :is(#autoArrange, #detailFeedback) {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+@media (max-width: 600px) {
+  #work.pageComposer:not(.composeMore)
+    :is(#requestDock, #itemDock, .feedback)
+    :is(.actions, .feedbackActions) {
+    gap: 4px;
+    padding-left: 0;
+    margin-left: 42px;
+  }
+  #work.pageComposer:not(.composeMore)
+    :is(#arrangeChoice, .feedbackActions label) {
+    font-size: 12px;
+    gap: 4px;
+    margin-left: auto;
+  }
+  #work.pageComposer:not(.composeMore) :is(#run, #fix) {
+    font-size: 0;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    gap: 0;
+  }
+  #work.pageComposer:not(.composeMore) :is(#run, #fix)::after {
+    width: 19px;
+    height: 19px;
+  }
+}
+
+#work.pageComposer:not(.composeMore) #itemDock .actions {
+  margin: 3px 4px 0;
+}
+#work.pageComposer:not(.composeMore) #requestHelp {
+  margin: 4px 12px 0;
+  font-size: 12px;
+  display: block;
+}
+#work.singleStart .toolbar h1 {
+  font-size: 18px;
+  line-height: 1.5;
+  max-width: 100%;
+}
+#work.singleStart #editor {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+#work.singleStart #editor #savedBriefs {
+  grid-column: 1/-1;
+  grid-row: 2;
+}
+#work.singleStart #editor #plain {
+  grid-column: 2;
+  grid-row: 1;
+}
+#work.singleStart #editor #plain > .row {
+  margin: 0;
+}
+#work.singleStart #editor #plain label[for='request'] {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+#work.singleStart #versionTools summary {
+  padding: 6px 9px;
+}
+#work.singleStart .briefBar {
+  gap: 4px;
+  justify-content: flex-start;
+}
+#work.singleStart #brief[open] {
+  margin: 0 0 6px;
+}
+#work.singleStart #versionTools[open] .versionTools {
+  max-width: 160px;
+}
+#work.singleStart #breakdown {
+  border-radius: 12px;
+}
+#work.singleStart .toolbar {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+  margin-bottom: 10px;
+}
+#work.pageComposer {
+  background: #f8f9fb;
+}
+#work.pageComposer #live {
+  height: clamp(230px, calc(100dvh - var(--dockH, 145px) - 300px), 70dvh);
+}
+#work.pageComposer #itemDock #itemError:empty {
+  display: none;
+}
+#work.pageComposer #requestDock #save {
+  min-width: 0;
+  padding: 7px 9px;
+}
+#work.pageComposer #requestDock :is(#arrangeHint, .attachRow small) {
+  display: none;
+}
+#work.pageComposer:not(.composeMore) .feedback #location:not([hidden]) {
+  max-width: 35%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#work.pageComposer .feedback #originNote {
+  margin-inline: 12px;
+}
+
+#work.pageComposer:not(.composeMore) .composer.receiving {
+  background: #f0f5ff;
+  outline: 2px dashed var(--brand);
+  outline-offset: -2px;
+}
+#work.pageComposer:not(.composeMore) .attachRow .pick:hover {
+  background: #e8eeff;
+  color: var(--brand);
+}
+#work.pageComposer {
+  scroll-padding-bottom: calc(var(--dockH, 0px) + 48px);
+}
+#work.singleStart #editor .briefBar button {
+  padding: 6px 9px;
+  background: transparent;
+  border: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+#work.singleStart #editor .briefBar button:hover {
+  color: var(--brand);
+  background: #edf1fa;
+}
+@media (max-width: 720px) {
+  #work.singleStart .toolbar {
+    gap: 6px;
+    padding-bottom: 12px;
+  }
+  #work.singleStart .toolbar h1 {
+    font-size: 16px;
+  }
+  #work.singleStart #editor .briefBar button {
+    padding: 6px 4px;
+  }
+  #work.singleStart #editor:has(#versionTools[open]) #plain {
+    grid-column: 1/-1;
+    grid-row: 3;
+  }
+  #work.singleStart #versionTools[open] .versionTools {
+    max-width: 100%;
+  }
+  body.basic:has(#work.pageComposer) main {
+    scroll-padding-bottom: calc(var(--dockH, 0px) + 32px);
+  }
+}
+#work.composeMore .wrap #requestText {
+  max-height: none;
 }

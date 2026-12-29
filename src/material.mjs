@@ -28,7 +28,9 @@ export function materialKind(name) {
 
 export function picker(id, hint) {
   return (
-    '<div class="attachRow"><label class="pick"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M21 11 12 20a6 6 0 0 1-8.5-8.5L13 2a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8"/></svg>파일 첨부<input type="file" multiple id="' +
+    '<div class="attachRow"><label class="pick" title="파일 첨부 · ' +
+    hint +
+    '"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M21 11 12 20a6 6 0 0 1-8.5-8.5L13 2a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8"/></svg>파일 첨부<input type="file" multiple id="' +
     id +
     '" aria-label="파일 첨부"></label><small>' +
     hint +
