@@ -34,6 +34,6 @@
   ],
   "evidence": {
     "verifiedAt": "2026-12-29",
-    "note": "The interactive pizza demo uses prepared code and browser checks. Local Studio runs a configured coding CLI. Install from GitHub."
+    "note": "The interactive pizza demo uses prepared code and browser checks. Local Studio runs a configured coding CLI. Scoped npm package @uiwwsw/intentframe. Existing create-intentframe 0.10.0 installations still work."
   }
 }

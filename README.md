@@ -28,14 +28,16 @@ The demo uses a prepared request and two implementations. Checks exercise an iso
 
 ## Quick start
 
-Install Node.js 22.18 or later, npm and Git. Browser checks require Google Chrome. For AI tasks install a supported coding CLI and sign in through that CLI.
+Install Node.js 22.18 or later and npm. Browser checks require Google Chrome. For AI tasks install a supported coding CLI and sign in through that CLI. The [@uiwwsw/intentframe](https://www.npmjs.com/package/@uiwwsw/intentframe) package provides the intent CLI for existing apps and the create command for new ones.
+
+Until the scoped package is public, run `npm install -D create-intentframe@0.10.0` and then `npx intent dev` in existing projects. For a new app, run `npx create-intentframe@0.10.0 my-app`. Install only one of the two packages.
 
 ### Open an existing repository
 
 Run these commands in the project root and open the local URL printed in the terminal.
 
 ```sh
-npm install -D github:uiwwsw/intentframe
+npm install -D @uiwwsw/intentframe
 npx intent dev
 ```
 
@@ -44,7 +46,7 @@ Studio can draft Markdown requirements from supported HTML, React and Next.js sc
 ### Create a new app
 
 ```sh
-npm exec --yes --package=github:uiwwsw/intentframe -- create-intentframe my-app --template vanilla
+npx @uiwwsw/intentframe@latest create my-app --template vanilla
 cd my-app
 npm install
 npm run dev

@@ -294,3 +294,33 @@ test('upgrade restores tree assets to existing projects without touching their b
   assert.deepEqual(readFileSync(css), readFileSync('src/tree.css'))
   assert.deepEqual(readFileSync(brief), original)
 })
+
+test('scoped create bundles this release and upgrades only known project manifests', (t) => {
+  const base = mkdtempSync(join(process.env.SCRATCH_DIR || tmpdir(), 'scoped-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const root = join(base, 'my-app')
+  const cli = resolve('bin/intentframe.mjs')
+  execFileSync(process.execPath, [cli, 'create', root, '--template', 'vanilla'])
+  const manifest = JSON.parse(readFileSync('package.json'))
+  assert.equal(manifest.name, '@uiwwsw/intentframe')
+  assert.equal(manifest.bin.intentframe, 'bin/intentframe.mjs')
+  const project = JSON.parse(readFileSync(join(root, 'package.json')))
+  assert.equal(project.devDependencies[manifest.name], 'file:.intentframe')
+  const file = join(root, '.intentframe/package.json')
+  const runtime = JSON.parse(readFileSync(file))
+  assert.equal(runtime.name, manifest.name)
+  assert.equal(runtime.version, manifest.version)
+  const scoped = upgrade(root, false)
+  assert.equal(scoped.applied, false)
+  const output = execFileSync(process.execPath, [cli, 'versions', 'routes'], {
+    cwd: root,
+  })
+  assert.equal(JSON.parse(output)[0].page, 'routes')
+  writeFileSync(
+    file,
+    JSON.stringify({ ...runtime, name: 'create-intentframe' }),
+  )
+  assert.deepEqual(upgrade(root, false), scoped)
+  writeFileSync(file, JSON.stringify({ ...runtime, name: 'other' }))
+  assert.throws(() => upgrade(root, true), /생성된 프로젝트/)
+})

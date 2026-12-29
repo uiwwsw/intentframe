@@ -9,6 +9,7 @@ import {
   chmodSync,
 } from 'node:fs'
 import { resolve, dirname } from 'node:path'
+import manifest from '../package.json' with { type: 'json' }
 import { parseArgs } from 'node:util'
 import { starter } from '../src/starter.mjs'
 import { reactFiles } from '../src/react.mjs'
@@ -87,7 +88,7 @@ const pkg = {
   scripts,
   devDependencies: {
     'playwright-core': '^1.55.0',
-    'create-intentframe': 'file:.intentframe',
+    [manifest.name]: 'file:.intentframe',
   },
 }
 
@@ -164,8 +165,8 @@ write(
 write(
   '.intentframe/package.json',
   json({
-    name: 'create-intentframe',
-    version: '0.10.0',
+    name: manifest.name,
+    version: manifest.version,
     private: true,
     type: 'module',
     bin: { intent: 'bin/intent.mjs' },
