@@ -1,4 +1,20 @@
 {
-  "description": "Compare versioned Markdown requirement trees, implement changes with a local coding CLI and review browser evidence for each requirement.",
-  "homepage": "https://intentframe-studio.vercel.app/"
+  "description": "Harness engineering studio for AI coding agents. Track versioned Markdown requirements and verify changes in the browser. 요구사항부터 검증까지, 하네스 엔지니어링을 구조화하세요.",
+  "homepage": "https://intentframe-studio.vercel.app/",
+  "topics": [
+    "harness-engineering",
+    "agent-harness",
+    "ai-coding",
+    "coding-agents",
+    "spec-driven-development",
+    "requirements-management",
+    "requirements-traceability",
+    "browser-testing",
+    "playwright",
+    "visual-regression-testing",
+    "markdown",
+    "codex",
+    "claude-code",
+    "developer-tools"
+  ]
 }
