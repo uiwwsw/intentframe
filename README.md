@@ -1,36 +1,31 @@
 # IntentFrame Studio
 
-**Harness engineering for AI coding agents, from requirements to browser verification.**
+IntentFrame is a local development tool that saves web app requirements as Markdown and tracks **which checks passed in each version**. Ask a coding agent to change a feature, rerun the same checks in Chrome, and review the results and screenshots for each requirement.
 
-[Try the pizza demo](https://intentframe-studio.vercel.app/) · [Quick start](#quick-start) · [Read the results](#read-the-results) · [한국어](README.ko.md)
+[**Try the demo →**](https://intentframe-studio.vercel.app/) · [Quick start](#quick-start) · [Read the results](#read-the-results) · [한국어](README.ko.md)
 
-> 요구사항부터 검증까지, 하네스 엔지니어링을 구조화하세요
+[![Local Studio showing the requirements tree beside a running app and its change request field](docs/studio.webp)](docs/studio.webp)
+*Local Studio with a pizza ordering project. The web demo focuses on a single change to the quantity limit.*
 
-You asked your coding agent to cap each pizza at ten. The **+** button now stops at ten. Can a customer still add an eleventh pizza from the menu?
+## Can a customer add an eleventh pizza?
 
-IntentFrame Studio is a local workspace for tracking what you requested, which version was implemented and what actually passed. It keeps the original request, a Markdown tree of testable conditions and browser checks in your project. A new session can pick up the remaining work without reconstructing the conversation.
+Open the [interactive demo](https://intentframe-studio.vercel.app/). **All five checks pass** because none of them tests a quantity limit yet. The demo controls are in Korean.
 
-[![Local Studio with a requirement tree beside the running pizza shop](docs/studio.webp)](https://intentframe-studio.vercel.app/)
+1. **요구사항에 추가** · Add requirement
 
-## Try one change in the browser
+   **5/6 pass.** Each pizza now has a limit of ten. In the current build, pressing `+` at ten still adds an eleventh.
+2. **수정 후 검증** · Check the fix
 
-[Open the interactive demo](https://intentframe-studio.vercel.app/). The interface is in Korean. Follow the blue button below the storefront.
+   **6/6 pass.** Both `+` and **담기** (Add) stop at ten for that pizza. Remove one and both controls work again.
+3. **변경 이력 보기** · View history
 
-| Action | Requirements | Implementation | Checks |
-| --- | --- | --- | --- |
-| Open the cart | v2 | v2 | **5/5** pass. Browse, add, total, change quantity and remove. |
-| Add the limit with **요구사항에 추가** | v3 | v2 | **5/6** pass. Pressing + at ten still adds an eleventh pizza. |
-| Apply the fix with **수정 후 검증** | v3 | v3 | **6/6** pass. Both ways to add stop at ten. Decreasing the quantity and adding a different pizza still work. |
+   Expand **구현 및 검증 기록** to compare builds v2 and v3 against the same set of requirements, v3.
 
-Choose **변경 이력 보기** to compare v1 with v3. Expand **구현 및 검증 기록** to see the failed and successful runs against the same requirement version.
-
-The demo uses a prepared request and two implementations. Checks exercise an isolated copy of the same cart controls, leaving your order alone. It calls no AI, places no orders and resets on refresh. The screenshots here show a larger project in the local Studio.
+The demo switches between two prepared builds. Checks run in a separate cart, so your selections do not affect the results. No AI calls or real orders are made. Refresh to start over.
 
 ## Quick start
 
-Install Node.js 22.18 or later and npm. Browser checks require Google Chrome. For AI tasks install a supported coding CLI and sign in through that CLI. The [@uiwwsw/intentframe](https://www.npmjs.com/package/@uiwwsw/intentframe) package provides the intent CLI for existing apps and the create command for new ones.
-
-Until the scoped package is public, run `npm install -D create-intentframe@0.10.0` and then `npx intent dev` in existing projects. For a new app, run `npx create-intentframe@0.10.0 my-app`. Install only one of the two packages.
+Use Node.js 22.18 or later and npm. Browser checks require Google Chrome. To run an agent, install a supported coding CLI and sign in through that CLI.
 
 ### Open an existing repository
 

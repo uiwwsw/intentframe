@@ -6,6 +6,7 @@ import { extname, join } from 'node:path'
 const root = 'site-dist'
 const headers = JSON.parse(readFileSync('vercel.json')).headers[0].headers
 const types = {
+  '.webp': 'image/webp',
   '.jpg': 'image/jpeg',
   '.mjs': 'text/javascript',
   '.html': 'text/html',
@@ -57,7 +58,15 @@ try {
           fullPage: true,
         })
     }
-    await expectText('h1', /하네스 엔지니어링/)
+    await expectText('h1', /요구사항을 실제 화면에서 검증/)
+    await expectText('#request', /1\/3.*10판/s)
+    const cta = await page.locator('#next').boundingBox()
+    assert.ok(cta.y + cta.height <= Math.min(640, page.viewportSize().height))
+    assert.equal(
+      await page.locator('.guide a').first().getAttribute('href'),
+      './studio.webp',
+    )
+    await shot('intro')
     await expectText('.score', /5\/5/)
     assert.ok(
       await page.evaluate(() =>
@@ -92,6 +101,9 @@ try {
     await click('#next')
     await expectText('.score', /5\/6/)
     await expectText('.proof', /11판/)
+    await expectText('#request', /2\/3.*11판/s)
+    await expectText('.action small', /별도 장바구니/)
+    await shot('failure')
     await expectText('#build', /v2/)
     for (let i = 0; i < 10; i++) await click('.stepper button:last-child')
     await expectText('output', /^11$/)
@@ -102,6 +114,9 @@ try {
     await click('#next')
     await expectText('#build', /v3/)
     await expectText('.score', /6\/6/)
+    await expectText('#request', /3\/3.*10판/s)
+    await expectText('.action small', /변경 이력/)
+    await shot('fixed')
     await expectText('output', /^10$/)
     assert.ok(await page.locator('.stepper button:last-child').isDisabled())
     assert.ok(await page.locator('[data-add="pepperoni"]').isDisabled())
