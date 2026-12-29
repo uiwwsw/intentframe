@@ -219,7 +219,7 @@ export function runAgent(
       delivery: request.instructions,
       verification: task?.data,
       requirementPolicy:
-        'Approved statements and expected outcomes in verification.items are authoritative. Their original fields and the source materials are context. Never implement entries marked reference in the intentframe-review block. Do not turn descriptions of current behavior into new requirements.',
+        'Approved statements and expected outcomes in verification.items are authoritative. Their original fields and the source materials are context. For intentframe-checklist use only current detail items in verification.items. Never infer withdrawn checklist items from historical data. Never implement entries marked reference in the intentframe-review block. Do not turn descriptions of current behavior into new requirements.',
       scope: task?.data?.scope
         ? 'Only implement or fix the selected verification.items. Leave all other behavior unchanged. Other requirements are context only.'
         : undefined,

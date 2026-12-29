@@ -185,7 +185,7 @@ export function analyze(root, config = loadProject(root)) {
       fields.requirements = fields.heading
     if (manifest.existing && !managed.length)
       problem('owns', 'Missing', 'Connect a supported file in the manifest')
-    required('requirements')
+    if (!fields.design?.length && !fields.plan?.length) required('requirements')
     const path = single('path', id === 'routes' ? '/' : id.slice(6), 'Inferred')
     if (!/^\/(?:[\p{L}\p{N}_~\[\]-]+(?:\/[\p{L}\p{N}_~\[\]-]+)*)?$/u.test(path))
       problem('path', 'Conflict', path)

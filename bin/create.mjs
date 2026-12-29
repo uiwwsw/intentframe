@@ -207,6 +207,7 @@ for (const file of [
   'src/identity.mjs',
   'src/tracking.mjs',
   'src/discover.mjs',
+  'src/breakdown.mjs',
   'src/request-image.mjs',
   'src/review-shots.mjs',
   'src/map-ui.mjs',

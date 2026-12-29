@@ -97,6 +97,19 @@ function client(
     }
   }
   async function api(action, params = {}) {
+    if (
+      groupDirty &&
+      ![
+        'applyGroups',
+        'history',
+        'evidence',
+        'source',
+        'timeline',
+        'picture',
+        'state',
+      ].includes(action)
+    )
+      throw Error('먼저 상세 요구사항 선택을 저장하세요.')
     if (action === 'save' && !request.checkValidity())
       throw Error(request.validationMessage)
     if (
@@ -111,6 +124,7 @@ function client(
         'candidate',
         'selection',
         'decision',
+        'applyGroups',
         'applyDrafts',
         'propose',
         'exportReport',
@@ -447,21 +461,48 @@ function client(
     }
     box.replaceChildren()
     const items = (await api('history')).filter((x) =>
-      ['saved', 'original'].includes(x.type),
+      ['saved', 'original', 'breakdown', 'choices'].includes(x.type),
     )
     if (!items.length) el('small', '저장된 변경 이력이 없습니다.', box)
     const seen = new Set()
     for (const item of items) {
-      if (seen.has(item.brief)) continue
-      seen.add(item.brief)
+      if (!item.groups && seen.has(item.brief)) continue
+      if (!item.groups) seen.add(item.brief)
       const details = el('details', '', box)
       el(
         'summary',
         new Date(item.at).toLocaleString() +
           ' · ' +
-          (item.type === 'saved' ? '저장한 내용' : '변경 전 원문'),
+          {
+            breakdown: 'AI 제안',
+            choices: '상세 조건 선택',
+            saved: '저장한 내용',
+            original: '변경 전 원문',
+          }[item.type],
         details,
       )
+      for (const g of item.groups || []) {
+        el('h4', g.title, details)
+        const source = item.sources?.find((s) => s.id === g.source)
+        el(
+          'small',
+          '출처 · ' + (source ? source.source + ' · ' + source.text : g.source),
+          details,
+        )
+        for (const i of g.items)
+          el(
+            'p',
+            (item.type === 'choices'
+              ? i.selected
+                ? '채택 · '
+                : '제외 · '
+              : '') +
+              i.statement +
+              ' → ' +
+              i.expected,
+            details,
+          )
+      }
       for (const ref of item.plans || []) {
         if (!ref.digest) continue
         const name = ref.name
@@ -540,6 +581,7 @@ function client(
   text.onscroll = () => ($('lines').scrollTop = text.scrollTop)
   text.oninput = () => {
     dirty = true
+    $('groupRows').inert = true
     $('next').hidden = false
     $('next').textContent =
       data.nodes.filter((p) => p.qa).length > 1
@@ -550,12 +592,13 @@ function client(
     status('저장되지 않은 변경 사항 · 설정값은 검증 후 갱신됩니다.')
   }
   window.onbeforeunload = (e) => {
-    if (dirty) {
+    if (dirty || groupDirty) {
       e.preventDefault()
       e.returnValue = true
     }
   }
-  const discard = () => !dirty || confirm('저장하지 않은 수정 내용을 버릴까요?')
+  const discard = () =>
+    !(dirty || groupDirty) || confirm('저장하지 않은 수정 내용을 버릴까요?')
   function form(settings) {
     $('form').replaceChildren()
     for (const [key, title, list] of [
@@ -787,6 +830,7 @@ function client(
     text.value = n.text
     pending.clear()
     dirty = false
+    groupDirty = false
     numbers()
     $('file').textContent = n.file
     $('qaFile').textContent = n.qa
@@ -840,6 +884,7 @@ function client(
     if (pages.length) meter($('progressBar'), done, pages.length)
     $('atlas').hidden = !n.qa
     if (!$('atlas').hidden) atlas.update(data.scene, n.id)
+    drawGroups(changed)
     drawRegister(data, n, changed)
     $('headline').textContent = {
       ready: '구현 준비 완료',
@@ -947,6 +992,159 @@ function client(
     )
       await render(await api('start', { execute: true }))
   }
+  let groupDirty = false
+  function drawGroups(changed) {
+    const panel = $('breakdown')
+    $('extract').hidden = !n.qa
+    panel.hidden = !n.qa || !n.checklist.length
+    if (changed) panel.open = !!n.proposal
+    if (panel.hidden) return
+    bind('cancelGroups', async () => {
+      groupDirty = false
+      $('editing').disabled = data.flow.phase === 'running'
+      drawGroups(false)
+      status('저장한 선택으로 돌아왔습니다.')
+    })
+    const groups = structuredClone(n.checklist)
+    const box = $('groupRows')
+    box.inert = false
+    box.replaceChildren()
+    const total = groups.flatMap((g) => g.items)
+    const update = () => {
+      const count = total.filter((i) => i.selected).length
+      $('checklistTitle').textContent =
+        '상세 요구사항 · ' +
+        groups.length +
+        '개 주제  /  ' +
+        count +
+        '개 선택 · 전체 ' +
+        total.length +
+        '개' +
+        (n.proposal ? '  ·  AI 제안' : '')
+      $('applyGroups').textContent = '선택 저장 · ' + count + '개'
+    }
+    const edit = () => {
+      groupDirty = true
+      $('editing').disabled = true
+      update()
+      status('선택을 저장하면 구현과 QA에 반영됩니다.')
+    }
+    for (const g of groups) {
+      const group = el('article', '', box)
+      const heading = el('div', '', group)
+      const all = el('input', '', heading)
+      all.type = 'checkbox'
+      all.setAttribute('aria-label', g.title + ' 전체 선택')
+      const title = el('input', '', heading)
+      title.setAttribute('aria-label', '큰 요구사항')
+      title.value = g.title
+      title.maxLength = 150
+      title.oninput = () => {
+        g.title = title.value
+        edit()
+      }
+      const tally = el('b', '', heading)
+      const source = n.sources.find((s) => s.id === g.source)
+      const origin = source
+        ? source.origin === 'design'
+          ? '시안 · ' +
+            source.source
+              .split('/')
+              .pop()
+              .replace(/^[a-f0-9]{8}-/, '')
+          : source.origin === 'plan'
+            ? source.source
+                .split('/')
+                .pop()
+                .replace(/^[a-f0-9]{8}-/, '') +
+              ' · ' +
+              source.text
+            : source.text
+        : g.source + ' · 원본 연결 확인 필요'
+      el('small', '출처　' + origin, group)
+      const checks = []
+      const refresh = () => {
+        const count = g.items.filter((i) => i.selected).length
+        all.indeterminate = count > 0 && count < g.items.length
+        all.checked = count === g.items.length
+        tally.textContent = count + ' / ' + g.items.length
+      }
+      all.onchange = () => {
+        checks.forEach(
+          (c, i) => (g.items[i].selected = c.checked = all.checked),
+        )
+        refresh()
+        edit()
+      }
+      for (const item of g.items) {
+        const row = el('div', '', group)
+        row.className = 'condition'
+        const check = el('input', '', row)
+        check.type = 'checkbox'
+        check.checked = item.selected
+        check.setAttribute('aria-label', item.statement + ' 채택')
+        checks.push(check)
+        check.onchange = () => {
+          item.selected = check.checked
+          refresh()
+          edit()
+        }
+        const fields = el('div', '', row)
+        for (const [key, name] of [
+          ['statement', '요구사항'],
+          ['expected', '완료 조건'],
+        ]) {
+          const label = el('label', name, fields)
+          const input = el('input', '', label)
+          input.value = item[key]
+          input.maxLength = 500
+          input.oninput = () => {
+            item[key] = input.value
+            edit()
+          }
+        }
+      }
+      refresh()
+    }
+    update()
+    bind('applyGroups', async () => {
+      const count = total.filter((i) => i.selected).length
+      await render(
+        await api('applyGroups', { key: n.proposal?.key || '', groups }),
+      )
+      status(
+        '상세 조건 ' +
+          count +
+          '개를 반영하고 선택 기록을 남겼습니다. 검증은 별도로 실행하세요.',
+      )
+    })
+  }
+  bind('extract', async () => {
+    if (groupDirty) throw Error('먼저 상세 요구사항 선택을 저장하세요.')
+    if (
+      !confirm(
+        '원본을 저장한 후 ' +
+          n.settings.agent +
+          '에 프로젝트 명세와 연결된 자료를 전송합니다. ' +
+          (n.settings.agent === 'codex' ? '' : '이미지는 분석하지 않습니다. ') +
+          '비용이 발생할 수 있습니다. 상세 요구사항을 뽑을까요?',
+      )
+    )
+      return
+    if (dirty) await render(await api('save', { text: text.value }))
+    status('AI가 원본에서 요구사항과 완료 조건을 정리하고 있습니다…')
+    $('editing').disabled = true
+    try {
+      await render(await api('breakdown', { execute: true }))
+      $('breakdown').open = true
+      $('breakdown').scrollIntoView({ block: 'start' })
+      status(
+        'AI 제안을 기록했습니다. 조건을 검토하고 반영할 항목을 선택하세요.',
+      )
+    } finally {
+      $('editing').disabled = data.flow.phase === 'running'
+    }
+  })
   bind('saveOrganize', async () => {
     if (dirty) await render(await api('save', { text: text.value }))
     $('intake').open = true
@@ -1076,7 +1274,10 @@ function client(
       $('brief').open = false
       reveal('qaTitle')
     }
-    status(result.question || '구현 반영 · 변경 내용을 검토하세요.', !!result.question)
+    status(
+      result.question || '구현 반영 · 변경 내용을 검토하세요.',
+      !!result.question,
+    )
   })
   bind('browserOpen', async () => {
     const tab = window.open('about:blank', '_blank')
@@ -1363,7 +1564,8 @@ function client(
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 's') {
       e.preventDefault()
-      if (dirty) $('save').click()
+      if (groupDirty) $('applyGroups').click()
+      else if (dirty) $('save').click()
     }
   })
   task(async () => {
@@ -1399,9 +1601,9 @@ export function html(nonce, compose = false, root) {
 <small>이미지 전달은 Codex에서 지원합니다. 기획서 자동 분석은 MD, TXT, CSV, JSON을 사용하세요.</small>
 </div></section>
 <aside id="inspector"><h2>적용 설정</h2><div id="form" class="inspector"></div><div id="limits"></div><h2>실행 기록</h2><div id="history"></div></aside>
-<div class="row actions"><button id="saveOrganize">저장하고 정리</button><button id="check">검증</button><button id="save">저장</button><button class="primary" id="run" hidden>이 페이지 구현·검증</button></div></fieldset></details>
+<div class="row actions"><button id="extract">AI로 상세 요구사항 뽑기</button><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><button class="primary" id="run" hidden>이 페이지 구현·검증</button></div></fieldset></details>
 <style>
-${registerStyle}</style><details id="intake" hidden><summary>요구사항 정리</summary><div id="drafts"></div></details><details id="requirementsProgress" hidden><summary>요구사항 검증</summary><div id="requirementsList"></div><button id="verifyPage">페이지 전체 검증만 실행</button></details>
+${registerStyle}</style><details id="breakdown" hidden><summary id="checklistTitle">상세 요구사항</summary><p>체크한 조건을 원본 요구사항에 추가합니다. 체크는 검증 통과를 뜻하지 않습니다.</p><div id="groupRows"></div><div class="row"><button id="cancelGroups">편집 취소</button><button id="applyGroups" class="primary">선택 저장</button></div></details><details id="intake" hidden><summary>요구사항 정리</summary><div id="drafts"></div></details><details id="requirementsProgress" hidden><summary>요구사항 검증</summary><div id="requirementsList"></div><button id="verifyPage">페이지 전체 검증만 실행</button></details>
 <h2 class="phaseTitle" id="qaTitle" hidden></h2><section id="qa" hidden>
 <details id="qaTools"><summary id="qaTab">검수 도구</summary><div class="row viewTools"><button id="solo" class="active">결과</button><button id="side">나란히</button><button id="overlay">겹쳐 보기</button><button id="capture" class="primary">캡처</button></div><div class="row tools"><b>디자인</b><select id="design" aria-label="디자인"></select><button id="captureAll" hidden>전체 캡처</button><small id="designHint">디자인이 없으면 요구사항에 첨부하세요.</small><label id="opacity" hidden>실제 화면 비율 <input id="alpha" aria-label="투명도" type="range" value="50"><span id="value">50%</span></label></div>
 <div class="recordBar"><label><input type="checkbox" role="switch" id="recordFeatures" aria-describedby="recordHint"> 기능별 캡처</label><small id="recordHint"></small></div>

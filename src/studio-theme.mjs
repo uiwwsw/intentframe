@@ -237,4 +237,22 @@ input::file-selector-button{font:inherit;background:#eff3fc;border:0;border-radi
 #editing{padding:12px}
 #linked>div{flex-wrap:wrap}
 }
+#brief .actions{flex-wrap:wrap}
+#extract{background:#eef3ff;color:#244bc7;border-color:#c9d7ff;margin-right:auto}
+#breakdown[open]{padding-bottom:16px}
+#breakdown>p,#groupRows,#breakdown>.row{margin:10px 16px}
+#breakdown>p{font-size:13px;color:var(--muted)}
+#breakdown>.row{justify-content:flex-end}
+#groupRows article{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px}
+#groupRows article>div{display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:9px;padding:10px 14px;background:#f3f6fe}
+#groupRows article>small{display:block;padding:0 15px 12px 43px;background:#f3f6fe;overflow-wrap:anywhere}
+#groupRows input[type=checkbox]{width:17px;height:17px;margin:0;cursor:pointer}
+#groupRows article>div:first-child input:not([type]){font-weight:700;font-size:16px;background:transparent;padding:3px;border-color:transparent}
+#groupRows article>div:first-child input:hover{border-color:#bdd0f9}
+#groupRows article>div.condition{background:white;border-top:1px solid var(--line);grid-template-columns:20px minmax(0,1fr)}
+#groupRows .condition:has(:checked){border-left:3px solid #4168e1;padding-left:11px}
+#groupRows label{display:grid;grid-template-columns:60px minmax(0,1fr);color:var(--muted);font-size:12px;gap:4px;align-items:center}
+#groupRows label+label{margin-top:5px}
+#groupRows label input{width:100%;padding:6px 9px}
+@media(max-width:640px){#groupRows label{grid-template-columns:1fr}#groupRows{margin:8px}}
 `

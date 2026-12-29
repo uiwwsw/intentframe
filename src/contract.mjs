@@ -74,6 +74,7 @@ export function freeze(root, id, key, items, tests, goal) {
   return { ...plan, tests }
 }
 
+import { readGroups, sourcesFor } from './breakdown.mjs'
 import { applyIntake, draftsFor } from './intake.mjs'
 import { reconcile } from './identity.mjs'
 import { event } from './history.mjs'
@@ -89,7 +90,30 @@ export function contractInput(root, project, node, remember = false) {
     loadJSON(root, registry) ?? loadJSON(root, fileFor(node.id, 'requirements'))
   const before = prior?.items || []
   const raw = collectRequirements(root, project, node)
-  const all = reconcile(before, applyIntake(node.text, raw))
+  const definitions = applyIntake(node.text, raw)
+  const sources = sourcesFor(definitions, node.settings?.agent)
+  const parents = new Map(
+    definitions.filter((i) => i.use !== 'reference').map((i) => [i.id, i]),
+  )
+  for (const group of readGroups(node.text)) {
+    const parent = parents.get(group.source)
+    if (!parent) continue
+    for (const item of group.items) {
+      const source = parent.source + ' · ' + group.source
+      definitions.push({
+        id:
+          'REQ-' +
+          hash(JSON.stringify([node.id, source, item.statement])).slice(0, 12),
+        source,
+        text: item.statement,
+        expected: item.expected,
+        origin: 'detail',
+        group: group.title,
+        parent: group.source,
+      })
+    }
+  }
+  const all = reconcile(before, definitions)
   const items = all.filter((i) => i.use !== 'reference')
   if (remember && JSON.stringify(all) !== JSON.stringify(before)) {
     const changes = []
@@ -120,7 +144,7 @@ export function contractInput(root, project, node, remember = false) {
       ...node.resources.map((r) => r.file || r.url),
     ]),
   )
-  return { items, key, drafts: draftsFor(raw, all) }
+  return { items, key, sources, drafts: draftsFor(raw, all) }
 }
 
 export async function prepareContract(

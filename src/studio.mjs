@@ -32,6 +32,13 @@ import { setAgent, setGoal, patch, readDocument } from './config.mjs'
 import { progress, saveQA, capture, preview } from './qa.mjs'
 import { usage, runAgent } from './agent.mjs'
 import { archive, brief, event, history, evidence } from './history.mjs'
+import {
+  instruction as breakdownInstruction,
+  checklist,
+  applyChoices,
+  proposedGroups,
+  readGroups,
+} from './breakdown.mjs'
 import { workflow, execute } from './flow.mjs'
 import { draftPage } from './reverse.mjs'
 import { setupPlan, setup, welcome } from './projects.mjs'
@@ -164,6 +171,8 @@ export function state(root, remember = false) {
         policyKey(pageState),
         saved?.stamp === stamp(pageState) && saved.key === input.key,
       )
+      pageState.checklist = checklist(text, pageState.proposal?.groups)
+      pageState.sources = input.sources
     }
     return pageState
   })
@@ -714,6 +723,49 @@ export function studio(root, port, compose = false) {
       }
       if (b.action === 'exportReport')
         return send({ text: markdown(current.nodes) })
+      let choices
+      if (b.action === 'breakdown' && n.qa) {
+        if (b.execute !== true) throw Error('AI 실행 동의가 필요합니다.')
+        const data = n.sources
+        if (!data.length)
+          throw Error(
+            '글이나 텍스트 기획서를 추가하세요. 시안과 요청 이미지는 Codex에서 PNG, JPEG, WebP로 분석할 수 있습니다.',
+          )
+        const spec = contractInput(root, current.nodes[0], n).key
+        await flow.exclusive(n.id, async () => {
+          const result = await execute(
+            root,
+            n.id,
+            current.revision,
+            undefined,
+            { role: 'plan', data, instruction: breakdownInstruction },
+          )
+          if (result.problem) throw Error(result.problem)
+          const groups = proposedGroups(result.items, data)
+          event(root, n.id, {
+            type: 'breakdown',
+            version: n.qa.key,
+            spec,
+            groups,
+            sources: data,
+            ...brief(root, current.nodes[0], n),
+            revision: current.revision,
+          })
+        })
+        return send(flow.snapshot())
+      }
+      if (b.action === 'applyGroups' && n.qa) {
+        b.text = applyChoices(n, b.key, b.groups)
+        choices = {
+          type: 'choices',
+          proposal: b.key,
+          groups: b.groups,
+          sources: n.sources,
+          version: n.qa.key,
+          revision: current.revision,
+        }
+        b.action = 'save'
+      }
       if (b.action === 'applyDrafts' && n.qa) {
         b.text = saveIntake(n.text, n.drafts, b.edits)
         b.action = 'save'
@@ -867,6 +919,7 @@ export function studio(root, port, compose = false) {
             errors: current.errors,
             changed: text !== n.text,
           })
+        if (n.qa) readGroups(text)
         const dest = safe(root, n.file)
         const tmp = dest + '.' + randomBytes(8).toString('hex')
         writeFileSync(tmp, text, { flag: 'wx' })
@@ -877,6 +930,8 @@ export function studio(root, port, compose = false) {
             revision: current.revision,
           })
         renameSync(tmp, dest)
+        if (choices)
+          event(root, n.id, { ...choices, ...brief(root, current.nodes[0], n) })
         if (text !== n.text) {
           if (n.id === 'project' && b.goal?.agent)
             acceptAgentChoice(root, n.text, text, b.goal.agent)

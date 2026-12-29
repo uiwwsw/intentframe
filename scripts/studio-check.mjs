@@ -409,7 +409,10 @@ try {
   process.env.PATH = mock
   await page.goto(await launch('dev'))
   page.on('dialog', (d) => d.accept())
-  await page.locator('#next').filter({hasText:/전체 구현|구현하기/}).click()
+  await page
+    .locator('#next')
+    .filter({ hasText: /전체 구현|구현하기/ })
+    .click()
   await page.getByText('일시정지', { exact: true }).click()
   await page.getByText('이어서 구현', { exact: true }).waitFor()
   cli.kill()
@@ -743,7 +746,10 @@ try {
     const p=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
     if(p.role==='implement'&&(!p.scope||p.verification.items.length!==1||p.verification.items[0].id!=='${first.id}'))process.exit(7)
     if(p.role==='review'&&p.verification.some(i=>i.id==='${first.id}')&&!p.capturedEvidence.some(e=>e.item==='${first.id}'))process.exit(8)
-    const data=p.role==='implement'?{files:p.files}:{items:p.verification.map(i=>({id:i.id,status:'pass',reason:'ok',statement:'잔여 좌석을 표시한다.',expected:'구매 전 좌석 수 표시'}))}
+    const grouped=p.role==='plan'&&p.task.startsWith('Group requirements')
+    const source=grouped&&p.verification.find(i=>i.origin==='image')
+    if(grouped&&!p.imageSources.some(s=>s.role==='requirement'&&s.file===source.source))process.exit(9)
+    const data=grouped?{items:[{source:source.id,title:'좌석 선택',items:[{statement:'다음 단계 표시',expected:'좌석 수를 볼 수 있다'},{statement:'선택 수량 표시',expected:'수량을 볼 수 있다'}]}]}:p.role==='implement'?{files:p.files}:{items:p.verification.map(i=>({id:i.id,status:'pass',reason:'ok',statement:'잔여 좌석을 표시한다.',expected:'구매 전 좌석 수 표시'}))}
     console.log(JSON.stringify({item:{type:'agent_message',text:JSON.stringify(data)}}))
     `,
       { mode: 0o755 },
@@ -823,13 +829,11 @@ try {
       ),
     )
     await page.locator('#editPage').click()
-    await page
-      .locator('#requestImages')
-      .setInputFiles({
-        name: '요청 원본.png',
-        mimeType: 'image/png',
-        buffer: png,
-      })
+    await page.locator('#requestImages').setInputFiles({
+      name: '요청 원본.png',
+      mimeType: 'image/png',
+      buffer: png,
+    })
     await page.locator('#linked').getByText('요청_원본.png').waitFor()
     await page.locator('#save').click()
     await page.locator('#message').filter({ hasText: '저장 완료' }).waitFor()
@@ -878,13 +882,11 @@ try {
       () => document.querySelector('#sourceBody img')?.naturalWidth > 0,
     )
     await page.locator('#closeSource').click()
-    await page
-      .locator('#newPlan')
-      .setInputFiles({
-        name: '구매 요청.png',
-        mimeType: 'image/png',
-        buffer: Buffer.concat([png, Buffer.from('fixture')]),
-      })
+    await page.locator('#newPlan').setInputFiles({
+      name: '구매 요청.png',
+      mimeType: 'image/png',
+      buffer: Buffer.concat([png, Buffer.from('fixture')]),
+    })
     await page.locator('#organize').click()
     await page
       .locator('#feedbackStatus')
@@ -894,6 +896,49 @@ try {
       scoped('requirements').filter((r) => r.origin === 'image').length,
       2,
     )
+    await page.locator('#editPage').click()
+    await page.locator('#extract').click()
+    await page.locator('#groupRows .condition').first().waitFor()
+    assert.equal(
+      scoped('requirements').filter((i) => i.origin === 'detail').length,
+      0,
+    )
+    await page.reload()
+    const conditions = page.locator('#groupRows .condition')
+    await conditions.first().waitFor()
+    assert.equal(await conditions.count(), 2)
+    await page
+      .locator('#groupRows article>div:first-child input[type=checkbox]')
+      .check()
+    await conditions.last().locator('input[type=checkbox]').uncheck()
+    await conditions
+      .first()
+      .locator('label input')
+      .last()
+      .fill('Show Next Steps → Next Steps')
+    await page.locator('#applyGroups').click()
+    await page.locator('#message').filter({ hasText: '선택 기록' }).waitFor()
+    const details = scoped('requirements').filter((i) => i.origin === 'detail')
+    assert.equal(details.length, 1)
+    assert.equal(details[0].expected, 'Show Next Steps → Next Steps')
+    assert.notEqual(details[0].status, 'pass')
+    const doc = readFileSync(join(sample, 'routes/page.md'), 'utf8')
+    assert.ok(doc.includes('좌석 선택') && !doc.includes('선택 수량 표시'))
+    await page.locator('#editPage').click()
+    await page.locator('#versions').click()
+    await page
+      .locator('#savedBriefs')
+      .getByText('제외 · 선택 수량 표시', { exact: false })
+      .waitFor({ state: 'attached' })
+    const verified = scoped('verify', details[0].id)
+    assert.equal(verified.items.length, 1)
+    assert.equal(verified.items[0].status, 'pass')
+    const report = execFileSync(
+      process.execPath,
+      ['.intentframe/bin/intent.mjs', 'report', '--markdown'],
+      { cwd: sample, encoding: 'utf8' },
+    )
+    assert.match(report, /#### 좌석 선택\s+- \[x\] 다음 단계 표시/)
   } finally {
     scopedStudio.close()
   }
