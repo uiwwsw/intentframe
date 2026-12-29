@@ -1,4 +1,3 @@
-import { Worker, parentPort, workerData } from 'node:worker_threads'
 import {
   readFileSync,
   existsSync,
@@ -11,34 +10,24 @@ import { randomUUID } from 'node:crypto'
 import { safe } from './guard.mjs'
 import { runAgent, requestFor } from './agent.mjs'
 
-// Agent execution blocks its own thread only. The HTTP server stays responsive.
-if (workerData?.intentFlow && parentPort) {
+// CLI I/O is asynchronous. Keep cancellation and process cleanup in the
+// calling process, including when this is a direct terminal invocation.
+export async function execute(root, id, revision, feedback, task) {
   try {
-    const { root, id, revision, feedback, task } = workerData
-    const result = runAgent(root, id, {
+    const result = await runAgent(root, id, {
       execute: true,
       revision,
       feedback,
       task,
     })
-    parentPort.postMessage({
+    return {
       problem: result.question,
       items: result.items,
       revision: result.revision,
-    })
+    }
   } catch (e) {
-    parentPort.postMessage({ problem: e.message })
+    return { problem: e.message, failure: e.failure }
   }
-}
-export function execute(root, id, revision, feedback, task) {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL(import.meta.url), {
-      workerData: { intentFlow: true, root, id, revision, feedback, task },
-    })
-    worker.once('message', resolve)
-    worker.once('error', reject)
-    worker.once('exit', () => reject(Error('실행이 중단되었습니다.')))
-  })
 }
 
 export function workflow(root, read, run = execute) {

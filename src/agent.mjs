@@ -1,3 +1,4 @@
+import { trackCli } from './cli-runtime.mjs'
 import { randomUUID } from 'node:crypto'
 import { requestImage } from './request-image.mjs'
 import { tmpdir } from 'node:os'
@@ -69,7 +70,7 @@ export function requestFor(node, history, now = new Date()) {
   }
 }
 // Only the host writes proposed files. No model-selected command or destination is executed.
-export function runAgent(
+export async function runAgent(
   root,
   id,
   {
@@ -308,30 +309,41 @@ export function runAgent(
     })
     try {
       let result
-      do {
-        receipt.attempts = (receipt.attempts ?? 0) + 1
-        result = invoke(request.agent, args, {
-          cwd,
-          input: prompt,
-          env: cliEnv(root, request.agent),
-          shell: false,
-          killSignal: 'SIGKILL',
-          encoding: 'utf8',
-          timeout: 180000,
-          maxBuffer: 8 * 1024 * 1024,
-        })
-      } while (
-        result.error?.code === 'EAGAIN' &&
-        !feedback &&
-        receipt.attempts <= node.settings.retry
-      )
+      const minutes = node.settings.cliTimeoutMinutes ?? 0
+      receipt.cliTimeoutMinutes = minutes
+      const runtime = trackCli(root, id, request.agent, minutes)
+      try {
+        do {
+          receipt.attempts = (receipt.attempts ?? 0) + 1
+          result = await invoke(request.agent, args, {
+            cwd,
+            input: prompt,
+            env: cliEnv(root, request.agent),
+            shell: false,
+            signal: runtime.signal,
+            onActivity: runtime.onActivity,
+            encoding: 'utf8',
+            timeout: minutes * 60_000,
+            maxBuffer: 8 * 1024 * 1024,
+          })
+        } while (
+          result.error?.code === 'EAGAIN' &&
+          !feedback &&
+          receipt.attempts <= node.settings.retry
+        )
+      } finally {
+        if (runtime.finish()) result = { error: { code: 'ABORT_ERR' } }
+      }
       function fail() {
         const info = cliFailure({ ...result, status: result.status || 1 })
         receipt.failure = info.code
         if (info.code === 'missing') receipt.cost = 0
         const login = info.code === 'auth' ? agents[request.agent].login : ''
-        throw Error(
-          request.agent + ' · ' + info.message + (login ? ' · ' + login : ''),
+        throw Object.assign(
+          Error(
+            request.agent + ' · ' + info.message + (login ? ' · ' + login : ''),
+          ),
+          { failure: info.code },
         )
       }
       if (result.error || result.status !== 0) fail()
@@ -415,6 +427,7 @@ export function runAgent(
       receipt.applied = true
       return receipt
     } finally {
+      receipt.durationMs = Math.max(0, Date.now() - Date.parse(receipt.at))
       appendFileSync(safe(root, ledger), JSON.stringify(receipt) + '\n')
       event(root, id, {
         type: 'execution',

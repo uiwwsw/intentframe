@@ -120,6 +120,7 @@ export async function assess(plan, records, settings, ask, firstRun) {
     try {
       reviews = await ask({ role: 'review', instruction, screens, data: items })
     } catch (e) {
+      if (['cancelled', 'timeout', 'interrupted'].includes(e.failure)) throw e
       error = e.message
     }
     for (const item of items) {

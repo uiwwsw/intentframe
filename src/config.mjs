@@ -26,6 +26,7 @@ const permissions = ['deny', 'ask', 'allow']
 const page = {
   loading: choice('auto', 'skeleton', 'spinner', 'previous'),
   retry: integer(0, 10),
+  cliTimeoutMinutes: integer(0, 10080),
   model: name,
   reasoning: choice('minimal', 'low', 'medium', 'high', 'xhigh'),
   strategy: choice('economy', 'balanced', 'quality', 'custom'),
@@ -116,6 +117,7 @@ export const defaults = {
   reasoning: 'medium',
   strategy: 'balanced',
   retry: 2,
+  cliTimeoutMinutes: 0,
   mode: 'auto',
   reviewer: 'auto',
   requirementsMode: 'auto',

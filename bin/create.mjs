@@ -179,6 +179,8 @@ for (const file of [
   'src/server.mjs',
   'src/agent.mjs',
   'src/cli-errors.mjs',
+  'src/cli-runtime.mjs',
+  'src/cli-process.mjs',
   'src/cli-output.mjs',
   'src/local-cli.mjs',
   'src/commands.mjs',

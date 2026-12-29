@@ -12,10 +12,16 @@ export function cliFailure(result) {
     }
   }
 
-  if (code === 'ETIMEDOUT' || signal === 'SIGTERM' || signal === 'SIGKILL') {
+  if (code === 'ABORT_ERR')
+    return { code: 'cancelled', message: '사용자가 CLI 실행을 중단했습니다.' }
+  if (code === 'ENOBUFS')
+    return { code: 'overflow', message: 'CLI 출력이 허용 크기를 초과했습니다.' }
+  if (code === 'ETIMEDOUT') {
     return { code: 'timeout', message: 'CLI 실행이 시간 초과되었습니다.' }
   }
 
+  if (signal)
+    return { code: 'interrupted', message: 'CLI 프로세스가 종료되었습니다.' }
   if (status === 0) return null
   if (
     status === 429 ||

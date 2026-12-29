@@ -33,6 +33,7 @@ import { hash, safe, lockFile } from './guard.mjs'
 import { targetFor } from './targets.mjs'
 import { setAgent, setGoal, patch, readDocument } from './config.mjs'
 import { progress, saveQA, capture, preview } from './qa.mjs'
+import { cliRuntime, stopCli } from './cli-runtime.mjs'
 import { usage, runAgent } from './agent.mjs'
 import { archive, brief, event, history, evidence } from './history.mjs'
 import {
@@ -466,7 +467,9 @@ export async function implement(root, id, revision, feedback, control = {}) {
   const ask = async (task) => {
     const result = await execute(root, id, revision, undefined, task)
     if (result.problem || !Array.isArray(result.items))
-      throw Error(result.problem || '검증 응답 누락')
+      throw Object.assign(Error(result.problem || '검증 응답 누락'), {
+        failure: result.failure,
+      })
     return result.items
   }
   stage('요구사항 분석')
@@ -709,6 +712,11 @@ export function studio(root, port, compose = false) {
       if (b.action === 'doctor') return send(await doctor(root, b.agent))
       if (b.action === 'setup') {
         setup(root, b.signature, b.drafts, b.goal)
+        return send({ ok: true })
+      }
+      if (b.action === 'cliRuntime') return send(cliRuntime(root))
+      if (b.action === 'stopCli') {
+        stopCli(root, b.key)
         return send({ ok: true })
       }
       flow ??= workflow(root, () => state(root, true), implement)
@@ -1094,10 +1102,12 @@ export function studio(root, port, compose = false) {
         }
       }
       if (b.action === 'run') {
-        if (!b.execute) return send(runAgent(root, n.id))
+        if (!b.execute) return send(await runAgent(root, n.id))
         context.busy = true
         try {
-          const result = await implement(root, n.id, current.revision)
+          const result = await flow.exclusive(n.id, () =>
+            implement(root, n.id, current.revision),
+          )
           return send({
             question: result.problem || result.failures?.join(' · '),
           })

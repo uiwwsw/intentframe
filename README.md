@@ -59,6 +59,8 @@ npx intent doctor
 npx intent plan --json
 ```
 
+CLI calls have no time limit by default. Studio shows elapsed time and warns after a minute without new output. A quiet CLI can still be working. Stop the current call with **실행 중단**. The incomplete reply is discarded. Set **CLI 시간 제한(분)** in advanced mode or add `cliTimeoutMinutes = 30` to `intent.md` for a 30-minute limit per call. A page can override this in `page.md`. Set it to `0` to wait without a deadline.
+
 The CLI handles authentication. Studio does not ask for your API key. Running an agent may send source files, requests, attachments and screenshots to its provider and incur charges. Use trusted repositories and keep secrets out of your requests.
 
 ## From a brief to the next release

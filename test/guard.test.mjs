@@ -120,7 +120,7 @@ test('custom adapter runs verification before the build', (t) => {
 
 import { runAgent, usage } from '../src/agent.mjs'
 import { progress, saveQA } from '../src/qa.mjs'
-test('one-line brief is valid and pending until implementation; settings reach provider', (t) => {
+test('one-line brief is valid and pending until implementation; settings reach provider', async (t) => {
   const root = app(t)
   for (const file of [
     'src',
@@ -174,14 +174,14 @@ test('one-line brief is valid and pending until implementation; settings reach p
     }
   }
   const run = () => runAgent(root, 'routes/login', { execute: true, invoke })
-  assert.equal(run().applied, true)
+  assert.equal((await run()).applied, true)
   assert.equal(usage(root)[0].tokens, 140)
   assert.equal(readFileSync(join(root, output), 'utf8'), '<main>Login</main>')
-  assert.throws(run, /Budget exhausted/)
+  await assert.rejects(run, /Budget exhausted/)
   assert.equal(count, 1)
   assert.deepEqual(analyze(root).pending, [])
 })
-test('agent proposal cannot target another route or project config', (t) => {
+test('agent proposal cannot target another route or project config', async (t) => {
   const root = app(t)
   const invoke = () => ({
     status: 0,
@@ -192,7 +192,7 @@ test('agent proposal cannot target another route or project config', (t) => {
       },
     }),
   })
-  assert.throws(
+  await assert.rejects(
     () => runAgent(root, 'routes', { execute: true, invoke }),
     /out-of-scope/,
   )
