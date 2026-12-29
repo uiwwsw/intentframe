@@ -296,6 +296,7 @@ export function runAgent(
       applied: false,
     }
     const context = brief(root, report.nodes[0], node)
+    receipt.brief = context.brief
     const start = event(root, id, {
       type: 'start',
       role,

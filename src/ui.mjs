@@ -1,3 +1,5 @@
+import { diffVersions } from './version-diff.mjs'
+import { drawVersionHistory } from './version-view.mjs'
 import { materialKind, picker, receiveFiles } from './material.mjs'
 import { requirementTree } from './tree-model.mjs'
 import { mountTree } from './tree-ui.mjs'
@@ -31,6 +33,8 @@ function client(
   moveBranch,
   requirementTree,
   mountTree,
+  drawVersionHistory,
+  diffVersions,
   materialKind,
   receiveFiles,
 ) {
@@ -113,6 +117,7 @@ function client(
       ![
         'applyGroups',
         'history',
+        'versions',
         'evidence',
         'source',
         'timeline',
@@ -130,6 +135,7 @@ function client(
         'state',
         'picture',
         'history',
+        'versions',
         'source',
         'timeline',
         'evidence',
@@ -743,6 +749,8 @@ function client(
     api,
     task,
     requirementTree,
+    diffVersions,
+    drawVersionHistory,
     preview,
     toggleMode: () => {
       if (!request.checkValidity()) return request.reportValidity()
@@ -2062,5 +2070,5 @@ ${registerStyle}</style>
 <div id="checksSlot"></div></section></div></div></main>
 <dialog id="sourceDialog"><div class="row"><b id="sourceTitle"></b><a id="sourceDownload">원본 받기</a><button id="closeSource">닫기</button></div><div id="sourceBody"></div></dialog>
 <footer id="footer"><span class="status"></span><span id="message" role="status">불러오는 중…</span><button id="changes" hidden></button><button id="accept" hidden>변경 승인</button></footer>
-<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${moveBranch.toString()},${requirementTree.toString()},${mountTree.toString()},${materialKind.toString()},${receiveFiles.toString()})</script></body></html>`
+<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${moveBranch.toString()},${requirementTree.toString()},${mountTree.toString()},${drawVersionHistory.toString()},${diffVersions.toString()},${materialKind.toString()},${receiveFiles.toString()})</script></body></html>`
 }

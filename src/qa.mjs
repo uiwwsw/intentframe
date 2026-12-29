@@ -40,10 +40,14 @@ export function progress(root, report, node, design = '') {
         inputs.map((f) => [
           f,
           f === node.file
-            ? withOutline(readFileSync(safe(root, f), 'utf8'), {
-                ...node.outline,
-                items: [],
-              })
+            ? withOutline(
+                readFileSync(safe(root, f), 'utf8'),
+                {
+                  ...node.outline,
+                  items: [],
+                },
+                true,
+              )
             : f === 'intent.md'
               ? projectInputs(readFileSync(safe(root, f), 'utf8'))
               : report.lock[f],

@@ -1,3 +1,4 @@
+import { rememberVersion, versionsFor } from './versions.mjs'
 import { planOutline, commitOutline } from './outline-store.mjs'
 import { readOutline } from './outline.mjs'
 import { imageLine, requestImage } from './request-image.mjs'
@@ -178,6 +179,13 @@ export function state(root, remember = false) {
       )
       pageState.checklist = checklist(text, pageState.proposal?.groups)
       pageState.sources = input.sources
+      if (remember)
+        pageState.requirementVersion = rememberVersion(
+          root,
+          pageState,
+          report.nodes[0],
+          report.lock,
+        )
       if (pageState.outlineDraft?.revision !== revision)
         delete pageState.outlineDraft
     }
@@ -604,6 +612,8 @@ export async function implement(root, id, revision, feedback, control = {}) {
     atomic(root, reportFile(fresh), summary)
     event(root, id, {
       type: 'verification',
+      requirementVersion: node.requirementVersion,
+      requirementIdentity: node.requirementIdentity,
       request: feedback?.key,
       summary,
       revision,
@@ -891,6 +901,8 @@ export function studio(root, port, compose = false) {
         b.action = 'save'
         b.text = n.text.trimEnd() + '\nrequirements = ' + line + '\n'
       }
+      if (b.action === 'versions' && n.qa)
+        return send(versionsFor(root, n, current.usage))
       if (b.action === 'history') return send(history(root, n.id))
       if (b.action === 'evidence')
         return send({
@@ -1407,7 +1419,7 @@ export async function submitFeedback(
       }
     }
     if (arrange) {
-      const next = state(root)
+      const next = state(root, true)
       if (next.revision !== revision) throw Error('구체화 전 파일 변경')
       const page = next.nodes.find((p) => p.id === n.id)
       const previous = new Set(n.sources.map((s) => s.id))

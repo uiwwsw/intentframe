@@ -11,6 +11,7 @@ import {
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
+import { versionsFor } from '../src/versions.mjs'
 import { history } from '../src/history.mjs'
 const base = mkdtempSync(join(tmpdir(), 'outline-'))
 const root = join(base, 'site')
@@ -175,6 +176,33 @@ try {
         r.changes.some((c) => c.removed && c.text === '예약 취소'),
     ),
   )
+  const versions = loc('#reqRail')
+  await versions.getByRole('button', { name: '변경 이력' }).click()
+  const selected = versions.getByLabel('볼 버전')
+  const baseline = versions.getByLabel('비교 기준')
+  await selected.waitFor()
+  const latest = Number(await selected.inputValue())
+  assert.equal(Number(await baseline.inputValue()), latest - 1)
+  await versions.locator('.vh-edit').filter({ hasText: '인원 변경' }).waitFor()
+  await versions
+    .locator('.vh-remove')
+    .filter({ hasText: '예약 취소' })
+    .waitFor()
+  await versions
+    .locator('.vh-add')
+    .filter({ hasText: '인원 수 조절' })
+    .waitFor()
+  await baseline.selectOption('1')
+  assert.equal(await baseline.inputValue(), '1')
+  await selected.selectOption(String(latest - 1))
+  await versions
+    .locator('li')
+    .filter({ hasText: '예약 취소' })
+    .first()
+    .waitFor()
+  assert.ok(!read().text.includes('예약 취소'))
+  assert.ok(await versions.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await versions.getByRole('button', { name: '트리', exact: true }).click()
   await loc('#editPage').click()
   await loc('#request').fill(seed + '\n예약 시간 선택')
   await loc('#autoArrange').check()
@@ -243,6 +271,11 @@ try {
   assert.equal(verified.summary.rounds, 2)
   assert.notEqual(verified.firstRecords[0], verified.records[0])
   assert.deepEqual(read().outline.items.slice(0, -1), revised)
+  const versionLog = versionsFor(root, read())
+  const latestRequest = versionLog.at(-1)
+  assert.equal(latestRequest.request, feedback.message)
+  assert.equal(latestRequest.runs[0].key, verified.key)
+  assert.ok(latestRequest.items.some((item) => item.text === '좌석 색상 변경'))
   const accepted = read().outline
   const original = read().text
   await loc('#requestText').fill('좌석 색을 바꿔줘')
@@ -251,6 +284,7 @@ try {
   await loc('#feedbackStatus')
     .filter({ hasText: /수정 후/ })
     .waitFor({ timeout: 45000 })
+  assert.equal(versionsFor(root, read()).length, versionLog.length)
   assert.deepEqual(read().outline, accepted)
   assert.equal(read().text, original)
   const retry = history(root, 'routes')
