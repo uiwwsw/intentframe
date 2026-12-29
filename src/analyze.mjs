@@ -195,7 +195,11 @@ export function analyze(root, config = loadProject(root)) {
     const explicitTitle = fields.title?.length
     const title = single(
       'title',
-      fields.heading?.[0] ?? fields.requirements?.[0]?.slice(0, 65) ?? path,
+      fields.heading?.[0] ??
+        fields.requirements
+          ?.find((s) => !s.startsWith('![요청 이미지]('))
+          ?.slice(0, 65) ??
+        path,
       'Inferred',
     )
     const visibility = single('visibility', 'public')

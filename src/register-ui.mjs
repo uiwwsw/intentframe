@@ -74,6 +74,7 @@ export function registerUI({ $, el, api, task, render, status, discard }) {
         )
       if (!r.item) continue
       const proof = r.item
+      if (proof.review) el('p', 'AI 검수 · ' + proof.review, entry)
       el('p', states[proof.status] + ' · ' + proof.reason, entry)
       for (const t of proof.results || [])
         el(
@@ -96,6 +97,8 @@ export function registerUI({ $, el, api, task, render, status, discard }) {
           image.hidden = false
         })
       }
+      for (const s of proof.reviewImages || [])
+        shot('AI 검수에 사용한 기능 캡처 · ' + (s.variant || '기본'), s.digest)
       for (const s of r.shots) {
         shot('결과 화면 ' + (s.variant || ''), s.actual)
         shot('디자인 비교', s.pair)

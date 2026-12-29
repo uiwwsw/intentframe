@@ -1,3 +1,4 @@
+import { imageLine, requestImage } from './request-image.mjs'
 import { scene, updateLayout } from './scene.mjs'
 import { saveIntake, markdown } from './intake.mjs'
 import { track, decide, timeline } from './tracking.mjs'
@@ -41,6 +42,27 @@ const types = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+}
+function checkedImage(name, content) {
+  if (
+    typeof content !== 'string' ||
+    !content ||
+    !/^[a-z0-9+/]+={0,2}$/i.test(content)
+  )
+    throw Error('이미지 데이터를 확인하세요.')
+  const bytes = Buffer.from(content, 'base64')
+  const type = types[extname(name).toLowerCase()]
+  const valid =
+    type === 'image/png'
+      ? bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
+      : type === 'image/jpeg'
+        ? bytes.subarray(0, 3).toString('hex') === 'ffd8ff'
+        : type === 'image/webp' &&
+          bytes.toString('ascii', 0, 4) === 'RIFF' &&
+          bytes.toString('ascii', 8, 12) === 'WEBP'
+  if (!valid || bytes.length > 20 * 1024 * 1024)
+    throw Error('20MB 이하 PNG, JPG, WebP 이미지를 사용하세요.')
+  return bytes
 }
 const recordingFile = '.intentframe/qa/record-features.json'
 function recording(root, enabled) {
@@ -506,7 +528,9 @@ export async function implement(root, id, revision, feedback, control = {}) {
     const items = await assess(
       contract,
       records,
-      control.verifyOnly ? { ...settings, reviewer: 'off' } : settings,
+      control.verifyOnly && !control.aiReview
+        ? { ...settings, reviewer: 'off' }
+        : settings,
       ask,
     )
     checkContract()
@@ -761,9 +785,26 @@ export function studio(root, port, compose = false) {
         return send({
           content: evidence(root, n.id, b.digest).toString('base64'),
         })
+      if (b.action === 'source') {
+        const file = n.resources.find(
+          (r) =>
+            r.file &&
+            r.file === b.file &&
+            ['plan', 'design', 'references', 'requirements'].includes(r.key),
+        )?.file
+        if (!file) throw Error('이 페이지의 원본 파일을 찾을 수 없습니다.')
+        const path = safe(root, file)
+        if (statSync(path).size > 20 * 1024 * 1024)
+          throw Error('원본 파일은 20MB까지 열 수 있습니다.')
+        return send({
+          type:
+            types[extname(file).toLowerCase()] || 'application/octet-stream',
+          content: readFileSync(path).toString('base64'),
+        })
+      }
       if (b.action === 'attach') {
         if (
-          !['design', 'plan', 'references'].includes(b.kind) ||
+          !['design', 'plan', 'references', 'requirements'].includes(b.kind) ||
           typeof b.name !== 'string' ||
           !b.name ||
           /[/\\\x00-\x1f]/.test(b.name) ||
@@ -772,18 +813,25 @@ export function studio(root, port, compose = false) {
           !/^([A-Za-z0-9+/]*)={0,2}$/.test(b.content)
         )
           throw Error('잘못된 파일입니다.')
-        const bytes = Buffer.from(b.content, 'base64')
+        const bytes =
+          b.kind === 'requirements'
+            ? checkedImage(b.name, b.content)
+            : Buffer.from(b.content, 'base64')
         if (!bytes.length || bytes.length > 20 * 1024 * 1024)
           throw Error('파일은 1바이트 이상 20MB 이하만 가능합니다.')
         const name = b.name.normalize('NFC').replace(/[^@\p{L}\p{N}._-]/gu, '_')
         const ref = './resources/' + randomBytes(4).toString('hex') + '-' + name
+        const line =
+          b.kind === 'requirements'
+            ? imageLine(ref)
+            : (b.kind === 'references' ? 'reference' : b.kind) + ' = ' + ref
         const dest = safe(
           root,
           (dirname(n.file) === '.' ? '' : dirname(n.file) + '/') + ref.slice(2),
         )
         mkdirSync(dirname(dest), { recursive: true })
         writeFileSync(dest, bytes, { flag: 'wx' })
-        return send({ ref })
+        return send({ ref, line })
       }
       if (b.action === 'goal' && n.id === 'project') {
         const text = b.goal ? setGoal(b.text, b.goal) : b.text
@@ -888,13 +936,24 @@ export function studio(root, port, compose = false) {
         try {
           const mode = b.action === 'verifyPage' ? 'verify' : b.mode
           if (
-            !['verify', 'implement', 'fix'].includes(mode) ||
+            !['verify', 'review', 'implement', 'fix'].includes(mode) ||
             (b.action === 'selection' && !Array.isArray(b.ids))
           )
             throw Error('실행 범위를 확인하세요.')
+          if (
+            mode === 'review' &&
+            (n.settings.mode !== 'auto' ||
+              n.settings.reviewer !== 'auto' ||
+              n.settings.visualTest === 'off' ||
+              !n.settings.capture ||
+              n.settings.agent !== 'codex' ||
+              b.ids.length !== 1)
+          )
+            throw Error('Codex 자동 검수와 화면 캡처 설정을 확인하세요.')
           const result = await flow.exclusive(n.id, () =>
             implement(root, n.id, current.revision, undefined, {
-              verifyOnly: mode === 'verify',
+              verifyOnly: mode === 'verify' || mode === 'review',
+              aiReview: mode === 'review',
               fix: mode === 'fix',
               ids: b.action === 'selection' ? b.ids : undefined,
             }),
@@ -1039,8 +1098,17 @@ export async function submitFeedback(
     throw Error('화면이 변경됐습니다.')
   const plans = b.additions ?? []
   if (!Array.isArray(plans) || plans.length > 5)
-    throw Error('추가 기획서는 최대 5개입니다.')
+    throw Error('추가 자료는 최대 5개입니다.')
   for (const file of plans) {
+    if (file?.image === true) {
+      if (
+        typeof file.name !== 'string' ||
+        !/^[- @\p{L}\p{N}_.()]{1,100}\.(png|jpe?g|webp)$/iu.test(file.name)
+      )
+        throw Error('요청 이미지 파일명을 확인하세요.')
+      file.bytes = checkedImage(file.name, file.content)
+      continue
+    }
     if (
       typeof file?.name !== 'string' ||
       !/^[- @\p{L}\p{N}_.()]{1,60}\.(md|markdown|txt|json|csv)$/iu.test(
@@ -1067,7 +1135,12 @@ export async function submitFeedback(
     throw Error('요청 종류를 확인하세요.')
   const additions = plans.map((file) => ({
     name: file.name,
-    digest: archive(root, n.id, Buffer.from(file.text)),
+    digest: archive(
+      root,
+      n.id,
+      file.image === true ? file.bytes : Buffer.from(file.text),
+    ),
+    image: file.image === true || undefined,
   }))
   const request = event(root, n.id, {
     type: 'feedback',
@@ -1102,7 +1175,11 @@ export async function submitFeedback(
     if (b.updateBrief === true) {
       const lines = (
         plans.length &&
-        message === '추가 기획서 반영 · ' + plans.map((a) => a.name).join(', ')
+        message ===
+          (plans.some((f) => f.image === true)
+            ? '첨부 자료 반영 · '
+            : '추가 기획서 반영 · ') +
+            plans.map((a) => a.name).join(', ')
           ? ''
           : message
       )
@@ -1112,10 +1189,16 @@ export async function submitFeedback(
         .filter((line) => !n.text.split(/\r?\n/).includes(line))
       const freshPlans = plans.filter(
         (file, index) =>
-          !plans.slice(0, index).some((p) => p.text === file.text) &&
+          !additions
+            .slice(0, index)
+            .some(
+              (a) =>
+                a.digest === additions[index].digest &&
+                a.image === additions[index].image,
+            ) &&
           !n.resources.some(
             (r) =>
-              r.key === 'plan' &&
+              (file.image === true ? requestImage(r) : r.key === 'plan') &&
               r.file &&
               existsSync(safe(root, r.file)) &&
               hash(readFileSync(safe(root, r.file))) ===
@@ -1136,7 +1219,9 @@ export async function submitFeedback(
         const updated = [
           n.text,
           ...lines,
-          ...refs.map((ref) => 'plan = ' + ref),
+          ...refs.map((ref, i) =>
+            freshPlans[i].image === true ? imageLine(ref) : 'plan = ' + ref,
+          ),
           '',
         ].join(newline)
         const doc = readDocument(updated, n.file, current.nodes[0].settings)
@@ -1147,7 +1232,13 @@ export async function submitFeedback(
         for (const [i, ref] of refs.entries()) {
           const file = safe(root, dirname(n.file) + '/' + ref.slice(2))
           mkdirSync(dirname(file), { recursive: true })
-          writeFileSync(file, freshPlans[i].text, { flag: 'wx' })
+          writeFileSync(
+            file,
+            freshPlans[i].image === true
+              ? freshPlans[i].bytes
+              : freshPlans[i].text,
+            { flag: 'wx' },
+          )
         }
         const tmp = dest + '.' + randomBytes(8).toString('hex')
         writeFileSync(tmp, updated, { flag: 'wx' })

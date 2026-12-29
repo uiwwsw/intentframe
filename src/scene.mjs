@@ -161,6 +161,8 @@ export function scene(root, nodes) {
             expected: i.expected,
             status: i.status,
             reason: i.reason,
+            review: i.review,
+            reviewImages: i.reviewImages,
             approved: i.approved,
             confirmed: i.confirmed,
             implementation: i.implementation,
@@ -183,6 +185,12 @@ export function scene(root, nodes) {
         views,
         pos: valid(pos) ? pos : null,
         ready: n.qa.checks[1].pass,
+        aiReview:
+          n.settings?.agent === 'codex' &&
+          n.settings.mode === 'auto' &&
+          n.settings.reviewer === 'auto' &&
+          n.settings.visualTest !== 'off' &&
+          n.settings.capture,
       }
     })
   const project = nodes[0]

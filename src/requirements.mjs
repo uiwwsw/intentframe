@@ -20,6 +20,27 @@ export function collectRequirements(root, project, node) {
   ;['requirements', 'acceptance', 'scenario'].forEach((field) => {
     if (node.fields && Array.isArray(node.fields[field])) {
       node.fields[field].forEach((text) => {
+        const image =
+          field === 'requirements' &&
+          text.match(/^!\[요청 이미지\]\((\.\/resources\/[^()]+)\)$/)
+        if (image) {
+          const source = image[1].slice(2)
+          const file =
+            node.resources?.find(
+              (r) => r.key === 'requirements' && r.file?.endsWith('/' + source),
+            )?.file || image[1]
+          add(
+            file,
+            '요청 이미지 · ' +
+              file
+                .split('/')
+                .pop()
+                .replace(/^[a-f0-9]{8}-/, ''),
+            'image',
+            true,
+          )
+          return
+        }
         add(
           `${node.file}#${field}`,
           text,

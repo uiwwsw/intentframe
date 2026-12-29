@@ -2,7 +2,7 @@ export const panel = `
 <div class="feedback">
 <div class="row"><h3>무엇을 바꿀까요?</h3><select id="requestKind" aria-label="요청 종류"><option value="">자동 분류</option><option value="qa">QA 수정</option><option value="feature">신규 기능</option><option value="plan">추가 기획</option></select><small id="basis"></small></div>
 <p id="originNote" hidden></p><textarea id="requestText" maxlength="4000" aria-label="수정 요청" placeholder="예: 로그인 버튼을 입력란 아래로 옮겨 주세요."></textarea>
-<div class="row planRow"><label for="newPlan">기획서 추가</label><input id="newPlan" type="file" multiple accept=".md,.markdown,.txt,.csv,.json"><small>글이나 기획서 중 하나만 있어도 됩니다. 최대 5개 · 파일당 64,000자</small><div id="planQueue"></div></div><small id="requestHelp"></small>
+<div class="row planRow"><label for="newPlan">기획서 또는 요청 이미지</label><input id="newPlan" type="file" multiple accept=".md,.markdown,.txt,.csv,.json,.png,.jpg,.jpeg,.webp"><small>최대 5개 · 문서당 64,000자 · 첨부 합계 20MB</small><div id="planQueue"></div></div><small id="requestHelp"></small>
 <div class="row"><button id="location" title="선택한 위치 해제">화면을 눌러 위치 지정</button><button id="organize">요구사항으로 정리</button><button id="note">기록만 남기기</button><button class="primary" id="fix">수정 요청</button></div>
 <p id="feedbackStatus" role="status"></p>
 </div>
@@ -16,6 +16,7 @@ export function evidenceUI({
   render,
   status,
   requestStatus,
+  preview: showSource,
 }) {
   let page, variant, shot, point, scope
   const draft = new Map()
@@ -99,9 +100,25 @@ export function evidenceUI({
   $('requestText').oninput = () => draft.set(scope, $('requestText').value)
   async function submit(execute, intake = false) {
     const files = Array.from($('newPlan').files)
-    if (files.length > 5) throw Error('기획서는 최대 5개까지 첨부하세요.')
+    if (files.length > 5) throw Error('자료는 최대 5개까지 첨부하세요.')
+    if (files.reduce((s, f) => s + f.size, 0) > 20 * 1024 * 1024)
+      throw Error('첨부 합계는 20MB까지입니다.')
     const additions = []
     for (const file of files) {
+      if (/\.(png|jpe?g|webp)$/i.test(file.name)) {
+        const content = await new Promise((ok, fail) => {
+          const reader = new FileReader()
+          reader.onload = () => ok(reader.result.split(',')[1])
+          reader.onerror = () => fail(reader.error)
+          reader.readAsDataURL(file)
+        })
+        additions.push({
+          name: file.name.normalize('NFC'),
+          image: true,
+          content,
+        })
+        continue
+      }
       if (
         file.size > 256000 ||
         !/[.](md|markdown|txt|csv|json)$/i.test(file.name)
@@ -117,16 +134,18 @@ export function evidenceUI({
     const message = $('requestText').value.trim()
       ? $('requestText').value
       : files.length
-        ? '추가 기획서 반영 · ' + additions.map((a) => a.name).join(', ')
+        ? (additions.some((f) => f.image)
+            ? '첨부 자료 반영 · '
+            : '추가 기획서 반영 · ') + additions.map((a) => a.name).join(', ')
         : ''
-    if (!message) throw Error('수정할 내용을 적거나 기획서를 첨부하세요.')
+    if (!message) throw Error('글, 기획서 또는 요청 이미지를 추가하세요.')
     const capture = page.settings.capture !== false
     let captureFailed = false
     if (
       execute &&
       !confirm(
         page.settings.agent +
-          '에 요청, 명세, 기획서와 소스를 전송합니다. Codex에는 디자인과 화면 캡처도 전송합니다. 분석, 구현, 독립 검수와 최대 ' +
+          '에 요청, 명세, 기획서와 소스를 전송합니다. Codex에는 디자인, 요청 이미지와 검증 캡처도 전송합니다. 분석, 구현, 독립 검수와 최대 ' +
           (page.settings.autoRepair ? page.settings.maxRepairAttempts : 0) +
           '회 자동 수정에 비용이 발생할 수 있습니다. 계속할까요?',
       )
@@ -157,7 +176,9 @@ export function evidenceUI({
       const result = await api('feedback', {
         captureFailed,
         originRequest: origins.get(scope)?.key,
-        kind: $('requestKind').value || (files.length ? 'plan' : 'qa'),
+        kind:
+          $('requestKind').value ||
+          (additions.some((f) => !f.image) ? 'plan' : 'qa'),
         message,
         additions,
         intake,
@@ -217,6 +238,14 @@ export function evidenceUI({
     }
     function file(parent, name, digest) {
       button(parent, name, async () => {
+        if (/\.(png|jpe?g|webp)$/i.test(name)) {
+          const ext = name.split('.').pop().toLowerCase()
+          return showSource(
+            name,
+            'image/' + (ext === 'jpg' ? 'jpeg' : ext),
+            await content(digest),
+          )
+        }
         const link = document.createElement('a')
         link.download = name
         link.href =

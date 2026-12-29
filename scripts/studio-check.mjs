@@ -322,6 +322,7 @@ try {
   cli.kill()
   await page.goto(await launch('generate'))
   await page.locator('#attachments').waitFor()
+  await save('request-editor')
   const png = readFileSync(join(root, 'routes/reference.png'))
   await page.locator('#attachments').setInputFiles(
     ['tablet@2x.png', 'small@4x.png'].map((name) => ({
@@ -333,8 +334,7 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('#text').value.includes('small@4x.png'),
   )
-  await page.locator('#kind').selectOption('plan')
-  await page.locator('#attachments').setInputFiles({
+  await page.locator('#plans').setInputFiles({
     name: 'brief.txt',
     mimeType: 'text/plain',
     buffer: Buffer.from('Keep next steps\nShow Next Steps → Next Steps'),
@@ -344,6 +344,12 @@ try {
   )
   await page.locator('#save').click()
   await page.getByText(/저장 완료/).waitFor()
+  await page.locator('#linked button').filter({ hasText: 'brief.txt' }).click()
+  await page
+    .locator('#sourceBody')
+    .getByText(/Keep next steps/)
+    .waitFor()
+  await page.locator('#closeSource').click()
   await page.locator('#qaTab').click()
   assert.equal(await page.getByText('뷰포트').count(), 0)
   await page.locator('#captureAll').click()
@@ -403,7 +409,7 @@ try {
   process.env.PATH = mock
   await page.goto(await launch('dev'))
   page.on('dialog', (d) => d.accept())
-  await page.getByText('구현하기', { exact: true }).click()
+  await page.locator('#next').filter({hasText:/전체 구현|구현하기/}).click()
   await page.getByText('일시정지', { exact: true }).click()
   await page.getByText('이어서 구현', { exact: true }).waitFor()
   cli.kill()
@@ -687,6 +693,7 @@ try {
       readFileSync(join(sample, '.intentframe/qa/map.json')),
     )
     assert.ok(map.positions.routes.x < 0)
+    await atlas.locator('.im-item .im-elements summary').first().click()
     const connection = atlas.locator('.im-item select').first()
     await connection.selectOption({ index: 1 })
     await atlas.getByText('요구사항 연결을 저장했습니다.').waitFor()
@@ -735,6 +742,7 @@ try {
       `#!${process.execPath}
     const p=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
     if(p.role==='implement'&&(!p.scope||p.verification.items.length!==1||p.verification.items[0].id!=='${first.id}'))process.exit(7)
+    if(p.role==='review'&&p.verification.some(i=>i.id==='${first.id}')&&!p.capturedEvidence.some(e=>e.item==='${first.id}'))process.exit(8)
     const data=p.role==='implement'?{files:p.files}:{items:p.verification.map(i=>({id:i.id,status:'pass',reason:'ok',statement:'잔여 좌석을 표시한다.',expected:'구매 전 좌석 수 표시'}))}
     console.log(JSON.stringify({item:{type:'agent_message',text:JSON.stringify(data)}}))
     `,
@@ -750,6 +758,21 @@ try {
       3,
     )
     await page.reload()
+    await page.locator('#showChecks').click()
+    const targeted = atlas
+      .locator('.im-item')
+      .filter({ hasText: first.text })
+      .first()
+    await targeted.getByText('AI 검수', { exact: true }).click()
+    await page
+      .locator('#message')
+      .filter({ hasText: 'AI 검수 기록을 확인하세요.' })
+      .waitFor()
+    await targeted.getByText(/AI 검수 · ok · 기능 캡처/).waitFor()
+    assert.equal(
+      scoped('history', first.id).find((r) => r.item).item.reviewImages.length,
+      1,
+    )
     await page.locator('#requestText').fill('잔여 좌석을 보여줘')
     await page.locator('#newPlan').setInputFiles({
       name: 'plan.md',
@@ -798,6 +821,78 @@ try {
       readFileSync(join(sample, 'routes/page.md'), 'utf8').includes(
         '잔여 좌석을 보여줘',
       ),
+    )
+    await page.locator('#editPage').click()
+    await page
+      .locator('#requestImages')
+      .setInputFiles({
+        name: '요청 원본.png',
+        mimeType: 'image/png',
+        buffer: png,
+      })
+    await page.locator('#linked').getByText('요청_원본.png').waitFor()
+    await page.locator('#save').click()
+    await page.locator('#message').filter({ hasText: '저장 완료' }).waitFor()
+    await page.reload()
+    await page.locator('#editPage').click()
+    await page.locator('#linked').getByText('요청_원본.png').click()
+    await page.waitForFunction(
+      () => document.querySelector('#sourceBody img')?.naturalWidth > 0,
+    )
+    await page.locator('#closeSource').click()
+    await page.locator('#versions').click()
+    await page.locator('#savedBriefs summary').first().click()
+    await page
+      .locator('#savedBriefs details[open] button')
+      .filter({ hasText: '요청_원본.png' })
+      .click()
+    await page.waitForFunction(
+      () => document.querySelector('#sourceBody img')?.naturalWidth > 0,
+    )
+    await page.locator('#closeSource').click()
+    const imageItem = scoped('requirements').find((r) => r.origin === 'image')
+    assert.ok(imageItem.manual)
+    assert.deepEqual(readFileSync(join(sample, imageItem.source)), png)
+    assert.match(
+      readFileSync(join(sample, 'routes/page.md'), 'utf8'),
+      /requirements = !\[요청 이미지\]/,
+    )
+    await page
+      .locator('#newPlan')
+      .setInputFiles({ name: 'QA.png', mimeType: 'image/png', buffer: png })
+    await page.locator('#note').click()
+    await page
+      .locator('#feedbackStatus')
+      .filter({ hasText: '기록했습니다' })
+      .waitFor()
+    const note = records(sample, 'routes').find((r) => r.type === 'feedback')
+    assert.ok(note.before && note.additions[0].image)
+    assert.equal(note.additions[0].name, 'QA.png')
+    await page.locator('#proof > summary').click()
+    await page
+      .locator('#events')
+      .getByRole('button', { name: 'QA.png', exact: true })
+      .first()
+      .click()
+    await page.waitForFunction(
+      () => document.querySelector('#sourceBody img')?.naturalWidth > 0,
+    )
+    await page.locator('#closeSource').click()
+    await page
+      .locator('#newPlan')
+      .setInputFiles({
+        name: '구매 요청.png',
+        mimeType: 'image/png',
+        buffer: Buffer.concat([png, Buffer.from('fixture')]),
+      })
+    await page.locator('#organize').click()
+    await page
+      .locator('#feedbackStatus')
+      .filter({ hasText: '원문을 등록' })
+      .waitFor()
+    assert.equal(
+      scoped('requirements').filter((r) => r.origin === 'image').length,
+      2,
     )
   } finally {
     scopedStudio.close()
