@@ -5,6 +5,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
+import { runCli } from './cli-process.mjs'
 import { spawnSync, execFile } from 'node:child_process'
 import { delimiter, isAbsolute, join, sep } from 'node:path'
 import { homedir } from 'node:os'
@@ -208,12 +209,14 @@ export function invokeLocal(root, id, args, opts) {
     )
   if (id === 'opencode') {
     const version = spawnSync(file, ['--version'], {
-      ...opts,
+      cwd: opts.cwd,
+      env: opts.env,
+      encoding: 'utf8',
       input: '',
       timeout: 5000,
     })
     if (!/^v?1\./.test(version.stdout?.trim() || ''))
       return { status: 1, stderr: 'unknown option: OpenCode version' }
   }
-  return spawnSync(file, args, opts)
+  return runCli(file, args, opts)
 }

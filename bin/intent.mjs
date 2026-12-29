@@ -152,7 +152,7 @@ async function main() {
   }
   if (cmd === 'usage') return console.log(JSON.stringify(usage(root), null, 2))
   if (cmd === 'run') {
-    const result = runAgent(root, target, { execute: v.execute })
+    const result = await runAgent(root, target, { execute: v.execute })
     console.log(JSON.stringify(result, null, 2))
     if (result.issues?.length) process.exitCode = 1
     return

@@ -28,24 +28,30 @@ describe('cliFailure', () => {
       expected: { code: 'timeout', message: 'CLI 실행이 시간 초과되었습니다.' },
     },
     {
-      name: 'SIGTERM signal returns timeout',
+      name: 'SIGTERM without a timer reports interruption',
       result: {
         error: { signal: 'SIGTERM' },
         status: null,
         stderr: '',
         stdout: '',
       },
-      expected: { code: 'timeout', message: 'CLI 실행이 시간 초과되었습니다.' },
+      expected: {
+        code: 'interrupted',
+        message: 'CLI 프로세스가 종료되었습니다.',
+      },
     },
     {
-      name: 'SIGKILL signal returns timeout',
+      name: 'SIGKILL without a timer reports interruption',
       result: {
         error: { signal: 'SIGKILL' },
         status: null,
         stderr: '',
         stdout: '',
       },
-      expected: { code: 'timeout', message: 'CLI 실행이 시간 초과되었습니다.' },
+      expected: {
+        code: 'interrupted',
+        message: 'CLI 프로세스가 종료되었습니다.',
+      },
     },
     {
       name: '401 status returns auth',

@@ -112,7 +112,9 @@ function client(
     }
   }
   async function api(action, params = {}) {
+    const runtimeQuery = action === 'cliRuntime' || action === 'stopCli'
     if (
+      !runtimeQuery &&
       groupDirty &&
       ![
         'applyGroups',
@@ -127,6 +129,7 @@ function client(
     )
       throw Error('먼저 상세 요구사항 선택을 저장하세요.')
     if (
+      !runtimeQuery &&
       outlineDirty &&
       ![
         'saveOutline',
@@ -705,6 +708,7 @@ function client(
       ['loading', '로딩 방식', ['auto', 'skeleton', 'spinner', 'previous']],
 
       ['model', '모델'],
+      ['cliTimeoutMinutes', 'CLI 시간 제한(분)'],
       ['reasoning', '추론 강도', ['minimal', 'low', 'medium', 'high', 'xhigh']],
       ['strategy', '전략', ['economy', 'balanced', 'quality', 'custom']],
     ]) {
@@ -717,9 +721,25 @@ function client(
       if (list)
         for (const opt of new Set([...list, settings[key]]))
           el('option', opt, field)
+      if (key === 'cliTimeoutMinutes') {
+        field.type = 'number'
+        field.id = 'cliTimeoutMinutes'
+        field.min = '0'
+        field.max = '10080'
+        field.required = true
+        field.setAttribute('aria-describedby', 'cliLimitHint')
+        el(
+          'small',
+          '0은 무제한입니다. CLI 호출마다 적용됩니다.',
+          $('form'),
+        ).id = 'cliLimitHint'
+      }
       field.value = settings[key]
       field.onchange = () =>
         task(async () => {
+          if (!field.reportValidity()) return
+          if (key === 'cliTimeoutMinutes')
+            field.value = String(field.valueAsNumber)
           text.value = (
             await api('patch', { key, value: field.value, text: text.value })
           ).text
@@ -1144,7 +1164,18 @@ function client(
           (r.tokens ?? '미확인') +
           ' 토큰 · ' +
           (r.cost === null ? '비용 미확인' : '$' + r.cost) +
-          (r.applied ? ' · 반영' : ' · 미반영'),
+          (Number.isFinite(r.durationMs)
+            ? ' · ' + duration(Math.floor(r.durationMs / 1000))
+            : '') +
+          (r.applied
+            ? ' · 반영'
+            : ' · ' +
+              ({
+                cancelled: '사용자 중단',
+                timeout: '시간 초과',
+                interrupted: '프로세스 종료',
+                overflow: '출력 한도 초과',
+              }[r.failure] || '미반영')),
         $('history'),
       )
     status(
@@ -1585,6 +1616,66 @@ function client(
     await render(await api('verifyPage', { execute: true }))
     status(n.verification?.reason || '검증 결과를 확인하세요.')
   })
+  const runtimeBar = $('cliRuntime')
+  const stopButton = $('stopCli')
+  const duration = (seconds) =>
+    [Math.floor(seconds / 60), seconds % 60]
+      .map((value) => String(value).padStart(2, '0'))
+      .join(':')
+  let activeKey,
+    stopping,
+    polling = false
+  async function refreshRuntime() {
+    if (polling) return
+    polling = true
+    try {
+      const cli = await api('cliRuntime')
+      const completed = activeKey && !cli
+      runtimeBar.hidden = !cli
+      activeKey = cli?.key
+      if (!cli) {
+        if (
+          completed &&
+          !busy &&
+          !dirty &&
+          !groupDirty &&
+          !outlineDirty &&
+          data?.flow.phase !== 'running'
+        )
+          await task(async () => render(await api('state')))
+        return
+      }
+      $('cliName').textContent = cli.agent + ' · ' + cli.id
+      $('cliClock').textContent =
+        duration(cli.elapsed) + (cli.minutes ? ' / ' + cli.minutes + '분' : '')
+      $('cliQuiet').textContent =
+        cli.silent >= 60
+          ? duration(cli.silent) + ' 동안 새 출력 없음 · 응답 대기 중'
+          : '실행 중'
+      stopButton.disabled = stopping === cli.key
+      stopButton.textContent = stopButton.disabled ? '중단 중…' : '실행 중단'
+    } catch {
+      if (!runtimeBar.hidden) $('cliQuiet').textContent = '연결 확인 중'
+    } finally {
+      polling = false
+    }
+  }
+  stopButton.onclick = async () => {
+    if (!activeKey || stopping === activeKey) return
+    stopping = activeKey
+    stopButton.disabled = true
+    try {
+      await api('stopCli', { key: stopping })
+      status('CLI 실행 중단을 요청했습니다.')
+    } catch (e) {
+      status(e.message, true)
+    } finally {
+      stopping = null
+      await refreshRuntime()
+    }
+  }
+  refreshRuntime()
+  setInterval(refreshRuntime, 1000)
   setInterval(() => {
     if (!busy && data?.flow.phase === 'running')
       task(async () => {
@@ -2039,7 +2130,8 @@ function client(
 }
 export function html(nonce, compose = false, root) {
   return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IntentFrame Studio</title><style>${theme}${historyTheme}${studioTheme}${mapCSS}${goalStyle}${treeCSS}#goal[hidden]{display:none}#prototype{color:#82410e;background:#fff2da;padding:12px;border-radius:8px;line-height:1.6}</style><body>
-<header><strong><span aria-hidden="true">[ ]</span>IntentFrame Studio</strong><b id="project"></b><small id="framework"></small><span id="headline" role="status"></span><button class="primary" id="next" hidden></button></header>
+<header><strong><span aria-hidden="true">[ ]</span>IntentFrame Studio</strong><b id="project"></b><small id="framework"></small><span id="headline" role="status"></span><button class="primary" id="next" hidden></button>
+<section id="cliRuntime" hidden aria-label="현재 CLI 실행"><b id="cliName"></b><span id="cliClock" role="timer"></span><span id="cliQuiet" role="status"></span><button type="button" id="stopCli">실행 중단</button></section></header>
 <main>
 <nav><div class="row"><b>페이지</b><button id="add" aria-label="페이지 추가">＋</button></div><div id="tree"></div><section id="reqRail" aria-label="페이지 요구사항" hidden></section>
 <section id="stats"><b id="progressLabel"></b><div id="progressBar"></div><small id="reqTotal" style="display:block"></small><small id="total"></small></section></nav>
