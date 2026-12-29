@@ -4,6 +4,7 @@
 .github/
 .workspace/
 test/
-docs/
+docs/*
+!docs/studio.webp
 site-dist/
 node_modules/
