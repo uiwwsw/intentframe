@@ -164,15 +164,17 @@ export function state(root, remember = false) {
         pageState,
         remember && qa.checks[0].pass,
       )
+      const contract = readContract(root, n.id)
       pageState.drafts = input.drafts
       track(
         root,
         pageState,
         input,
         saved,
-        signature(root, n.id),
+        hash(JSON.stringify(contract ?? null)),
         policyKey(pageState),
         saved?.stamp === stamp(pageState) && saved.key === input.key,
+        contract,
       )
       pageState.checklist = checklist(text, pageState.proposal?.groups)
       pageState.sources = input.sources

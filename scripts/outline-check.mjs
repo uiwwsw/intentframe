@@ -183,6 +183,35 @@ try {
   await loc('#headline[data-phase=qa],#headline[data-phase=done]').waitFor({
     timeout: 45000,
   })
+  await loc('#reqRail').waitFor()
+  const rail = loc('#reqRail')
+  await rail.getByRole('button', { name: '원문', exact: true }).click()
+  await rail.getByText('예약 시간 선택', { exact: false }).first().waitFor()
+  await rail.getByRole('button', { name: '트리', exact: true }).click()
+  const child = rail.locator('.reqSelect').filter({ hasText: '인원 변경' })
+  await child.click()
+  await loc('#reqDetail').getByText('인원 변경', { exact: true }).waitFor()
+  assert.equal(await loc('#reqDetail pre').count(), 0)
+  await loc('#reqDetail').getByText('고급 모드', { exact: true }).click()
+  await loc('#reqDetail')
+    .getByText(/테스트 코드/)
+    .waitFor()
+  await loc('#reqDetail').getByText('기본 모드', { exact: true }).click()
+  await loc('#reqClose').click()
+  const fold = rail.locator('.reqExpand').first()
+  await fold.click()
+  assert.equal(await child.isVisible(), false)
+  await fold.click()
+  await child.waitFor()
+  await loc('#editTree').click()
+  const moved = loc('#outlineEditor article>.branch').nth(1)
+  await moved.locator('.move-up').first().click()
+  assert.equal(
+    await loc('#outlineEditor .branch input').first().inputValue(),
+    '예약 시간 선택',
+  )
+  await loc('#outlineEditor .branch .move-down').first().click()
+  await loc('#cancelOutline').click()
   const revised = read().outline.items
   assert.equal(revised.length, 2)
   assert.deepEqual(revised[0], after.outline.items[0])

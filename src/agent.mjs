@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { requestImage } from './request-image.mjs'
 import { tmpdir } from 'node:os'
 import { targetFor } from './targets.mjs'
@@ -392,9 +393,14 @@ export function runAgent(
       for (const [file, source] of edits) {
         const dest = safe(root, file)
         mkdirSync(dirname(dest), { recursive: true })
-        const temp = join(cwd, hash(file))
+        // Keep replacement atomic even when the CLI sandbox is on another volume.
+        const temp = dest + '.' + randomUUID() + '.part'
         writeFileSync(temp, source, { flag: 'wx' })
-        renameSync(temp, dest)
+        try {
+          renameSync(temp, dest)
+        } finally {
+          rmSync(temp, { force: true })
+        }
       }
       const after = analyze(root)
       const page = after.nodes.find((p) => p.id === id)

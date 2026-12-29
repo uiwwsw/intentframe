@@ -1,4 +1,4 @@
-import { walkOutline } from './outline.mjs'
+import { walkOutline, withOutline } from './outline.mjs'
 import { inspectScreen } from './scene.mjs'
 import { projectInputs } from './config.mjs'
 import { deliveryAssets, inspectDelivery } from './delivery.mjs'
@@ -31,6 +31,25 @@ export function progress(root, report, node, design = '') {
       ...n.resources.map((r) => r.file).filter(Boolean),
     ]),
   ]
+  // Bind reusable checks to code, resources and the brief outside the tree.
+  // The individual statement and expected outcome are checked in track().
+  const context =
+    node.outline &&
+    hash(
+      JSON.stringify(
+        inputs.map((f) => [
+          f,
+          f === node.file
+            ? withOutline(readFileSync(safe(root, f), 'utf8'), {
+                ...node.outline,
+                items: [],
+              })
+            : f === 'intent.md'
+              ? projectInputs(readFileSync(safe(root, f), 'utf8'))
+              : report.lock[f],
+        ]),
+      ),
+    )
   const base = hash(
     JSON.stringify(
       inputs.map((f) => [
@@ -109,6 +128,7 @@ export function progress(root, report, node, design = '') {
   const count = checks.filter((c) => c.pass).length
   return {
     key,
+    context,
     policy,
     checks,
     count,

@@ -1,9 +1,12 @@
 import { materialKind, picker, receiveFiles } from './material.mjs'
-import { drawBranches } from './outline-view.mjs'
+import { requirementTree } from './tree-model.mjs'
+import { mountTree } from './tree-ui.mjs'
+import { drawBranches, moveBranch } from './outline-view.mjs'
 import { mountMap } from './map-ui.mjs'
 import { zoomAt, fit } from './geometry.mjs'
 import { mapInput } from './map-input.mjs'
 import { readFileSync } from 'node:fs'
+const treeCSS = readFileSync(new URL('./tree.css', import.meta.url), 'utf8')
 const mapCSS = readFileSync(new URL('./map.css', import.meta.url), 'utf8')
 import { registerUI, registerStyle } from './register-ui.mjs'
 import { goalFields, goalStyle } from './projects.mjs'
@@ -25,6 +28,9 @@ function client(
   fit,
   mapInput,
   drawBranches,
+  moveBranch,
+  requirementTree,
+  mountTree,
   materialKind,
   receiveFiles,
 ) {
@@ -448,6 +454,7 @@ function client(
   })
   function controls() {
     document.body.classList.toggle('basic', !advanced)
+    drawTree(n, data.scene, advanced, data.flow.phase === 'running')
     $('advanced').textContent = advanced ? '기본 모드' : '고급 모드'
     $('advanced').setAttribute('aria-pressed', String(advanced))
     $('inspector').hidden = !advanced
@@ -730,6 +737,63 @@ function client(
     p.max = total
     p.value = count
   }
+  const drawTree = mountTree({
+    $,
+    el,
+    api,
+    task,
+    requirementTree,
+    preview,
+    toggleMode: () => {
+      if (!request.checkValidity()) return request.reportValidity()
+      advanced = !advanced
+      controls()
+      $('reqDetail').scrollIntoView({ block: 'nearest' })
+    },
+    edit: (raw) => {
+      if (!raw && (dirty || groupDirty))
+        return status('먼저 편집한 요청을 저장하세요.', true)
+      if (raw && outlineDirty)
+        return status('먼저 편집한 구성을 저장하세요.', true)
+      if (!raw && !n.outline && !n.outlineDraft && !outlineDirty) {
+        const entries = n.sources.filter(
+          (s) => s.origin === 'user' && s.text.length <= 500,
+        )
+        const items = entries
+          .slice(0, 100)
+          .map((s) => ({ statement: s.text, expected: '', children: [] }))
+        if (!items.length)
+          items.push({ statement: '', expected: '', children: [] })
+        drawOutline(false, {
+          title: n.fields.title?.[0] || n.id,
+          path: n.fields.path[0],
+          items,
+        })
+      }
+      const panel = $(raw ? 'brief' : 'outline')
+      panel.open = true
+      panel.scrollIntoView({ block: 'start' })
+      panel
+        .querySelector('input[aria-label="요구사항"],textarea:not([hidden])')
+        ?.focus({ preventScroll: true })
+    },
+    requestChange: (item) => {
+      const target = $('qa').hidden ? request : $('requestText')
+      if (target === request) {
+        $('brief').open = true
+        advanced = false
+        controls()
+      }
+      const prefix = '[' + item.text + '] '
+      if (!target.value.endsWith(prefix)) {
+        target.value =
+          (target.value.trimEnd() ? target.value.trimEnd() + '\n' : '') + prefix
+        target.oninput()
+      }
+      target.focus()
+      target.scrollIntoView({ block: 'center' })
+    },
+  })
   const drawRegister = setupRegister({
     $,
     el,
@@ -1110,13 +1174,14 @@ function client(
     choice.hidden = !canArrange
     $('autoArrange').checked =
       preferences.get(n.id) ??
-      (!n.outline &&
-        !multi &&
-        !n.existing &&
-        !n.implemented &&
-        !n.checklist?.length &&
-        n.settings.mode === 'auto' &&
-        data.flow.phase !== 'paused')
+      ((!!n.outline && n.settings.mode === 'auto') ||
+        (!n.outline &&
+          !multi &&
+          !n.existing &&
+          !n.implemented &&
+          !n.checklist?.length &&
+          n.settings.mode === 'auto' &&
+          data.flow.phase !== 'paused'))
     $('run').textContent = n.implemented
       ? '다시 구현'
       : multi
@@ -1164,7 +1229,8 @@ function client(
     try {
       const fresh = await api('saveOutline', {
         pages: outlinePages,
-        key: n.outlineDraft?.key || n.outline.plan,
+        key: n.outlineDraft?.key || n.outline?.plan || n.rev,
+        manual: !n.outline && !n.outlineDraft,
         execute: run,
       })
       await render(fresh)
@@ -1218,10 +1284,10 @@ function client(
     if (confirm('초안을 닫을까요? 저장 기록에서 다시 읽을 수 있습니다.'))
       await render(await api('dismissOutline', { key: n.outlineDraft.key }))
   })
-  function drawOutline(changed) {
+  function drawOutline(changed, manual) {
     const panel = $('outline'),
       box = $('outlineEditor')
-    panel.hidden = !n.outline && !n.outlineDraft
+    panel.hidden = !manual && !n.outline && !n.outlineDraft
     panel.inert = data.flow.phase === 'running'
     if (panel.hidden) return
     if (changed || n.outlineDraft) panel.open = !!n.outlineDraft
@@ -1229,7 +1295,12 @@ function client(
     $('outlineHint').textContent = n.outlineDraft
       ? '초안을 수정하거나 불필요한 페이지를 제외하세요. 저장하면 페이지별 Markdown이 생깁니다.'
       : '이 페이지의 조건을 편집하세요. 삭제한 내용은 기록에 남고 저장 후 검증 대상에서 빠집니다.'
-    outlinePages = structuredClone(n.outlineDraft?.pages || [n.outline])
+    if (manual)
+      $('outlineHint').textContent =
+        '각 조건에 확인할 결과를 적어 주세요. 원문은 보존됩니다.'
+    outlinePages = structuredClone(
+      n.outlineDraft?.pages || [manual || n.outline],
+    )
     const update = () => {
       const count = (items) =>
         items.reduce((sum, i) => sum + 1 + count(i.children), 0)
@@ -1308,7 +1379,7 @@ function client(
               panel.inert = false
             }
           })
-        drawBranches(section, page.items, { el, change, split })
+        drawBranches(section, page.items, { el, change, split, moveBranch })
         el('button', '＋ 요구사항 추가', section).onclick = () => {
           page.items.push({ statement: '', expected: '', children: [] })
           change(true)
@@ -1318,6 +1389,7 @@ function client(
     const anchor = outlinePages.find((p) => p.path === n.fields.path[0])
     draw()
     update()
+    if (manual) change()
   }
   async function advance() {
     if (data.flow.phase === 'running') return render(await api('pause'))
@@ -1958,10 +2030,10 @@ function client(
   })
 }
 export function html(nonce, compose = false, root) {
-  return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IntentFrame Studio</title><style>${theme}${historyTheme}${studioTheme}${mapCSS}${goalStyle}#goal[hidden]{display:none}#prototype{color:#82410e;background:#fff2da;padding:12px;border-radius:8px;line-height:1.6}</style><body>
+  return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IntentFrame Studio</title><style>${theme}${historyTheme}${studioTheme}${mapCSS}${goalStyle}${treeCSS}#goal[hidden]{display:none}#prototype{color:#82410e;background:#fff2da;padding:12px;border-radius:8px;line-height:1.6}</style><body>
 <header><strong><span aria-hidden="true">[ ]</span>IntentFrame Studio</strong><b id="project"></b><small id="framework"></small><span id="headline" role="status"></span><button class="primary" id="next" hidden></button></header>
 <main>
-<nav><div class="row"><b>페이지</b><button id="add" aria-label="페이지 추가">＋</button></div><div id="tree"></div>
+<nav><div class="row"><b>페이지</b><button id="add" aria-label="페이지 추가">＋</button></div><div id="tree"></div><section id="reqRail" aria-label="페이지 요구사항" hidden></section>
 <section id="stats"><b id="progressLabel"></b><div id="progressBar"></div><small id="reqTotal" style="display:block"></small><small id="total"></small></section></nav>
 <div id="work"><div class="wrap">
 <div class="row toolbar"><h1 id="qaFile"></h1><small id="urlPath"></small><button id="editPage" hidden>요청 원본<small id="inputCount" hidden></small></button><button id="showChecks" aria-expanded="false" aria-controls="reviewPanel" hidden><span id="qaCount"></span></button><button id="showHistory" hidden>요청 기록</button><button id="tryApp" hidden>기본 화면 미리보기</button><button id="browserOpen" hidden>브라우저에서 열기 ↗</button><a id="external" target="_blank" rel="noopener" hidden>결과 열기 ↗</a></div>
@@ -1974,7 +2046,7 @@ export function html(nonce, compose = false, root) {
 <div class="row actions"><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><label id="arrangeChoice"><input type="checkbox" id="autoArrange">AI가 요구사항 구체화하기</label><button class="primary" id="run" hidden>이 페이지 구현·검증</button></div><small id="arrangeHint"></small></fieldset></details>
 <style>
 ${registerStyle}</style>
-<section id="qa" hidden>
+<section id="reqDetail" aria-label="선택한 요구사항" hidden></section><section id="qa" hidden>
 <details id="qaTools"><summary id="qaTab">검수 도구</summary><div class="row viewTools"><button id="solo" class="active">결과</button><button id="side">나란히</button><button id="overlay">겹쳐 보기</button><button id="capture" class="primary">캡처</button></div><div class="row tools"><b>디자인</b><select id="design" aria-label="디자인"></select><button id="captureAll" hidden>전체 캡처</button><small id="designHint">디자인이 없으면 요구사항에 첨부하세요.</small><label id="opacity" hidden>실제 화면 비율 <input id="alpha" aria-label="투명도" type="range" value="50"><span id="value">50%</span></label></div>
 <div class="recordBar"><label><input type="checkbox" role="switch" id="recordFeatures" aria-describedby="recordHint"> 기능별 캡처</label><small id="recordHint"></small></div>
 <details id="final"><summary>검사 설정</summary><div class="row"><label><input id="test-pixels" type="checkbox"> 픽셀 차이 0개</label><label><input id="test-monkey" type="checkbox"> 몽키 테스트 <span id="monkeyCount">50</span>회</label><label><input id="test-plan" type="checkbox"> 기획서 시나리오 필수</label></div><small>선택한 검사는 이 시안의 완료 조건에 추가됩니다. 기획서(.md, .txt)에 ‘버튼 → 표시 문구’를 적어 주세요.</small><div class="row"><label><input id="repeat" type="checkbox" disabled> 픽셀 차이가 있으면 AI로 최대 3회 수정</label></div><small>위의 캡처 버튼으로 선택한 시안에 적용합니다. 다시 캡처하면 직접 확인한 조건은 초기화됩니다.</small></details><div class="row audit"><b id="renderState"></b><small id="visual"></small></div><details id="simulation" hidden><summary>로딩 화면 미리보기</summary><div class="row"><select id="loadingChoice" aria-label="로딩 화면"><option value="auto">자동</option><option value="skeleton">스켈레톤</option><option value="spinner">로딩 표시</option><option value="previous">이전 데이터 유지</option></select><button id="applyLoading">페이지에 적용</button></div><p id="loadingNote"></p><div id="loadingSample"></div></details><p id="finalResult" role="status"></p><div class="review"><div><h3>완료 조건</h3><div id="checks"></div></div><div><div class="row"><b>검사 통과율</b><b id="percent"></b></div><div id="bar"></div></div></div></details>
@@ -1990,5 +2062,5 @@ ${registerStyle}</style>
 <div id="checksSlot"></div></section></div></div></main>
 <dialog id="sourceDialog"><div class="row"><b id="sourceTitle"></b><a id="sourceDownload">원본 받기</a><button id="closeSource">닫기</button></div><div id="sourceBody"></div></dialog>
 <footer id="footer"><span class="status"></span><span id="message" role="status">불러오는 중…</span><button id="changes" hidden></button><button id="accept" hidden>변경 승인</button></footer>
-<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${materialKind.toString()},${receiveFiles.toString()})</script></body></html>`
+<script nonce="${nonce}">(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${moveBranch.toString()},${requirementTree.toString()},${mountTree.toString()},${materialKind.toString()},${receiveFiles.toString()})</script></body></html>`
 }

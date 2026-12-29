@@ -14,6 +14,7 @@ import { event, brief } from './history.mjs'
 import {
   normalizePages,
   keysFor,
+  walkOutline,
   withOutline,
   readOutline,
   planPrompt,
@@ -43,6 +44,45 @@ function validate(current, n, pages, save = false) {
     save ? keysFor(n.outline) : null,
     !!n.outline && save,
   )
+}
+
+// Only an attachment point is accepted from the planner. Existing nodes
+// are always cloned from the saved outline, never taken from model output.
+export function appendBranches(items, additions, proposals) {
+  const roots = structuredClone(items)
+  const byKey = new Map()
+  walkOutline(roots, (item, parents) =>
+    byKey.set(item.key, { item, depth: parents.length + 1 }),
+  )
+  let inserted = 0
+  for (const [i, addition] of additions.entries()) {
+    const target = byKey.get(proposals[i]?.parentKey)
+    let height = 1
+    walkOutline([addition], (_, parents) => {
+      height = Math.max(height, parents.length + 1)
+    })
+    const list =
+      target && target.depth + height <= 5 ? target.item.children : roots
+    if (list.some((node) => node.statement === addition.statement)) continue
+    list.push(addition)
+    inserted++
+  }
+  if (!inserted)
+    throw Error('추가할 조건이 없습니다. 기존 요구사항을 확인하세요.')
+  return roots
+}
+
+function additionsSince(page, previous) {
+  const known = keysFor(previous)
+  const added = []
+  function visit(nodes) {
+    for (const node of nodes) {
+      if (known.has(node.key)) visit(node.children)
+      else added.push(node)
+    }
+  }
+  visit(page.items)
+  return added
 }
 
 export async function planOutline(root, current, n, b, followup) {
@@ -90,7 +130,7 @@ export async function planOutline(root, current, n, b, followup) {
       ? splitPrompt
       : planPrompt +
         (n.outline || followup
-          ? ' Only return additions grounded in verification[0].sources. Existing items are context only. Never replace or repeat them.'
+          ? ' Only return additions grounded in verification[0].sources. For each top-level addition that belongs under an existing requirement, include parentKey equal to its existing key. Omit parentKey for independent additions. Never edit, move or repeat existing items.'
           : ''),
   })
   if (result.problem) throw Error(result.problem)
@@ -136,11 +176,11 @@ export async function planOutline(root, current, n, b, followup) {
   if (n.outline) {
     const primary = pages[0]
     primary.title = n.outline.title
-    const existing = new Set(n.outline.items.map((i) => i.statement))
-    const additions = primary.items.filter((i) => !existing.has(i.statement))
-    if (!additions.length)
-      throw Error('추가할 조건이 없습니다. 기존 요구사항을 확인하세요.')
-    primary.items = [...n.outline.items, ...additions]
+    primary.items = appendBranches(
+      n.outline.items,
+      primary.items,
+      result.items[0].items,
+    )
     validate(current, n, pages, true)
   }
   const { key } = event(root, n.id, {
@@ -154,19 +194,26 @@ export async function planOutline(root, current, n, b, followup) {
 
 export function commitOutline(root, current, n, b, followup) {
   const proposal = n.outlineDraft
-  if (!b.key || b.key !== (proposal?.key || n.outline?.plan))
+  const manual =
+    !proposal && !n.outline && b.manual === true && b.pages?.length === 1
+  if (!b.key || b.key !== (manual ? n.rev : proposal?.key || n.outline?.plan))
     throw Error('구성안이 변경됐습니다. 다시 열어 주세요.')
   const pages = validate(current, n, b.pages, true)
   const anchor = n.fields.path[0]
-  const plan = n.outline?.plan || proposal.key
-  const sources = proposal
-    ? [
-        ...new Set([
-          ...(n.outline?.sources || []),
-          ...(followup?.sources ?? n.sources).map((s) => s.id),
-        ]),
-      ]
-    : n.outline.sources
+  const plan = manual ? randomUUID() : n.outline?.plan || proposal.key
+  const sources = manual
+    ? n.sources
+        .filter((s) => s.origin === 'user' && s.text.length <= 500)
+        .slice(0, 100)
+        .map((s) => s.id)
+    : proposal
+      ? [
+          ...new Set([
+            ...(n.outline?.sources || []),
+            ...(followup?.sources ?? n.sources).map((s) => s.id),
+          ]),
+        ]
+      : n.outline.sources
   const targets = pages.map((p) => {
     const primary = p.path === anchor
     const id = primary ? n.id : 'routes' + p.path
@@ -231,9 +278,22 @@ export function commitOutline(root, current, n, b, followup) {
     event(root, t.id, {
       type: 'outline-saved',
       request: followup?.key,
-      addedItems: followup
-        ? pages[0].items.slice(n.outline?.items.length ?? 0)
-        : undefined,
+      implementedVersion:
+        t.primary && n.outline && !proposal && n.implemented
+          ? n.verification.implementedVersion || n.qa.key
+          : undefined,
+      retained:
+        t.primary && n.outline && !proposal
+          ? n.verification.items
+              .filter((i) => !i.stale && i.basis)
+              .map(({ id, basis, resultKey, decisionKey }) => ({
+                id,
+                basis,
+                resultKey,
+                decisionKey,
+              }))
+          : undefined,
+      addedItems: followup ? additionsSince(pages[0], n.outline) : undefined,
       plan,
       pages: t.primary
         ? pages
