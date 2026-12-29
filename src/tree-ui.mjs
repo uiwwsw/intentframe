@@ -1,0 +1,316 @@
+// Serialized with the Studio client. No access to the application's iframe.
+export function mountTree({
+  $,
+  el,
+  api,
+  task,
+  requirementTree,
+  edit,
+  toggleMode,
+  requestChange,
+  preview,
+}) {
+  const rail = $('reqRail'),
+    detail = $('reqDetail')
+  const labels = {
+    pass: '검증 통과',
+    review: '확인 필요',
+    fail: '검사 실패',
+    unknown: '미검증',
+    blocked: '검사 차단',
+  }
+  const marks = { pass: '✓', review: '–', fail: '!', unknown: '' }
+  const collapsed = new Set()
+  let pageId,
+    active,
+    originals = false
+  const button = (parent, text, action) => {
+    const b = el('button', text, parent)
+    b.type = 'button'
+    b.onclick = action
+    return b
+  }
+  function mark(parent, state) {
+    const icon = el('span', marks[state], parent)
+    icon.className = 'reqMark req-' + state
+    icon.title = labels[state]
+    icon.setAttribute('aria-label', labels[state])
+    return icon
+  }
+  function attachments(parent, page, running) {
+    for (const ref of page.resources) {
+      if (ref.file) {
+        const name = ref.file
+          .split('/')
+          .pop()
+          .replace(/^[a-f0-9]{8}-/, '')
+        const file = button(parent, name, () =>
+          task(async () => {
+            const r = await api('source', { file: ref.file })
+            preview(name, r.type, r.content)
+          }),
+        )
+        file.className = 'reqFile'
+        file.disabled = running
+      } else if (ref.url) el('p', ref.url, parent)
+    }
+  }
+  function draw(page, scene, advanced, running) {
+    if (pageId !== page.id) {
+      active = null
+      originals = false
+      pageId = page.id
+    }
+    rail.hidden = !page.qa
+    detail.hidden = true
+    detail.replaceChildren()
+    if (!page.qa) return
+    const scroll = $('reqBody')?.scrollTop || 0
+    rail.replaceChildren()
+    const redraw = () => draw(page, scene, advanced, running)
+    const header = el('div', '', rail)
+    header.className = 'reqHead'
+    el('b', '요구사항', header)
+    const toggle = el('div', '', header)
+    for (const [label, raw] of [
+      ['트리', false],
+      ['원문', true],
+    ]) {
+      const tab = button(toggle, label, () => {
+        originals = raw
+        active = null
+        redraw()
+      })
+      tab.setAttribute('aria-pressed', String(originals === raw))
+    }
+    const editButton = button(header, '편집', () => edit(originals))
+    editButton.disabled = running
+    editButton.id = 'editTree'
+    const body = el('div', '', rail)
+    body.id = 'reqBody'
+    if (originals) {
+      const sources = page.sources.filter(
+        (i) => !['plan', 'image', 'design'].includes(i.origin),
+      )
+      for (const source of sources) el('p', source.text, body)
+      attachments(body, page, running)
+      if (!body.childElementCount) el('p', '아직 등록된 원문이 없습니다.', body)
+      return
+    }
+    const roots = requirementTree(page)
+    const counts = el('div', '', body)
+    counts.className = 'reqCounts'
+    const items = page.verification.items
+    const passed = items.filter((i) => i.status === 'pass' && !i.stale).length
+    const review = items.filter(
+      (i) => i.stale || ['review', 'blocked'].includes(i.status),
+    ).length
+    const failed = items.filter((i) => i.status === 'fail' && !i.stale).length
+    for (const [key, count] of [
+      ['pass', passed],
+      ['review', review],
+      ['fail', failed],
+      ['unknown', items.length - passed - review - failed],
+    ]) {
+      if (!count) continue
+      const badge = el('span', '', counts)
+      mark(badge, key)
+      el('span', labels[key] + ' ' + count, badge)
+    }
+    const group = (name, list) => {
+      if (!list.length) return
+      const section = el('div', '', body)
+      const title = button(section, '', () => {})
+      title.className = 'reqCategory'
+      el('span', name, title)
+      el(
+        'small',
+        list.reduce((s, i) => s + i.passed, 0) +
+          '/' +
+          list.reduce((s, i) => s + i.total, 0),
+        title,
+      )
+      const content = el('div', '', section)
+      disclose(title, content, page.id + '|' + name, name)
+      for (const row of list) branch(row, content)
+    }
+    function disclose(btn, box, key, label) {
+      const update = () => {
+        box.hidden = collapsed.has(key)
+        btn.setAttribute('aria-expanded', String(!box.hidden))
+        btn.setAttribute(
+          'aria-label',
+          label + (box.hidden ? ' 펼치기' : ' 접기'),
+        )
+      }
+      btn.onclick = () => {
+        if (box.hidden) collapsed.delete(key)
+        else collapsed.add(key)
+        update()
+      }
+      update()
+    }
+    function branch(row, parent) {
+      const { item, children, state, total, passed } = row
+      const line = el('div', '', parent)
+      line.className = 'reqLine'
+      const expander = children.length
+        ? button(line, '', () => {})
+        : el('span', '', line)
+      expander.className = 'reqExpand'
+      const select = button(line, '', () => {
+        active = active === item.id ? null : item.id
+        redraw()
+        if (active) {
+          detail.scrollIntoView({ block: 'nearest' })
+          $('reqClose').focus({ preventScroll: true })
+        }
+      })
+      select.dataset.requirement = item.id
+      select.className = 'reqSelect'
+      select.setAttribute('aria-pressed', String(active === item.id))
+      mark(select, state)
+      el('span', item.text, select).className = 'reqText'
+      select.title = item.text + ' · ' + labels[state]
+      if (children.length) {
+        el('small', passed + '/' + total, select)
+        const sub = el('div', '', parent)
+        sub.className = 'reqChildren'
+        disclose(expander, sub, page.id + '|' + item.id, item.text)
+        for (const c of children) branch(c, sub)
+      }
+      if (active === item.id) showDetail(item)
+    }
+    function showDetail(item) {
+      detail.hidden = false
+      const heading = el('div', '', detail)
+      heading.className = 'reqHead'
+      const status = item.stale
+        ? 'review'
+        : item.status === 'blocked'
+          ? 'review'
+          : item.status
+      mark(heading, status)
+      el('b', item.text, heading)
+      const close = button(heading, '닫기', () => {
+        active = null
+        redraw()
+        Array.from(rail.querySelectorAll('.reqSelect'))
+          .find((b) => b.dataset.requirement === item.id)
+          ?.focus()
+      })
+      close.id = 'reqClose'
+      el(
+        'small',
+        (item.stale ? '재검증 필요' : labels[item.status]) +
+          ' · v' +
+          item.version +
+          (item.carried ? ' · 이전 검사 유지' : ''),
+        detail,
+      )
+      if (item.expected) el('p', item.expected, detail)
+      if (item.reason && !item.stale)
+        el('p', advanced ? item.reason : item.reason.split(' · [')[0], detail)
+      const sources = el('details', '', detail)
+      el('summary', '요청 원문과 근거', sources)
+      const linked = page.sources.filter(
+        (s) =>
+          item.id === s.id ||
+          item.parent === s.id ||
+          (item.origin === 'outline' && page.outline?.sources.includes(s.id)),
+      )
+      if (item.original) el('p', item.original, sources)
+      for (const s of linked) el('p', s.text, sources)
+      if (!linked.length && !item.original) el('p', item.source, sources)
+      if (item.review) el('p', item.review, sources)
+      const actions = el('div', '', detail)
+      actions.className = 'row'
+      const view = scene.pages
+        .find((p) => p.id === page.id)
+        ?.views.find((v) => v.record)
+      const anchor = view?.items.find((i) => i.id === item.id)
+      const target = view?.elements.find((e) => e.key === anchor?.element)
+      const showImage = async (digest, title) => {
+        const src = digest
+          ? 'data:image/png;base64,' +
+            (await api('evidence', { digest })).content
+          : (await api('picture', { variant: view.variant })).url
+        if (!heading.isConnected) return
+        detail.querySelector('.reqShot')?.remove()
+        const box = el('div', '', detail)
+        box.className = 'reqShot'
+        const image = el('img', '', box)
+        image.alt = title
+        image.src = src
+        if (!digest && target && view.measured) {
+          const rect = el('span', '', box)
+          rect.title =
+            (anchor.manual ? '지정 위치' : '자동 추정') + ' · ' + target.label
+          Object.assign(rect.style, {
+            left: target.x * 100 + '%',
+            top: target.y * 100 + '%',
+            width: target.w * 100 + '%',
+            height: target.h * 100 + '%',
+          })
+        }
+      }
+      if (view && !running) {
+        const label =
+          target && view.measured
+            ? anchor.manual
+              ? '화면 위치'
+              : '화면 위치 · 추정'
+            : '페이지 캡처'
+        button(actions, label, () => task(() => showImage(null, label)))
+        if (target && view.measured) task(() => showImage(null, label))
+      }
+      const tests = item.results?.filter((r) => r.image) || []
+      for (const [index, test] of tests.entries()) {
+        const b = button(actions, '기능 캡처 ' + (index + 1), () =>
+          task(() => showImage(test.image, test.title)),
+        )
+        b.title = test.title
+        b.disabled = running
+      }
+      button(actions, '수정 요청', () => requestChange(item)).disabled = running
+      button(actions, advanced ? '기본 모드' : '고급 모드', toggleMode)
+      if (advanced) {
+        const program = el('details', '', detail)
+        el('summary', '테스트 코드 · ' + item.tests.length + '개', program)
+        for (const t of item.tests) {
+          el('p', t.title, program)
+          el(
+            'pre',
+            t.steps.map((step) => JSON.stringify(step)).join('\n'),
+            program,
+          )
+        }
+        if (!item.tests.length)
+          el('p', '이 항목에 저장된 실행 단계가 없습니다.', program)
+        for (const [i, run] of (item.runs || []).entries())
+          el('p', i + 1 + '차 · ' + run.reason, program)
+      }
+    }
+    const system = ['policy', 'delivery', 'missingDesign']
+    const materials = ['plan', 'image', 'design']
+    group(
+      '기능',
+      roots.filter(
+        (r) =>
+          !system.includes(r.item.origin) && !materials.includes(r.item.origin),
+      ),
+    )
+    group(
+      '첨부 자료',
+      roots.filter((r) => materials.includes(r.item.origin)),
+    )
+    group(
+      '기본 검사',
+      roots.filter((r) => system.includes(r.item.origin)),
+    )
+    if (!roots.some((r) => !system.includes(r.item.origin)))
+      el('p', '요청을 저장하면 여기에 표시됩니다.', body)
+    body.scrollTop = scroll
+  }
+  return draw
+}

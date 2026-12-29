@@ -100,7 +100,9 @@ export function workflow(root, read, run = execute) {
         p.qa.checks[0].pass &&
         p.qa.checks[1].pass &&
         ((p.existing && p.qa.checks[2].pass) ||
-          (receipt?.key === p.qa.key &&
+          ((receipt?.key === p.qa.key ||
+            (receipt?.key &&
+              receipt.key === p.verification?.implementedVersion)) &&
             (!receipt.scope ||
               p.verification?.items.every(
                 (i) => i.approved || i.implementation === 'implemented',

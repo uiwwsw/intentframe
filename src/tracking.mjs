@@ -65,7 +65,16 @@ export function timeline(rows, id) {
   return list
 }
 
-export function track(root, page, input, saved, fingerprint, policy, legacy) {
+export function track(
+  root,
+  page,
+  input,
+  saved,
+  fingerprint,
+  policy,
+  legacy,
+  contract,
+) {
   const rows = history(root, page.id)
   const plan = rows.find((r) =>
     ['outline-proposal', 'outline-saved', 'outline-dismiss', 'saved'].includes(
@@ -107,16 +116,40 @@ export function track(root, page, input, saved, fingerprint, policy, legacy) {
         pastPass.add(i.id)
     }
   }
+  const treeSave = rows.find((r) => r.type === 'outline-saved')
+  const kept = new Map((treeSave?.retained || []).map((x) => [x.id, x]))
   const available = page.qa.checks[1].pass
   const items = input.items.map((def) => {
     const last = latest.get(def.id)
     const summary = last?.summary
+    const frozen = contract?.items.find((i) => i.id === def.id)
+    const same =
+      frozen && frozen.text === def.text && frozen.expected === def.expected
+    const tests = same ? contract.tests.filter((t) => t.id === def.id) : []
+    const basis =
+      page.qa.context &&
+      hash(
+        JSON.stringify([
+          page.qa.context,
+          policy,
+          def.id,
+          def.version,
+          def.text,
+          def.expected,
+          same ? frozen.criteria : null,
+          tests,
+        ]),
+      )
+    const prior = kept.get(def.id)
+    const retained =
+      !!basis && prior?.basis === basis && prior.resultKey === (last?.key || '')
     const current =
       !!summary &&
-      summary.version === page.qa.key &&
-      summary.key === input.key &&
-      summary.fingerprint === fingerprint &&
-      (summary.policy === policy || (!summary.policy && legacy))
+      (retained ||
+        (summary.version === page.qa.key &&
+          summary.key === input.key &&
+          summary.fingerprint === fingerprint &&
+          (summary.policy === policy || (!summary.policy && legacy))))
     const raw = current
       ? last.item
       : !last && legacy
@@ -127,11 +160,13 @@ export function track(root, page, input, saved, fingerprint, policy, legacy) {
     const decision = decisions.get(def.id)
     const resultKey = last?.key || ''
     const active =
-      decision?.version === page.qa.key &&
-      decision.resultKey === resultKey &&
-      decision.policy === policy &&
-      decision.fingerprint === fingerprint &&
-      decision.spec === input.key
+      !!decision &&
+      ((retained && prior.decisionKey === decision.key) ||
+        (decision.version === page.qa.key &&
+          decision.resultKey === resultKey &&
+          decision.policy === policy &&
+          decision.fingerprint === fingerprint &&
+          decision.spec === input.key))
     const confirmed = active && !!decision.confirmed
     const approved = active && !!decision.approved
     const implementation = !available
@@ -147,8 +182,12 @@ export function track(root, page, input, saved, fingerprint, policy, legacy) {
     const stale = (!!last && !current) || (!!decision && !active && !current)
     const previous = changes.get(def.id)?.previous
     return {
-      ...def,
       ...item,
+      ...def,
+      tests,
+      basis,
+      decisionKey: active ? decision.key : undefined,
+      carried: current && retained && summary.version !== page.qa.key,
       status,
       implementation,
       confirmed,
@@ -187,6 +226,11 @@ export function track(root, page, input, saved, fingerprint, policy, legacy) {
   page.verification = {
     ...(valid ? saved : {}),
     ...verdict(items),
+    implementedVersion:
+      items.length === kept.size &&
+      items.every((i) => i.basis && kept.get(i.id)?.basis === i.basis)
+        ? treeSave?.implementedVersion
+        : undefined,
     items,
     approved: items.filter((i) => i.approved).length,
     policy,

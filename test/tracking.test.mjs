@@ -178,3 +178,119 @@ test('a source and a plan stay intact, accepted outcomes drive tests, edits deta
   assert.equal(next.expected, undefined)
   assert.equal(next.text, '잔여 좌석을 숨겨줘')
 })
+
+import { commitOutline } from '../src/outline-store.mjs'
+import { withOutline, normalizePages } from '../src/outline.mjs'
+
+test('tree moves retain checks and approvals, content edits invalidate only the edited item, code changes invalidate both', (t) => {
+  const { root, page } = fixture(t)
+  const file = join(root, 'routes/page.md')
+  const [outline] = normalizePages(
+    [
+      {
+        path: '/',
+        title: 'Shop',
+        items: ['Pizza', 'Cart'].map((statement) => ({
+          statement,
+          expected: 'Visible ' + statement,
+        })),
+      },
+    ],
+    '/',
+    [],
+    new Set(),
+  )
+  writeFileSync(
+    file,
+    withOutline('Order pizza\n', { ...outline, plan: 'plan', sources: [] }),
+  )
+  const first = page(),
+    v = first.verification
+  event(root, first.id, {
+    type: 'verification',
+    summary: {
+      version: first.qa.key,
+      key: v.spec,
+      fingerprint: v.fingerprint,
+      policy: v.policy,
+      items: v.items.map((i) => ({ ...i, status: 'pass' })),
+    },
+  })
+  const items = () =>
+    page().verification.items.filter((i) => i.origin === 'outline')
+  const [pizza, cart] = items()
+  decide(root, page(), {
+    item: pizza.id,
+    token: pizza.token,
+    kind: 'approve',
+    value: true,
+  })
+  const save = (edit) => {
+    const s = state(root, true),
+      n = s.nodes.find((i) => i.qa)
+    const clone = structuredClone(n.outline)
+    edit(clone.items)
+    commitOutline(root, s, n, { key: clone.plan, pages: [clone] })
+  }
+  save((rows) => rows[1].children.push(rows.shift()))
+  assert.deepEqual(
+    items().map((i) => i.id),
+    [cart.id, pizza.id],
+  )
+  assert.equal(items()[1].approved, true)
+  assert.equal(items()[1].group, 'Shop › Cart')
+  assert.ok(items().every((i) => i.status === 'pass'))
+  save((rows) => {
+    rows[0].expected = 'Updated'
+  })
+  assert.equal(items()[0].stale, true)
+  assert.equal(items()[0].version, 2)
+  assert.equal(items()[1].approved, true)
+  assert.equal(items()[1].status, 'pass')
+  appendFileSync(join(root, page().fields.owns[0]), '\n')
+  assert.ok(items().every((i) => i.stale && !i.approved))
+})
+
+test('manual first tree keeps the source and rejects a stale page', (t) => {
+  const { root } = fixture(t)
+  const file = join(root, 'routes/page.md')
+  const original = '피자 주문\n'
+  writeFileSync(file, original)
+  const s = state(root, true),
+    n = s.nodes.find((i) => i.qa)
+  const request = {
+    manual: true,
+    key: n.rev,
+    pages: [
+      {
+        path: '/',
+        title: '주문',
+        items: [{ statement: '담기', expected: '합계' }],
+      },
+    ],
+  }
+  assert.throws(() => commitOutline(root, s, n, { ...request, key: 'stale' }))
+  commitOutline(root, s, n, request)
+  const saved = state(root, true).nodes.find((i) => i.qa)
+  assert.ok(saved.text.startsWith(original))
+  assert.equal(saved.outline.items[0].statement, '담기')
+  assert.equal(saved.sources[0].text, '피자 주문')
+  assert.equal(
+    saved.verification.items.filter((i) => i.origin === 'user').length,
+    0,
+  )
+})
+
+import { upgrade } from '../src/handoff.mjs'
+
+test('upgrade restores tree assets to existing projects without touching their brief', (t) => {
+  const { root } = fixture(t)
+  const brief = join(root, 'routes/page.md')
+  const original = readFileSync(brief)
+  const css = join(root, '.intentframe/src/tree.css')
+  rmSync(css)
+  assert.ok(upgrade(root, false).files.includes('src/tree.css'))
+  upgrade(root, true)
+  assert.deepEqual(readFileSync(css), readFileSync('src/tree.css'))
+  assert.deepEqual(readFileSync(brief), original)
+})

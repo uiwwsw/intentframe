@@ -79,3 +79,19 @@ test('원본 보존, 설정 삽입 방지, 수정 시 ID 보존과 삭제', () =
   assert.equal(readOutline(next).items[0].key, page.items[0].key)
   assert.throws(() => normalizePages([revised], '/', [], new Set()))
 })
+
+import { appendBranches } from '../src/outline-store.mjs'
+test('new conditions attach to an existing branch without rewriting edited nodes', () => {
+  const tree = [
+    { ...req, key: 'root', children: [{ ...req, key: 'child', children: [] }] },
+  ]
+  const more = { statement: '결제', expected: '영수증', children: [] }
+  const updated = appendBranches(tree, [more], [{ parentKey: 'child' }])
+  assert.deepEqual(updated[0].children[0].children, [more])
+  assert.equal(tree[0].children[0].children.length, 0)
+  assert.equal(
+    appendBranches(tree, [more], [{ parentKey: 'gone' }])[1].statement,
+    '결제',
+  )
+  assert.throws(() => appendBranches(updated, [more], [{ parentKey: 'child' }]))
+})

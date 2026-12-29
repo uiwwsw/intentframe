@@ -737,7 +737,8 @@ export function evidenceUI({
     if (scope !== next || shot?.record !== q.capture?.record) {
       scope = next
       filesInDraft(fileDrafts.get(scope) || [])
-      $('detailFeedback').checked = choices.get(scope) || false
+      $('detailFeedback').checked =
+        choices.get(scope) ?? (!!page.outline && page.settings.mode === 'auto')
       mark(null)
       $('requestText').value = draft.get(scope) || ''
       $('feedbackStatus').textContent = ''

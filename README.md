@@ -16,11 +16,13 @@ Type a request or paste a link. Drop images and files directly into the text box
 
 The checkbox next to Implement controls automatic planning. Turn it on to organize the request into pages and editable conditions before implementation. Turn it off to work directly from the supplied brief without adding pages or requirements. Both modes keep the source and run verification.
 
+Switch between the requirement tree and the source request in the sidebar. Each branch counts its own check and all descendants once. Select a row to inspect evidence or request a change. Advanced mode also shows saved browser test steps. In the editor, drop on the middle of a row to nest it or near an edge to reorder it. Arrow buttons provide keyboard access. Moving a branch preserves matching checks when the code, materials and test conditions are unchanged.
+
 Split any requirement again, edit its expected result or remove its subtree. The planner supports ten pages, a hundred requirements and five levels per plan. Imported projects and custom frameworks keep planning within the selected page. Page Markdown retains the source request and current tree in an `intentframe-outline` block. Local history records proposals, accepted versions and removals. Run `intent report --markdown` to export grouped checkboxes reflecting actual automated results.
 
 Advanced mode lets you change which attached images are used for screen comparison. Codex receives supported images. Text plans can be MD, TXT, CSV or JSON. Other files are archived. Links are saved as addresses without automatically fetching their contents.
 
-Use the running app and request changes directly below it. The follow-up checkbox is off by default. Turn it on to turn just the new material into additional conditions on this page. Studio keeps existing branches and the source text in the page Markdown. Request history connects the original, attached files, generated conditions, both versions and verification evidence. Advanced mode also supports saving a note or updating the brief without running an agent.
+Use the running app and request changes directly below it. Follow-up planning defaults to on in automatic mode when the page has an outline. Turn it on to turn just the new material into additional conditions on this page. Studio keeps existing branches and the source text in the page Markdown. Request history connects the original, attached files, generated conditions, both versions and verification evidence. Advanced mode also supports saving a note or updating the brief without running an agent.
 
 Each implementation or verification cycle checks the same assertions in two fresh Chrome sessions. If the outcomes disagree, Studio flags the item and retains the more severe result. Automatic repair targets repairable failures within the configured budget, then repeats the checks. Blocked environments and gaps in test coverage require review. Model review runs at most once per cycle.
 

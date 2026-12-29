@@ -1,4 +1,4 @@
 {
-  "description": "Build with a local coding CLI, request changes from the working app and trace each request to page requirements, versions and verification evidence.",
+  "description": "Track page requirements in an editable tree, build with a local coding CLI and inspect browser evidence, tests and revision history.",
   "homepage": "https://intentframe-studio.vercel.app/"
 }
