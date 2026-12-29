@@ -19,6 +19,8 @@ const publicFiles = [
   'demo/index.html',
   'docs/studio.webp',
   'demo/style.css',
+  'demo/demo-sans.woff2',
+  'demo/demo-sans-LICENSE.txt',
   'demo/main.mjs',
   'demo/shop.mjs',
   'demo/session.mjs',

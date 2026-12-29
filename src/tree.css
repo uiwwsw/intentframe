@@ -186,25 +186,30 @@ nav {
   overflow: hidden;
 }
 .reqExpand {
-  width: 19px;
+  width: 26px;
   flex: none;
-  height: 35px;
+  height: 36px;
+}
+#reqBody button.reqExpand[aria-expanded] {
+  padding: 0;
+  justify-content: center;
+  align-items: center;
 }
 #reqBody [aria-expanded]:before {
   content: '';
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   flex: none;
-  border: solid #677896;
-  border-width: 0 1.5px 1.5px 0;
+  border: solid #526581;
+  border-width: 0 2px 2px 0;
   transform: rotate(-45deg);
   margin: 0 2px;
 }
 #reqBody [aria-expanded='true']:before {
-  transform: rotate(45deg) translateY(-2px);
+  transform: translateY(-2px) rotate(45deg);
 }
 .reqChildren {
-  margin-left: 10px;
+  margin-left: 13px;
   border-left: 1px solid #d8dfed;
   padding-left: 6px;
 }

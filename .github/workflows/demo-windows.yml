@@ -1,0 +1,31 @@
+name: Demo on Windows
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/demo-windows.yml'
+      - 'demo/*.woff2'
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Verify Korean glyphs, tree controls and the order flow
+        run: npm run test:demo
+        env:
+          SCRATCH_DIR: ${{ runner.temp }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-chrome-demo
+          path: ${{ runner.temp }}/demo-*.png
+          retention-days: 3
