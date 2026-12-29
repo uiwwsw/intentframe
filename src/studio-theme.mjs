@@ -212,7 +212,7 @@ input::file-selector-button{font:inherit;background:#eff3fc;border:0;border-radi
 .nextCheck{display:flex;align-items:center;gap:12px;background:#fff6e2;border-radius:10px;padding:8px 12px;margin-bottom:12px}
 .nextCheck #summary{padding:0;margin:0;flex:1;min-width:0;font-size:13px}
 .nextCheck button{padding:7px 10px;font-size:13px;flex:none}
-@media(min-width:901px){#work:has(.nextCheck > :not([hidden])) #live{height:clamp(220px,calc(100dvh - 635px),70vh)}}
+@media(min-width:901px){#work:not(.itemDetail):has(.nextCheck > :not([hidden])) #live{height:clamp(220px,calc(100dvh - 635px),70vh)}}
 @media(max-width:900px){.nextCheck{flex-direction:column;align-items:flex-start}}
 #changeBox{margin-top:8px}
 .feedback #changeBox textarea#requestText{min-height:60px;height:66px;padding:10px 12px}

@@ -73,6 +73,27 @@ test('graph impact, mixed references, default and conflict states', (t) => {
   assert.match(report().errors.join(), /cycle/)
   assert.match(report().errors.join(), /Conflict title/)
 })
+test('robots compares indexing separately from link following', (t) => {
+  const root = app(t),
+    file = join(root, '.intentframe/app/src/index.html')
+  const html = readFileSync(file, 'utf8')
+  for (const [directives, blocked] of [
+    ['index,follow', false],
+    ['INDEX, nofollow', false],
+    ['noindex,follow', true],
+    ['index,noindex', true],
+  ]) {
+    writeFileSync(
+      file,
+      html.replace('content="index"', 'content="' + directives + '"'),
+    )
+    assert.equal(
+      analyze(root).errors.some((e) => e.includes('Conflict robots')),
+      blocked,
+      directives,
+    )
+  }
+})
 test('static preview handles missing and malformed requests, rejects links and unmanaged output', async (t) => {
   const root = app(t)
   const server = await serve(join(root, '.intentframe/app'), 0)

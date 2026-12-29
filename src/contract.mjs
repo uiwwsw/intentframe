@@ -1,3 +1,4 @@
+import { registry as skillRegistry, bindRules } from './skills.mjs'
 import { projectInputs } from './config.mjs'
 import {
   existsSync,
@@ -118,7 +119,10 @@ export function contractInput(root, project, node, remember = false, archive) {
   }
   if (node.outline) {
     for (const i of definitions) {
-      if (i.origin === 'user' && node.outline.sources.includes(i.id))
+      if (
+        ['user', 'plan', 'image'].includes(i.origin) &&
+        node.outline.sources.includes(i.id)
+      )
         i.use = 'reference'
     }
     walkOutline(node.outline.items, (item, parents) => {
@@ -152,6 +156,12 @@ export function contractInput(root, project, node, remember = false, archive) {
       })
     atomic(root, registry, { page: node.id, items: all })
   }
+  const bindings = bindRules(
+    items,
+    skillRegistry(root),
+    node.settings.framework,
+  )
+  items.push(...bindings)
   const key = hash(
     JSON.stringify([
       items,
@@ -188,7 +198,9 @@ export async function prepareContract(
     settings.functionalTest &&
     settings.requirementsMode === 'auto'
   const eligible = (i) =>
-    !i.manual && !['design', 'policy', 'delivery'].includes(i.origin)
+    !i.skill &&
+    !i.manual &&
+    !['design', 'policy', 'delivery'].includes(i.origin)
   const incomplete = (i, list) =>
     eligible(i) &&
     (!list.some((t) => t.id === i.id) || i.criteria?.some((c) => c.manual))
@@ -199,6 +211,12 @@ export async function prepareContract(
   )
     return previous
   for (const item of items) {
+    if (item.skill) {
+      for (const rule of item.skill.rules)
+        if (rule.kind === 'browser')
+          tests.push({ id: item.id, title: rule.title, steps: rule.steps })
+      continue
+    }
     const direct = explicitSteps(item.expected || item.text)
     if (direct && validSteps(direct)) {
       tests.push({

@@ -7,6 +7,7 @@ import {
   unlinkSync,
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
+import { event } from './history.mjs'
 import { safe } from './guard.mjs'
 import { runAgent, requestFor } from './agent.mjs'
 
@@ -23,6 +24,7 @@ export async function execute(root, id, revision, feedback, task) {
     return {
       problem: result.question,
       items: result.items,
+      changedFiles: result.changedFiles,
       revision: result.revision,
     }
   } catch (e) {
@@ -160,7 +162,7 @@ export function workflow(root, read, run = execute) {
       },
     }
   }
-  async function loop(queue, revision) {
+  async function loop(queue, revision, feedback) {
     try {
       for (const id of queue) {
         active.id = id
@@ -170,11 +172,20 @@ export function workflow(root, read, run = execute) {
           snapshot().nodes.find((p) => p.id === id)?.implemented
         )
         record({ id, interrupted: true })
-        const { problem, revision: expected } = await run(
+        const {
+          problem,
+          revision: expected,
+          failures,
+          version,
+        } = await run(
           root,
           id,
           revision,
-          undefined,
+          feedback?.page === id
+            ? feedback
+            : feedback
+              ? { key: feedback.key, kind: 'feature' }
+              : undefined,
           {
             stage: (s) => {
               active.stage = s
@@ -185,6 +196,14 @@ export function workflow(root, read, run = execute) {
           },
         )
         if (problem) throw Error(problem)
+        if (feedback)
+          event(root, id, {
+            type: 'result',
+            request: feedback.key,
+            version,
+            revision: expected,
+            failures: failures || [],
+          })
         const next = snapshot()
         if (expected && next.revision !== expected)
           throw Error('작업 중 파일이 바뀌었습니다.')
@@ -197,6 +216,12 @@ export function workflow(root, read, run = execute) {
       }
       record({})
     } catch (e) {
+      if (feedback)
+        event(root, feedback.page, {
+          type: 'failure',
+          request: feedback.key,
+          reason: e.message,
+        })
       record({ id: active.id, interrupted: true, reason: e.message })
     } finally {
       if (active && owner()?.token === active.token) unlinkSync(lease)
@@ -232,7 +257,7 @@ export function workflow(root, read, run = execute) {
         active = null
       }
     },
-    start(revision, scope) {
+    start(revision, scope, feedback) {
       const current = snapshot()
       if (
         active ||
@@ -253,6 +278,7 @@ export function workflow(root, read, run = execute) {
           ? current.flow.queue.filter((id) => scope.includes(id))
           : current.flow.queue,
         revision,
+        feedback,
       )
     },
   }

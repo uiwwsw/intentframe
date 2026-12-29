@@ -199,7 +199,7 @@ try {
     if (out) await page.screenshot({ path: join(out, name + '.png') })
   }
   await page
-    .getByText('구현하기', { exact: true })
+    .getByText('보내기', { exact: true })
     .filter({ visible: true })
     .first()
     .waitFor()
@@ -218,7 +218,7 @@ try {
   await openTools()
   await toggle.waitFor()
   assert.equal(await toggle.isChecked(), false)
-  assert.equal(await page.locator('#detailFeedback').isChecked(), false)
+  assert.equal(await page.locator('#detailFeedback').count(), 0)
   await page.locator('#requestText').fill('예약 목록에 필터 추가')
   await advancedRequests()
   await page.locator('#note').click()
@@ -412,7 +412,12 @@ try {
   writeFileSync(
     join(mock, 'codex'),
     `#!${process.execPath}
+  if(process.argv.includes('--help')||process.argv.includes('login')){console.log('Logged in using ChatGPT');process.exit(0)}
   const input=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+  if(input.task.startsWith('Plan pages')){
+    if(input.page.includes('실패해도'))process.exit(4)
+    console.log(JSON.stringify({item:{type:'agent_message',text:JSON.stringify({items:[{title:'IntentFrame',path:'/',items:[{statement:'제목을 빨갛게',expected:'빨간 제목 표시'}]}]})}}));process.exit(0)
+  }
   if(input.role==='plan'||input.role==='review'){
     const items=input.verification.map(({id})=>input.role==='review'
       ? {id,status:'pass',reason:'fixture reviewed'}
@@ -425,12 +430,12 @@ try {
   if(!input.rendering)process.exit(3)
   if(input.page.trim()==='Sign in'){
     for(const f of Object.keys(files)) files[f]=input.revisionRequest?'<main>Signin</main>':'<main>Broken</main>'
-  }else if(input.revisionRequest?.message.includes('픽셀')){
+  }else if(input.revisionRequest?.message?.includes('픽셀')){
     const css='.intentframe/app/src/style.css'
     files[css]=files[css].split('body{background:#f2f5ff}')[0]
   }else if(input.revisionRequest){
     if(!Object.values(input.evidence).includes('Show Next Steps → Next Steps'))process.exit(8)
-    if(!input.revisionRequest.point || !input.revisionRequest.message.includes('제목'))process.exit(4)
+    if(!input.revisionRequest.point || !input.page.includes('제목'))process.exit(4)
     files['.intentframe/app/src/style.css']+=' h1{color:red!important}'
   }
   setTimeout(()=>console.log(JSON.stringify({item:{type:'agent_message',text:JSON.stringify({files})}})),1200)
@@ -440,17 +445,29 @@ try {
   process.env.PATH = mock
   await page.goto(await launch('dev'))
   page.on('dialog', (d) => d.accept())
-  // This fixture tests the manual queue, with no page planner.
-  await page
-    .locator('#next')
-    .filter({ hasText: /전체 구현/ })
-    .waitFor()
-  assert.ok(await page.locator('#autoArrange').isChecked())
-  await page.locator('#autoArrange').uncheck()
-  await page
-    .locator('#next')
-    .filter({ hasText: /전체 구현|구현하기/ })
-    .click()
+  // Exercise the existing CLI queue with pre-authored specifications.
+  await page.locator('#headline[data-phase=ready]').waitFor()
+  assert.equal(await page.locator('#autoArrange').count(), 0)
+  await page.evaluate(async () => {
+    async function post(body) {
+      const res = await fetch('/api', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Studio': document.querySelector('script[nonce]').nonce,
+        },
+        body: JSON.stringify(body),
+      })
+      if (!res.ok) throw Error(await res.text())
+      return res.json()
+    }
+    await post({
+      action: 'start',
+      execute: true,
+      revision: (await post({ action: 'state' })).revision,
+    })
+  })
+  await page.reload()
   await page
     .getByText('일시정지', { exact: true })
     .click()
@@ -459,7 +476,7 @@ try {
         'Queue state',
         await page.locator('#headline').textContent(),
         await page.locator('#message').textContent(),
-        await page.locator('#autoArrange').isChecked(),
+        await page.locator('#summary').textContent(),
       )
       throw e
     })
@@ -583,9 +600,10 @@ try {
   await page.locator('#proof summary').first().click()
   await page.locator('#requestText').fill('제목을 빨갛게 바꿔 주세요')
   await page.locator('#fix').click()
+  await page.locator('#runOutline').click()
+  await page.locator('#headline[data-phase=running]').waitFor()
   await page
-    .getByText('수정 후 캡처 완료 · 결과를 확인하세요.')
-    .first()
+    .locator('#headline[data-phase=qa],#headline[data-phase=done]')
     .waitFor({ timeout: 60000 })
   await page.reload()
   await openTools()
@@ -632,10 +650,19 @@ try {
   await page.locator('#test-plan').check()
   await page.locator('#repeat').check()
   await page.locator('#capture').click()
+  await page.waitForFunction(
+    () =>
+      !document.querySelector('#capture').disabled &&
+      !document
+        .querySelector('#message')
+        .textContent.includes('검사하고 있습니다'),
+    null,
+    { timeout: 60000 },
+  )
   await page
     .locator('#finalResult')
     .filter({ hasText: '픽셀 일치 · 기획서 통과' })
-    .waitFor({ timeout: 60000 })
+    .waitFor({ timeout: 15000 })
   await page.locator('#capture:enabled').waitFor()
   assert.equal(
     readFileSync(join(root, '.intentframe/usage.jsonl'), 'utf8')
@@ -821,6 +848,7 @@ try {
     writeFileSync(
       join(mock, 'codex'),
       `#!${process.execPath}
+    if(process.argv.includes('--help')||process.argv.includes('login')){console.log('Logged in using ChatGPT');process.exit(0)}
     const p=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
     if(p.role==='implement'&&(!p.scope||p.verification.items.length!==1||p.verification.items[0].id!=='${first.id}'))process.exit(7)
     if(p.role==='review'&&p.verification.some(i=>i.id==='${first.id}')&&!p.capturedEvidence.some(e=>e.item==='${first.id}'))process.exit(8)
@@ -1010,6 +1038,7 @@ try {
       0,
     )
     await page.reload()
+    await advancedRequests()
     const conditions = page.locator('#groupRows .condition')
     await conditions.first().waitFor()
     assert.equal(await conditions.count(), 2)

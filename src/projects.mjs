@@ -293,7 +293,7 @@ export function welcome(plan, nonce, root) {
        '</button>'
  }
  <p role="status"></p></article></main>
- <script nonce="${nonce}">const output=document.getElementById('output');if(output)output.onchange=()=>document.getElementById('outputHint').textContent=output.selectedOptions[0].dataset.hint;const button=document.getElementById('startProject');if(button)(${cliButtons.toString()})('${nonce}');if(button)(${setupDoctor.toString()})('${nonce}');if(button)button.onclick=async()=>{button.disabled=true;try{const data={action:'setup',goal:{agent:document.getElementById('projectAgent').value,output:output.value,purpose:document.getElementById('purpose').value,database:document.getElementById('database').value,infrastructure:document.getElementById('infrastructure').value},signature:'${signature}'};if(${!!drafts}){data.drafts={};document.querySelectorAll('textarea').forEach(t=>data.drafts[t.name]=t.value)}const response=await fetch('/api',{method:'POST',headers:{'X-Studio':'${nonce}'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.error);location.replace('/?edit')}catch(e){document.querySelector('[role=status]').textContent=e.message;button.disabled=false}}</script></html>`
+ <script nonce="${nonce}">const output=document.getElementById('output');if(output)output.onchange=()=>document.getElementById('outputHint').textContent=output.selectedOptions[0].dataset.hint;const button=document.getElementById('startProject');if(button)(${setupDoctor.toString()})('${nonce}');if(button)(${cliButtons.toString()})('${nonce}');if(button)button.onclick=async()=>{button.disabled=true;try{const data={action:'setup',goal:{agent:document.getElementById('projectAgent').value,output:output.value,purpose:document.getElementById('purpose').value,database:document.getElementById('database').value,infrastructure:document.getElementById('infrastructure').value},signature:'${signature}'};if(${!!drafts}){data.drafts={};document.querySelectorAll('textarea').forEach(t=>data.drafts[t.name]=t.value)}const response=await fetch('/api',{method:'POST',headers:{'X-Studio':'${nonce}'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.error);location.replace('/?edit')}catch(e){document.querySelector('[role=status]').textContent=e.message;button.disabled=false}}</script></html>`
 }
 
 function setupDoctor(token) {
@@ -327,17 +327,36 @@ export function cliButtons(token) {
     check = document.getElementById('checkAgent'),
     install = document.getElementById('installCodex'),
     hint = document.getElementById('agentHint')
+  let generation = 0,
+    installing = false
+
   const sync = () => {
     install.hidden =
       agent.value !== 'codex' ||
       agent.selectedOptions[0]?.dataset.installed === 'true'
-    if (!install.hidden)
-      hint.textContent =
-        'Codex를 찾지 못했습니다. 설치 후 로그인하면 바로 사용할 수 있습니다.'
   }
-  agent.addEventListener('change', () => queueMicrotask(sync))
-  sync()
-  async function diagnose(setup) {
+
+  function showHint(r) {
+    if (r.id !== agent.value) return
+    const opt = agent.selectedOptions[0]
+    opt.dataset.installed = String(r.installed)
+    opt.textContent = r.name + ' · ' + (r.installed ? '설치됨' : '미설치')
+    install.hidden = !r.canInstall
+    hint.textContent = [
+      r.name,
+      r.label,
+      r.canInstall
+        ? '아래에서 설치할 수 있습니다.'
+        : r.usable && r.auth !== 'ready' && r.login
+          ? '터미널에서 ' + r.login + ' 실행 후 다시 확인하세요.'
+          : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    document.dispatchEvent(new CustomEvent('cli-result', { detail: r }))
+  }
+  async function diagnose(setup = false) {
+    if (installing || !agent.value) return
     if (
       setup &&
       !confirm(
@@ -345,10 +364,14 @@ export function cliButtons(token) {
       )
     )
       return
-    check.disabled = agent.disabled = install.disabled = true
+    const seq = ++generation
+    installing = setup
+    check.disabled = true
+    install.disabled = agent.disabled = setup
     hint.textContent = setup
       ? '사용자 폴더에 Codex 설치 중…'
       : 'CLI 실행과 로그인 확인 중…'
+
     try {
       const res = await fetch('/api', {
         method: 'POST',
@@ -361,30 +384,39 @@ export function cliButtons(token) {
       })
       const result = await res.json()
       if (!res.ok)
-        throw Error(result.error || 'CLI 상태를 확인하지 못했습니다.')
+        throw Error(
+          result.error ||
+            'CLI 상태를 확인하지 못했습니다. 네트워크 오류일 수 있습니다.',
+        )
       const [r] = result
-      const opt = agent.selectedOptions[0]
-      if (r.id !== agent.value) return
-      opt.dataset.installed = String(r.installed)
-      opt.textContent = r.name + ' · ' + (r.installed ? '설치됨' : '미설치')
-      install.hidden = !r.canInstall
-      hint.textContent = [
-        r.name,
-        r.label,
-        r.canInstall
-          ? '아래에서 설치할 수 있습니다.'
-          : r.usable && r.auth !== 'ready' && r.login
-            ? '터미널에서 ' + r.login + ' 실행 후 다시 확인하세요.'
-            : '',
-      ]
-        .filter(Boolean)
-        .join(' · ')
+      if (seq === generation) showHint(r)
     } catch (e) {
-      hint.textContent = e.message
+      if (seq === generation) hint.textContent = e.message
     } finally {
-      check.disabled = agent.disabled = install.disabled = false
+      if (seq === generation) {
+        installing = false
+        check.disabled = agent.disabled = install.disabled = false
+      }
     }
   }
+
+  // 초기 진입 시 자동 진단
+  queueMicrotask(() => diagnose(false))
+
+  // agent 변경 시 자동 진단
+  agent.addEventListener('change', () => {
+    queueMicrotask(sync)
+    queueMicrotask(() => diagnose(false))
+  })
+
+  // 사용자가 확인(체크) 버튼 누르면 재진단
   check.onclick = () => diagnose(false)
+
+  // 설치 버튼 클릭 시 설치 진행
   install.onclick = () => diagnose(true)
+
+  // 외부에서 check-cli 이벤트로 재진단 요청 가능하게
+  document.addEventListener('check-cli', () => {
+    diagnose(false)
+  })
 }

@@ -59,7 +59,7 @@ test('MCP stdio scopes read-only access to a managed project and ignores notific
     .split('\n')
     .map((s) => JSON.parse(s))
   assert.equal(init.result.protocolVersion, '2025-06-18')
-  assert.equal(tools.result.tools.length, 3)
+  assert.equal(tools.result.tools.length, 7)
   assert.ok(tools.result.tools.every((t) => t.annotations.readOnlyHint))
   assert.match(pages.result.content[0].text, /routes/)
   assert.match(requirements.result.content[0].text, /Welcome/)

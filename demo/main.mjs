@@ -131,7 +131,8 @@ function tree() {
         mark.textContent = '!'
       }
       mark.setAttribute('aria-hidden', 'true')
-      el('span', item.text, button)
+      const label = el('span', item.text, button)
+      if (item.id === 'limit') el('span', ' 규칙 재사용', label, 'reuse-badge')
       if (children.length) el('small', passed + '/' + total, button)
       button.setAttribute(
         'aria-label',
@@ -170,6 +171,55 @@ function tree() {
     current.status,
   )
   reason.setAttribute('role', 'status')
+
+  if (current.id === 'limit') {
+    const reuse = el('div', '', details, 'reuse')
+    const heading = el('div', '', reuse, 'reuse-heading')
+    heading.append($('#reuseIcon').content.cloneNode(true))
+    el('span', '규칙 재사용 예시', heading)
+    const notice = el('p', '', reuse, 'reuse-notice')
+    notice.innerHTML =
+      '이 데모는 <strong>준비된 예시</strong>이며 실제 AI 실행이 아닙니다.'
+    const steps = el('ol', '', reuse, 'reuse-steps')
+    const stepData = [
+      {
+        title: '10판 제한 규칙 v1',
+        desc: '「한 번 주문에 10판까지」를 적용합니다. 수량이 10이 되면 추가 버튼을 잠급니다.',
+      },
+      {
+        title: '기술 결정',
+        desc: '주문 직전에 한도를 넘기지 않도록 수량 변경 시점에 검사합니다.',
+      },
+      {
+        title: '11판 위반 → 수정 후 근거',
+        desc: '11판까지 추가되는 오류를 발견했습니다. 10판에서 버튼을 잠근 뒤 한 번 더 눌러도 10판으로 유지되는지 확인합니다.',
+      },
+      {
+        title: '두 번째 상품에 재사용',
+        desc: '다른 피자에도 같은 규칙을 연결하고 각 상품에서 11판 추가를 따로 검사합니다.',
+      },
+      {
+        title: '개정 v2 전후 차이와 검증 예시',
+        desc: 'v2에는 여러 상품을 합쳐도 장바구니에 10판만 담기는지 확인하는 조건을 추가합니다.',
+      },
+    ]
+    for (const [i, s] of stepData.entries()) {
+      const li = el('li', '', steps)
+      const btn = el('button', '', li, 'reuse-step')
+      btn.dataset.rule = i + 1
+      el('span', s.title, btn, 'reuse-step-title')
+      el('span', s.desc, btn, 'reuse-step-desc')
+      btn.onclick = () => {
+        document
+          .querySelectorAll('.reuse-step')
+          .forEach((b) => b.removeAttribute('aria-pressed'))
+        btn.setAttribute('aria-pressed', 'true')
+        const desc = li.querySelector('.reuse-step-desc')
+        if (desc) desc.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      }
+      if (i === 0) btn.setAttribute('aria-pressed', 'true')
+    }
+  }
 }
 function view(name) {
   for (const button of document.querySelectorAll('[data-view]'))

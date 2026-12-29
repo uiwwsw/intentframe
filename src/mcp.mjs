@@ -2,6 +2,7 @@ import manifest from '../package.json' with { type: 'json' }
 import { requestStatus } from './request-status.mjs'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { registry, decisions } from './skills.mjs'
 import { history } from './history.mjs'
 
 // The project is chosen when launching stdio, never by a tool argument.
@@ -28,20 +29,39 @@ const tools = [
     'get_changes',
     'Read up to 20 recent change requests and their base versions.',
   ],
+  ['list_skills', 'List locally approved rule sets in this project.'],
+  ['get_skill', 'Read the approved skill by ID.'],
+  [
+    'get_decisions',
+    'List decisions for a page, optionally filtered by requirement ID or skill.',
+  ],
+  [
+    'get_skill_evidence',
+    'List recorded checks and evidence IDs for a skill on a page.',
+  ],
 ].map(([name, description], i) => ({
   name,
   description,
   inputSchema: {
     type: 'object',
-    properties: i
-      ? {
-          page: { type: 'string' },
-          ...(i === 1
-            ? { item: { type: 'string' }, remaining: { type: 'boolean' } }
-            : {}),
-        }
-      : {},
-    required: i ? ['page'] : [],
+    properties:
+      i === 0 || i === 3
+        ? {}
+        : i === 4
+          ? { skill: { type: 'string' } }
+          : {
+              page: { type: 'string' },
+              ...(i === 1 || i >= 5 ? { item: { type: 'string' } } : {}),
+              ...(i === 1 ? { remaining: { type: 'boolean' } } : {}),
+              ...(i >= 5 ? { skill: { type: 'string' } } : {}),
+            },
+    required: [0, 3].includes(i)
+      ? []
+      : i === 4
+        ? ['skill']
+        : i === 6
+          ? ['page', 'skill']
+          : ['page'],
     additionalProperties: false,
   },
   annotations: {
@@ -95,6 +115,23 @@ export function respond(root, read, request) {
   const content = (value, isError = false) =>
     reply({ content: [{ type: 'text', text: JSON.stringify(value) }], isError })
   try {
+    if (name === 'list_skills')
+      return content(
+        registry(root).map(
+          ({ id, purpose, version, disabled, scope, framework }) => ({
+            id,
+            purpose,
+            version,
+            disabled,
+            scope,
+            framework,
+          }),
+        ),
+      )
+    if (name === 'get_skill') {
+      const rule = registry(root).find((s) => s.id === args.skill)
+      return rule ? content(rule) : content('Unknown skill', true)
+    }
     const pages = read(root).nodes.filter((n) => n.qa)
     if (name === 'list_pages')
       return content(
@@ -109,6 +146,42 @@ export function respond(root, read, request) {
       )
     const page = pages.find((n) => n.id === args.page)
     if (!page) return content('Unknown page', true)
+    if (['get_decisions', 'get_skill_evidence'].includes(name)) {
+      const results = decisions(history(root, page.id))
+        .filter(
+          (d) =>
+            (args.item === undefined || args.item === d.requirementId) &&
+            (args.skill === undefined || args.skill === d.skillId),
+        )
+        .slice(0, 50)
+      return content(
+        name === 'get_decisions'
+          ? results
+          : results.map(
+              ({
+                runId,
+                skillId,
+                skillVersion,
+                requirementId,
+                requirementVersion,
+                outcome,
+                reason,
+                evidenceIds,
+                at,
+              }) => ({
+                runId,
+                skillId,
+                skillVersion,
+                requirementId,
+                requirementVersion,
+                outcome,
+                reason,
+                evidenceIds,
+                at,
+              }),
+            ),
+      )
+    }
     if (name === 'get_changes') {
       const records = history(root, page.id)
       return content(

@@ -12,6 +12,9 @@ export function mountTree({
   toggleMode,
   requestChange,
   preview,
+  getQa,
+  selectQa,
+  runCase,
 }) {
   const rail = $('reqRail'),
     detail = $('reqDetail')
@@ -66,7 +69,16 @@ export function mountTree({
       comparing = false
       pageId = page.id
     }
-    rail.hidden = !page.qa
+    const qa = getQa()
+    const isQaMode = !!qa
+    if (isQaMode) {
+      active = null
+      originals = false
+      comparing = false
+    }
+    rail.hidden =
+      !page.qa ||
+      (!page.outline && (!page.implemented || !!page.outlineDraft) && !advanced)
     detail.hidden = true
     detail.replaceChildren()
     if (!page.qa) return
@@ -96,22 +108,25 @@ export function mountTree({
     })
     log.setAttribute('aria-pressed', String(comparing))
     log.disabled = running
+    toggle.hidden = isQaMode
     const editable = (item) =>
       item &&
       !page.outlineDraft &&
       (['outline', 'detail'].includes(item.origin) ||
         page.drafts?.some((d) => d.id === item.id))
     const selected = page.verification.items.find((i) => i.id === active)
-    const editButton = button(header, '편집', () =>
-      !originals && editable(selected) ? editItem(selected) : edit(originals),
-    )
-    editButton.title =
-      !originals && editable(selected)
-        ? '선택한 요구사항 수정'
-        : '전체 구조 편집'
-    editButton.disabled = running
-    editButton.hidden = comparing
-    editButton.id = 'editTree'
+    if (!isQaMode) {
+      const editButton = button(header, '편집', () =>
+        !originals && editable(selected) ? editItem(selected) : edit(originals),
+      )
+      editButton.title =
+        !originals && editable(selected)
+          ? '선택한 요구사항 수정'
+          : '전체 구조 편집'
+      editButton.disabled = running
+      editButton.id = 'editTree'
+      editButton.hidden = comparing || !!page.outlineDraft
+    }
     const body = el('div', '', rail)
     body.id = 'reqBody'
     if (comparing) {
@@ -148,10 +163,16 @@ export function mountTree({
       )
       badge.className = 'vhBadge'
     }
-    const roots = requirementTree(page)
+    const items =
+      page.outline && !advanced
+        ? page.verification.items.filter((i) => i.origin === 'outline')
+        : page.verification.items
+    const roots = requirementTree({
+      ...page,
+      verification: { ...page.verification, items },
+    })
     const counts = el('div', '', body)
     counts.className = 'reqCounts'
-    const items = page.verification.items
     const passed = items.filter((i) => i.status === 'pass' && !i.stale).length
     const review = items.filter(
       (i) => i.stale || ['review', 'blocked'].includes(i.status),
@@ -210,17 +231,29 @@ export function mountTree({
         : el('span', '', line)
       expander.className = 'reqExpand'
       const select = button(line, '', () => {
-        active = active === item.id ? null : item.id
-        redraw()
-        if (active) {
-          detail.scrollIntoView({ block: 'nearest' })
-          $('reqClose').focus({ preventScroll: true })
+        if (item.origin === 'outline' && !$('qa').hidden && !running) {
+          selectQa(item)
+        } else {
+          active = active === item.id ? null : item.id
+          redraw()
+          if (active) {
+            detail.scrollIntoView({ block: 'nearest' })
+            $('reqClose').focus({ preventScroll: true })
+          }
         }
       })
       select.dataset.requirement = item.id
       select.className = 'reqSelect'
-      select.setAttribute('aria-pressed', String(active === item.id))
-      mark(select, state)
+      const isActive = isQaMode ? qa.item === item.id : active === item.id
+      select.setAttribute('aria-pressed', String(isActive))
+      if (item.origin === 'outline') {
+        const done =
+          !item.stale &&
+          (item.approved || item.implementation === 'implemented')
+        const tick = el('span', done ? '✓' : '', select)
+        tick.className = 'doneMark' + (done ? ' done' : '')
+        tick.setAttribute('aria-label', done ? '완료' : '미완료')
+      } else mark(select, state)
       el('span', item.text, select).className = 'reqText'
       select.title = item.text + ' · ' + labels[state]
       if (children.length) {
@@ -230,7 +263,7 @@ export function mountTree({
         disclose(expander, sub, page.id + '|' + item.id, item.text)
         for (const c of children) branch(c, sub)
       }
-      if (active === item.id) showDetail(item)
+      if (!isQaMode && active === item.id) showDetail(item)
     }
     function showDetail(item) {
       detail.hidden = false

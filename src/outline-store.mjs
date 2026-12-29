@@ -103,11 +103,13 @@ export async function planOutline(root, current, n, b, followup) {
   }
   if (followup && !sources.length)
     throw Error(
-      '구체화할 새 문장이나 지원되는 자료가 없습니다. 원문으로 요청할 수 있습니다.',
+      '구체화할 새 문장이나 지원되는 자료가 없습니다. 요청 내용을 확인하세요.',
     )
   if (!split && n.outline) {
     if (!sources.length)
-      throw Error('새 요청을 추가하거나 자동 정리를 끄고 다시 구현하세요.')
+      throw Error(
+        '새 요청을 추가하거나 기존 트리에서 수정할 항목을 선택하세요.',
+      )
     data.existing = n.outline.items
   }
   if (split) {
@@ -229,6 +231,16 @@ export function commitOutline(root, current, n, b, followup) {
     throw Error('구성안이 변경됐습니다. 다시 열어 주세요.')
   const pages = validate(current, n, b.pages, true)
   const anchor = n.fields.path[0]
+  if (proposal && b.execute === true) {
+    const old = keysFor(n.outline),
+      seen = new Set()
+    for (const p of pages) walkOutline(p.items, (i) => seen.add(i.key))
+    if ([...old].some((key) => !seen.has(key)))
+      throw Error(
+        '기존 요청을 지울 수 없습니다. 해당 항목에서 따로 수정하세요.',
+      )
+    if (seen.size === old.size) throw Error('구현할 항목을 선택하세요.')
+  }
   const plan = manual ? randomUUID() : n.outline?.plan || proposal.key
   const sources = manual
     ? n.sources

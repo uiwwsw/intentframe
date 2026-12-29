@@ -1,3 +1,5 @@
+import { reviewRail } from './review-rail.mjs'
+import { mountSkills } from './skill-view.mjs'
 import { diffVersions } from './version-diff.mjs'
 import { drawVersionHistory } from './version-view.mjs'
 import { materialKind, picker, receiveFiles } from './material.mjs'
@@ -37,6 +39,8 @@ function client(
   diffVersions,
   materialKind,
   receiveFiles,
+  mountSkills,
+  reviewRail,
 ) {
   const $ = (id) => document.getElementById(id)
   const bind = (id, fn) => ($(id).onclick = () => task(fn))
@@ -53,6 +57,28 @@ function client(
     infrastructure: $('infrastructure').value,
   })
   let goalChanged = false
+  const diagnostics = new Map()
+  function cliWarning() {
+    const warning = $('cliWarning'),
+      id = n?.qa ? n.settings.agent : $('projectAgent').value,
+      r = diagnostics.get(id)
+    warning.hidden =
+      !r ||
+      !!(
+        r.usable &&
+        r.auth !== 'login' &&
+        (id !== 'codex' || r.auth === 'ready')
+      ) ||
+      data?.flow.phase === 'running'
+    if (!warning.hidden) {
+      warning.textContent = r.name + ' · ' + r.label + ' · 연결 설정 열기'
+      warning.onclick = () => $('setupCli').click()
+    }
+  }
+  document.addEventListener('cli-result', (e) => {
+    diagnostics.set(e.detail.id, e.detail)
+    cliWarning()
+  })
   function cliHint() {
     const option = $('projectAgent').selectedOptions[0]
     $('installCodex').hidden =
@@ -72,8 +98,12 @@ function client(
     $('infrastructure').value = settings.infrastructure || 'auto'
     $('database').value = settings.database || 'auto'
     platformHint(settings.framework)
-    $('projectAgent').value = settings.agent
-    cliHint()
+    if ($('projectAgent').value !== settings.agent) {
+      $('projectAgent').value = settings.agent
+      cliHint()
+      document.dispatchEvent(new Event('check-cli'))
+    }
+    cliWarning()
     $('output').value = settings.output
     $('purpose').value = settings.purpose || ''
     $('outputHint').textContent =
@@ -125,6 +155,7 @@ function client(
   async function task(fn) {
     if (busy) return
     busy = true
+    $('runOutline').inert = true
     $('next').disabled = $('run').disabled = true
     $('design').disabled = true
     $('recordFeatures').disabled = true
@@ -134,6 +165,7 @@ function client(
       status(e.message, true)
     } finally {
       busy = false
+      $('runOutline').inert = false
       $('next').disabled = !!data?.flow.pausing
       $('run').disabled = data?.flow.phase === 'running'
       $('design').disabled = false
@@ -141,7 +173,8 @@ function client(
     }
   }
   async function api(action, params = {}) {
-    const runtimeQuery = action === 'cliRuntime' || action === 'stopCli'
+    const runtimeQuery =
+      action === 'doctor' || action === 'cliRuntime' || action === 'stopCli'
     if (
       !runtimeQuery &&
       groupDirty &&
@@ -198,6 +231,30 @@ function client(
       ].includes(action)
     )
       throw Error('먼저 요구사항을 저장하세요.')
+    const needsAgent =
+      !params.qaItem &&
+      params.execute &&
+      [
+        'planPages',
+        'splitBranch',
+        'feedback',
+        'run',
+        'start',
+        'saveOutline',
+        'propose',
+        'selection',
+      ].includes(action) &&
+      params.mode !== 'verify'
+    if (needsAgent && n?.qa) {
+      const id = n.settings.agent
+      const [check] = await api('doctor', { agent: id })
+      diagnostics.set(id, check)
+      cliWarning()
+      if (!$('cliWarning').hidden)
+        throw Error(
+          check.name + ' · ' + check.label + ' · 연결 설정을 확인하세요.',
+        )
+    }
     const r = await fetch('/api', {
       method: 'POST',
       headers: { 'X-Studio': token, 'Content-Type': 'application/json' },
@@ -236,7 +293,10 @@ function client(
     await navigator.clipboard.writeText($('mcpText').value)
     status('MCP 설정을 복사했습니다.')
   })
+  let qaMode = null
+  const getQa = () => qaMode
   const evidence = setupEvidence({
+    getQa,
     receiveFiles,
     $,
     el,
@@ -524,7 +584,7 @@ function client(
     $('showChecks').focus()
   }
   $('showHistory').onclick = () => {
-    $('historyFilter').value = 'changes'
+    $('historyFilter').value = 'all'
     if ($('proof').open) $('historyFilter').onchange()
     $('proof').open = true
     $('proof').scrollIntoView({ block: 'start' })
@@ -942,7 +1002,11 @@ function client(
     current.focus?.focus()
   }
   bind('cancelItem', async () => endItemEdit())
-  bind('saveItem', async () => {
+  bind('saveItem', () => saveEditedItem(false))
+  bind('rerunItem', () => saveEditedItem(true))
+  async function saveEditedItem(run) {
+    if (run && !confirm(warnRun() + ' 수정한 항목 하나만 구현하고 검증할까요?'))
+      return
     const { item, statement, expected } = editingItem
     pane.inert = true
     try {
@@ -953,6 +1017,22 @@ function client(
       })
       endItemEdit()
       await render(fresh)
+      if (run) {
+        if (!n.verification.items.some((i) => i.id === item.id))
+          throw Error(
+            '수정한 항목의 ID가 달라졌습니다. 실행 범위를 확인하세요.',
+          )
+        status('선택한 요구사항만 구현하고 검증하는 중…')
+        await render(
+          await api('selection', {
+            execute: true,
+            ids: [item.id],
+            mode: 'implement',
+          }),
+        )
+        status('선택한 항목의 실행 기록과 검증 결과를 확인하세요.')
+        return
+      }
       $('reqDetail').scrollIntoView({ block: 'nearest' })
       status(
         '선택한 요구사항을 저장했습니다. 변경 이력에서 이전 내용을 볼 수 있습니다.',
@@ -963,8 +1043,210 @@ function client(
     } finally {
       pane.inert = false
     }
+  }
+  const complete = (i) =>
+    !i.stale && (i.implementation === 'implemented' || i.approved)
+  function syncQA() {
+    const item =
+      qaMode && n.verification.items.find((i) => i.id === qaMode.item)
+    $('work').classList.toggle('itemDetail', !!item)
+    if (item) $('headline').textContent = '기능 상세'
+    $('reqBack').hidden = $('qaTarget').hidden = !item
+    $('deleteRequirement').hidden = item?.origin !== 'outline'
+    $('qaDecision').hidden = true
+    if (!item) {
+      $('qaTarget').replaceChildren()
+      $('qaDecision').replaceChildren()
+      return
+    }
+    $('qaFile').textContent = item.text
+    const host = $('qaTarget')
+    host.replaceChildren()
+    const checks = n.qaCases.filter((c) => c.item === item.id)
+    const failed = checks.some((c) => c.status === 'fail')
+    el(
+      'b',
+      failed
+        ? '문제 있음'
+        : !complete(item)
+          ? '구현 확인 필요'
+          : checks.some((c) => c.status !== 'pass')
+            ? '테스트 대기'
+            : '완료',
+      host,
+    )
+    el('span', item.expected || item.text, host)
+    const edit = el('button', '수정', host)
+    edit.id = 'editRequirement'
+    edit.onclick = () => editItem(item)
+    const key = item.source.slice(n.file.length + 1)
+    const find = (rows) =>
+      rows.map((r) => (r.key === key ? r : find(r.children))).find(Boolean)
+    const children = find(n.outline?.items || [])?.children || []
+    const group = el('div', '', host)
+    if (children.length) el('strong', '하위 요구사항', group)
+    for (const c of children) {
+      const child = n.verification.items.find(
+        (x) => x.source === n.file + '#' + c.key,
+      )
+      if (child)
+        el(
+          'button',
+          (complete(child) ? '✓ ' : '○ ') + child.text,
+          group,
+        ).onclick = () => task(() => selectCheck(child))
+    }
+    if (checks.length)
+      el(
+        'strong',
+        '테스트 ' +
+          checks.filter((c) => c.status === 'pass').length +
+          '/' +
+          checks.length,
+        group,
+      )
+    for (const check of checks) {
+      const label = {
+        pass: '통과',
+        fail: '실패',
+        manual: '직접 확인',
+        pending: '실행 대기',
+        stale: '다시 확인',
+        blocked: '검사 차단',
+      }[check.status]
+      const btn = el('button', label + ' · ' + check.title, group)
+      btn.className = 'qaChild'
+      btn.dataset.status = check.status
+      btn.onclick = () => task(() => selectCheck(item, check))
+    }
+    const records = n.detailHistory.filter((e) => e.item === item.id)
+    if (records.length) {
+      const log = el('details', '', host)
+      el('summary', '변경 기록 ' + records.length, log)
+      for (const r of records)
+        el(
+          'p',
+          new Date(r.at).toLocaleString() +
+            ' · ' +
+            (r.kind === 'rename'
+              ? r.previous + ' → ' + r.title
+              : r.added.map((c) => c.statement).join(' · ')) +
+            ' — ' +
+            r.message,
+          log,
+        )
+    }
+  }
+  bind('reqBack', async () => {
+    qaMode = null
+    await render(data)
   })
+  bind('deleteRequirement', async () => {
+    if (
+      !qaMode ||
+      !confirm(
+        '이 요구사항과 하위 항목을 삭제할까요? 이전 기록과 구현 파일은 유지됩니다.',
+      )
+    )
+      return
+    const state = await api('deleteRequirement', {
+      item: qaMode.item,
+      confirmed: true,
+    })
+    qaMode = null
+    await render(state)
+    status('요구사항을 삭제했습니다. 변경 이력에 이전 트리가 남습니다.')
+  })
+  async function selectCheck(item, check) {
+    if (!check && qaMode?.item !== item.id) {
+      qaMode = { item: item.id }
+      document.body.classList.remove('showPages')
+      $('togglePages').setAttribute('aria-expanded', 'false')
+      await render(data)
+    }
+    if (!qaMode) return
+    $('brief').open = false
+    $('qaTools').open = false
+    syncQA()
+    document.body.classList.remove('showPages')
+    $('togglePages').setAttribute('aria-expanded', 'false')
+    const variant = $('design').value
+    await evidence(
+      n,
+      variant,
+      variant ? n.variants[n.designs.indexOf(variant)] : n.qa,
+    )
+    drawTree(n, data.scene, advanced, false)
+    if ($('live').hidden) await showLive()
+    $('work').scrollTop = 0
+    if (!check) {
+      status('해당 페이지를 열었습니다. 화면에서 조건을 직접 확인하세요.')
+      return
+    }
+    const panel = $('qaDecision')
+    panel.hidden = false
+    panel.replaceChildren()
+    el('b', check.title, panel)
+    requestAnimationFrame(() => panel.scrollIntoView({ block: 'nearest' }))
+    const details = el('details', '', panel)
+    el('summary', '테스트 원문과 근거', details)
+    el('p', check.message, details)
+    if (check.steps.length)
+      el('pre', JSON.stringify(check.steps, null, 2), details)
+    if (check.result?.at) {
+      el(
+        'p',
+        (check.status === 'stale' ? '이전 버전 · ' : '') +
+          (check.result.by === 'browser' ? 'Chrome 검사' : '직접 판정') +
+          ' · ' +
+          (check.result.reason || check.result.status),
+        details,
+      )
+      if (check.result.image) {
+        const img = el('img', '', details)
+        img.alt = '검사 화면'
+        img.src =
+          'data:image/png;base64,' +
+          (await api('evidence', { digest: check.result.image })).content
+      }
+    }
+    for (const [action, title] of [
+      ['auto', '이 테스트 실행'],
+      ['pass', '직접 확인 · 통과'],
+      ['fail', '문제 있음'],
+    ]) {
+      if (action === 'auto' && !check.steps.length) continue
+      const button = el('button', title, panel)
+      button.onclick = () =>
+        task(async () => {
+          const reason = action === 'fail' ? prompt('어디가 잘못됐나요?') : ''
+          if (reason === null) return
+          button.disabled = true
+          try {
+            const state = await api('checkCase', {
+              caseKey: check.key,
+              version: n.qa.key,
+              execute: action === 'auto',
+              manual: action,
+              reason,
+            })
+            await render(state)
+            const updated = n.qaCases.find((c) => c.key === check.key)
+            await selectCheck(item, updated)
+            status(updated.result?.reason || '검증 결과를 기록했습니다.')
+          } finally {
+            button.disabled = false
+          }
+        })
+    }
+  }
+  function overlayDirty() {
+    return dirty || outlineDirty || groupDirty || editingItem
+  }
   const drawTree = mountTree({
+    getQa,
+    selectQa: (item) => task(() => selectCheck(item)),
+    runCase: (item, c) => task(() => selectCheck(item, c)),
     $,
     el,
     api,
@@ -1025,6 +1307,7 @@ function client(
       target.scrollIntoView({ block: 'center' })
     },
   })
+  const refreshSkills = mountSkills({ $, api, render, task })
   const drawRegister = setupRegister({
     $,
     el,
@@ -1249,6 +1532,14 @@ function client(
         n.existing ||
         data.usage.some((r) => r.id === n.id && r.applied))
     const result = ready && !running && (built || previewing)
+    if (
+      changed ||
+      !result ||
+      n.outlineDraft ||
+      !n.verification?.items.some((i) => i.id === qaMode?.item)
+    )
+      qaMode = null
+    $('work').classList.toggle('itemDetail', !!qaMode)
     $('qa').hidden = !result
     $('work').classList.toggle('hasApp', !!result)
     if (!result && $('work').classList.contains('composeMore'))
@@ -1315,6 +1606,7 @@ function client(
     drawOutline(changed)
     drawGroups(changed)
     drawRegister(data, n, changed)
+    refreshSkills(data, n)
     $('headline').textContent = {
       ready: '구현 준비 완료',
       blocked: '요구사항 확인 필요',
@@ -1435,7 +1727,8 @@ function client(
               : '명세 검증 완료'),
         !!data.errors.length,
       )
-    if (result) {
+    syncQA()
+    if (result && !n.outlineDraft) {
       await showQA()
       if ($('qaTools').open) showCapture()
       else await showLive()
@@ -1444,70 +1737,47 @@ function client(
   }
   let outlineDirty = false,
     outlinePages = []
-  const preferences = new Map()
   function automatic() {
     return (
       n?.qa &&
       !n.outlineDraft &&
-      $('autoArrange').checked &&
       (!n.outline ||
         dirty ||
         n.sources.some((s) => !n.outline.sources.includes(s.id)))
     )
   }
   function planLabel() {
-    const multi = data.nodes.filter((p) => p.qa).length > 1
-    const canArrange = n.qa && !n.outlineDraft && data.flow.phase !== 'running'
-    const choice = $('arrangeChoice')
-    choice.hidden = !canArrange
-    $('autoArrange').checked =
-      preferences.get(n.id) ??
-      (n.settings.mode === 'auto' &&
-        n.settings.requirementsMode !== 'manual' &&
-        !n.checklist?.length &&
-        data.flow.phase !== 'paused')
-    $('run').textContent = n.implemented
-      ? '다시 구현'
-      : multi
-        ? '이 페이지 구현'
-        : '구현하기'
-    const inEditor =
-      $('brief').open ||
-      previewing ||
-      multi ||
-      !n.qa ||
-      ['paused', 'running', 'qa', 'done'].includes(data.flow.phase)
-    const target = inEditor ? $('run') : $('next')
-    if (choice.nextElementSibling !== target) target.before(choice)
-    $('next').classList.toggle(
-      'editorRun',
-      !!n.qa &&
-        ($('brief').open || previewing) &&
-        !multi &&
-        !['paused', 'running'].includes(data.flow.phase),
-    )
-    $('arrangeHint').hidden = !canArrange
-    $('arrangeHint').textContent = $('autoArrange').checked
-      ? n.outline && !automatic()
-        ? '저장한 트리를 그대로 사용합니다. 새 요청을 입력하면 필요한 조건을 추가합니다.'
-        : n.outline
-          ? '기존 조건을 유지하고 필요한 페이지와 세부 조건을 추가합니다.'
-          : n.existing || n.settings.framework === 'custom'
-            ? '요청을 세부 조건으로 정리한 뒤 이 페이지를 구현합니다.'
-            : '필요한 페이지와 세부 조건을 정리해 추가한 뒤 구현합니다.'
-      : '입력한 요청 그대로 구현합니다. 새 요구사항을 추가하지 않습니다.'
-    choice.title = $('arrangeHint').textContent
-  }
-  const rememberFeedback = $('detailFeedback').onchange
-  $('detailFeedback').onchange = () => {
-    rememberFeedback()
-    preferences.set(n.id, $('detailFeedback').checked)
-    planLabel()
-  }
-  $('autoArrange').onchange = () => {
-    $('detailFeedback').checked = $('autoArrange').checked
-    preferences.set(n.id, $('autoArrange').checked)
-    planLabel()
+    if (!n?.qa) {
+      $('implementPending').hidden = true
+      $('work').classList.remove('reviewing', 'accepted')
+      return
+    }
+    const proposing = !!n.outlineDraft
+    const plan = automatic()
+    $('work').classList.toggle('reviewing', proposing)
+    $('work').classList.toggle('accepted', !!n.outline || !!qaMode)
+    const pending = pendingItems()
+    $('implementPending').hidden =
+      proposing || !pending.length || data.flow.phase === 'running'
+    $('implementPending').title = pending.length + '개 미완료 항목 구현'
+    if ((n.outline || qaMode) && data.flow.phase !== 'running')
+      $('next').hidden = true
+    $('work').classList.toggle('hasResult', !$('qa').hidden)
+    $('run').textContent = plan
+      ? '보내기'
+      : proposing
+        ? '검토 계속하기'
+        : '이 페이지 다시 구현'
+    $('run').title = $('run').textContent + ' (Ctrl 또는 ⌘ + Enter)'
+    if (data.flow.phase !== 'running') {
+      if (plan && data.flow.phase !== 'paused') $('next').hidden = true
+      if (proposing) $('next').hidden = true
+      $('next').classList.toggle(
+        'editorRun',
+        !!$('brief').open && data.flow.phase !== 'paused',
+      )
+      if (proposing) $('headline').textContent = '구현 범위 확인'
+    }
   }
   $('brief').ontoggle = () => {
     if (n) planLabel()
@@ -1515,13 +1785,55 @@ function client(
   const warnRun = () =>
     n.settings.agent +
     '에 명세, 첨부 자료, 코드와 검증 화면을 전달합니다. 여러 기능이 한 항목으로 합쳐지면 한 번 더 정리할 수 있습니다. 구현과 검수, 재시도에 비용이 발생할 수 있습니다.'
+  function pendingItems() {
+    const pending = (n.verification?.items || []).filter(
+      (i) => i.origin === 'outline' && !complete(i),
+    )
+    const additions = pending.filter((i) => n.pendingDetails?.includes(i.id))
+    return additions.length ? additions : pending
+  }
+  bind('implementPending', async () => {
+    if (!confirm(warnRun() + ' 미완료 항목을 구현할까요?')) return
+    const items = pendingItems()
+    const ids = items.map((i) => i.id)
+    if (!ids.length) return
+    $('implementPending').disabled = true
+    try {
+      if (
+        data.flow.phase === 'paused' &&
+        !n.implemented &&
+        !data.usage.some((r) => r.id === n.id && r.applied)
+      )
+        return await advance()
+      await render(
+        await api('selection', { execute: true, mode: 'implement', ids }),
+      )
+    } finally {
+      $('implementPending').disabled = false
+    }
+  })
+  const selectedBranches = (items) =>
+    items
+      .filter((i) => i.included !== false)
+      .map(({ included, ...i }) => ({
+        ...i,
+        key: i.key?.startsWith('draft-') ? undefined : i.key,
+        children: selectedBranches(i.children || []),
+      }))
+  const selectedPages = () =>
+    outlinePages
+      .map((p) => ({ ...p, items: selectedBranches(p.items) }))
+      .filter((p) => p.items.length)
   async function persistOutline(run, allPages = false) {
-    if (run && outlinePages.some((p) => !p.items.length))
+    const pages = n.outlineDraft ? selectedPages() : outlinePages
+    if (n.outlineDraft && !pages.some((p) => p.path === n.fields.path[0]))
+      throw Error('현재 페이지에서 구현할 조건을 한 개 이상 선택하세요.')
+    if (run && pages.some((p) => !p.items.length))
       throw Error('구현할 조건을 한 개 이상 작성하세요.')
     $('outlineEditor').inert = true
     try {
       const fresh = await api('saveOutline', {
-        pages: outlinePages,
+        pages,
         key: n.outlineDraft?.key || n.outline?.plan || n.rev,
         manual: !n.outline && !n.outlineDraft,
         execute: run,
@@ -1543,13 +1855,9 @@ function client(
       $('outlineEditor').inert = false
     }
   }
-  async function makePlan(allPages = false) {
+  async function makePlan() {
     if (outlineDirty || groupDirty)
       throw Error('먼저 편집한 조건을 저장하세요.')
-    if (
-      !confirm($('arrangeHint').textContent + ' ' + warnRun() + ' 시작할까요?')
-    )
-      return
     if (dirty) await render(await api('save', { text: text.value }))
     $('editing').disabled = true
     $('planState').hidden = false
@@ -1569,9 +1877,8 @@ function client(
         '개 페이지 · ' +
         outlinePages.reduce((total, p) => total + count(p.items), 0) +
         '개 요구사항'
-      await persistOutline(true, allPages)
-      if (data.flow.phase === 'running')
-        status(overview + ' 저장 완료 · 구현 중')
+      $('brief').open = false
+      status(overview + ' · 구현할 항목을 선택하세요.')
     } catch (err) {
       $('planState').textContent =
         '요구사항 정리를 완료하지 못했습니다. ' +
@@ -1600,6 +1907,12 @@ function client(
       await render(await api('dismissOutline', { key: n.outlineDraft.key }))
   })
   function drawOutline(changed, manual) {
+    const reviewing = !!n.outlineDraft
+    $('proposalDetail').hidden = $('reviewRail').hidden = !reviewing
+    $('pageRail').classList.toggle('hasDraft', reviewing)
+    const run = $('runOutline')
+    if (reviewing) $('reviewActions').append(run)
+    else $('saveOutline').after(run)
     const panel = $('outline'),
       box = $('outlineEditor')
     panel.hidden = !manual && !n.outline && !n.outlineDraft
@@ -1607,8 +1920,12 @@ function client(
     if (panel.hidden) return
     if (changed || n.outlineDraft) panel.open = !!n.outlineDraft
     $('dismissOutline').hidden = !n.outlineDraft
+    $('saveOutline').hidden = !!n.outlineDraft
+    $('cancelOutline').hidden = !!n.outlineDraft
+    $('runOutline').textContent = n.outlineDraft ? '구현하기' : '저장 후 구현'
+    if (n.outlineDraft) $('brief').open = false
     $('outlineHint').textContent = n.outlineDraft
-      ? '초안을 수정하거나 불필요한 페이지를 제외하세요. 저장하면 페이지별 Markdown이 생깁니다.'
+      ? '구현할 항목만 선택하세요. 요구사항과 완료 조건을 직접 고칠 수 있습니다. 이미 요청한 항목은 유지됩니다.'
       : '이 페이지의 조건을 편집하세요. 삭제한 내용은 기록에 남고 저장 후 검증 대상에서 빠집니다.'
     if (manual)
       $('outlineHint').textContent =
@@ -1616,9 +1933,36 @@ function client(
     outlinePages = structuredClone(
       n.outlineDraft?.pages || [manual || n.outline],
     )
+    const locked = new Set()
+    function lock(items) {
+      for (const i of items || []) {
+        locked.add(i.key)
+        lock(i.children)
+      }
+    }
+    lock(n.outline?.items)
     const update = () => {
       const count = (items) =>
         items.reduce((sum, i) => sum + 1 + count(i.children), 0)
+      if (n.outlineDraft) {
+        const pages = selectedPages()
+        const amount =
+          pages.reduce((total, p) => total + count(p.items), 0) - locked.size
+        $('outlineTitle').textContent =
+          '요구사항 검토 · ' + pages.length + '페이지 · ' + amount + '개 선택'
+        $('runOutline').disabled =
+          amount < 1 || !pages.some((p) => p.path === n.fields.path[0])
+        $('outlineHint').textContent = !pages.some(
+          (p) => p.path === n.fields.path[0],
+        )
+          ? '현재 페이지에서 한 항목 이상 선택하세요.'
+          : amount < 1
+            ? '새로 구현할 항목을 선택하세요.'
+            : '선택한 항목만 구현합니다. 요구사항과 완료 조건을 직접 고칠 수 있습니다.' +
+              (locked.size ? ' 기존 요청은 유지됩니다.' : '')
+        return
+      }
+      $('runOutline').disabled = false
       $('outlineTitle').textContent =
         (n.outlineDraft
           ? '페이지 구성 초안 · ' + outlinePages.length + '페이지'
@@ -1694,7 +2038,32 @@ function client(
               panel.inert = false
             }
           })
-        drawBranches(section, page.items, { el, change, split, moveBranch })
+        if (n.outlineDraft) {
+          const all = el('input', '', head)
+          all.type = 'checkbox'
+          all.className = 'pageCheck'
+          all.setAttribute('aria-label', page.title + ' 전체 선택')
+          head.prepend(all)
+          const flat = (items) =>
+            items.flatMap((i) => [i, ...flat(i.children || [])])
+          const targets = flat(page.items).filter((i) => !locked.has(i.key))
+          all.checked = targets.every((i) => i.included !== false)
+          all.indeterminate =
+            !all.checked && targets.some((i) => i.included !== false)
+          all.disabled = !targets.length
+          all.onchange = () => {
+            for (const i of targets) i.included = all.checked
+            change(true)
+          }
+        }
+        drawBranches(section, page.items, {
+          el,
+          change,
+          split,
+          moveBranch,
+          reviewing: !!n.outlineDraft,
+          locked,
+        })
         el('button', '＋ 요구사항 추가', section).onclick = () => {
           page.items.push({ statement: '', expected: '', children: [] })
           change(true)
@@ -1702,14 +2071,90 @@ function client(
       }
     }
     const anchor = outlinePages.find((p) => p.path === n.fields.path[0])
-    draw()
-    update()
+    if (reviewing) {
+      const excluded = new Set()
+      const each = (items, fn) =>
+        items.forEach((i) => {
+          fn(i)
+          each(i.children, fn)
+        })
+      const all = outlinePages.flatMap((p) => p.items)
+      let index = 0
+      each(all, (i) => (i.key ??= 'draft-' + index++))
+      $('draftFields').hidden = true
+      $('draftTitle').textContent = '구현할 범위를 확인하세요'
+      $('draftHelp').textContent =
+        '왼쪽에서 항목을 누르면 이름과 완료 조건을 수정할 수 있습니다.'
+      $('closeDraft').onclick = () => $('dismissOutline').click()
+      const change = () => {
+        each(all, (i) => (i.included = !excluded.has(i.key)))
+        update()
+        $('railCount').textContent =
+          '요구사항 · ' + (all.length ? index - excluded.size : 0) + '개 선택'
+        outlineDirty = true
+      }
+      const open = (item, page) => {
+        $('draftFields').hidden = false
+        $('draftTitle').textContent = page.title
+        $('draftHelp').textContent = locked.has(item.key)
+          ? '이미 요청한 항목입니다.'
+          : '편집한 내용은 구현하기를 누를 때 저장됩니다.'
+        for (const [id, key] of [
+          ['draftStatement', 'statement'],
+          ['draftExpected', 'expected'],
+        ]) {
+          const field = $(id)
+          field.value = item[key]
+          field.readOnly = locked.has(item.key)
+          field.oninput = () => {
+            item[key] = field.value
+            redraw()
+            change()
+          }
+        }
+        $('draftRemove').hidden = locked.has(item.key)
+        $('draftRemove').onclick = () => {
+          if (!confirm('초안에서 이 항목과 하위 조건을 삭제할까요?')) return
+          each([item], (i) => excluded.add(i.key))
+          const remove = (items) => {
+            const j = items.indexOf(item)
+            if (j >= 0) items.splice(j, 1)
+            else items.forEach((c) => remove(c.children))
+          }
+          remove(page.items)
+          $('draftFields').hidden = true
+          redraw()
+          change()
+        }
+        document.body.classList.remove('showPages')
+        $('togglePages').setAttribute('aria-expanded', 'false')
+      }
+      const redraw = reviewRail({
+        host: $('proposalTree'),
+        pages: outlinePages,
+        locked,
+        excluded,
+        change,
+        open,
+      })
+      redraw()
+      change()
+      outlineDirty = false
+      box.replaceChildren()
+    } else {
+      draw()
+      update()
+    }
     if (manual) change()
   }
   async function advance() {
     if (data.flow.phase === 'running') return render(await api('pause'))
-    if (!dirty && (outlineDirty || n.outlineDraft)) return planRun()
-    if (automatic()) return makePlan(true)
+    if (n.outlineDraft) {
+      $('outline').open = true
+      return $('outline').scrollIntoView({ block: 'start' })
+    }
+    if (!dirty && outlineDirty) return planRun()
+    if (automatic() && data.flow.phase !== 'paused') return makePlan()
     if (dirty) await render(await api('save', { text: text.value }))
     const f = data.flow,
       pages = data.nodes.filter((p) => p.qa)
@@ -2060,7 +2505,11 @@ function client(
     status(n.verification.reason || '검사 결과를 기록했습니다.')
   })
   bind('run', async () => {
-    if (!dirty && (outlineDirty || n.outlineDraft)) return planRun()
+    if (n.outlineDraft) {
+      $('outline').open = true
+      return $('outline').scrollIntoView({ block: 'start' })
+    }
+    if (!dirty && outlineDirty) return planRun()
     if (automatic()) return makePlan()
     if (dirty) await render(await api('save', { text: text.value }))
     const req = await api('run')
@@ -2104,7 +2553,7 @@ function client(
     if (tab) tab.opener = null
     try {
       status('브라우저에서 결과를 여는 중…')
-      const { url } = await api('preview')
+      const { url } = await api('preview', { item: qaMode?.item })
       if (tab && !tab.closed) tab.location.replace(url)
       $('external').href = url
       $('external').hidden = !!tab
@@ -2126,7 +2575,7 @@ function client(
   }
   async function showLive() {
     try {
-      const { url } = await api('preview')
+      const { url } = await api('preview', { item: qaMode?.item })
       if ($('qa').hidden || $('qaTools').open) return
       $('live').src = url
       $('live').hidden = false
@@ -2280,8 +2729,6 @@ function client(
       $('recordHint').textContent =
         '실행한 기능이 없습니다. 페이지에 scenario를 적거나 검사 설정에서 기획서 시나리오를 선택하세요.'
     await evidence(n, variant, q)
-    if (preferences.has(n.id))
-      $('detailFeedback').checked = preferences.get(n.id)
   }
   function showRecording() {
     $('recordFeatures').checked = data.recordFeatures
@@ -2443,24 +2890,27 @@ export function html(nonce, compose = false, root) {
 <section id="cliRuntime" hidden aria-label="현재 CLI 실행"><b id="cliName"></b><span id="cliClock" role="timer"></span><span id="cliQuiet" role="status"></span><button type="button" id="stopCli">실행 중단</button></section></header>
 <main>
 <button id="togglePages" aria-expanded="false" aria-controls="pageRail">페이지와 요구사항</button><nav id="pageRail"><div class="row"><b>페이지</b><button id="add" aria-label="페이지 추가">＋</button></div><div id="tree"></div><section id="reqRail" aria-label="페이지 요구사항" hidden></section>
+<section id="reviewRail" hidden><h3 id="railCount"></h3><div id="proposalTree"></div><div id="reviewActions"></div></section>
+<button class="primary" id="implementPending" hidden>구현하기</button>
 <section id="stats"><b id="progressLabel"></b><div id="progressBar"></div><small id="reqTotal" style="display:block"></small><small id="total"></small></section></nav>
 <div id="work"><div class="wrap">
-<div class="row toolbar"><h1 id="qaFile"></h1><small id="urlPath"></small><button id="editPage" hidden>요청 원본<small id="inputCount" hidden></small></button><button id="showChecks" aria-expanded="false" aria-controls="reviewPanel" hidden><span id="qaCount"></span></button><button id="showHistory" hidden>요청 기록</button><button id="tryApp" hidden>기본 화면 미리보기</button><button id="browserOpen" hidden>브라우저에서 열기 ↗</button><a id="external" target="_blank" rel="noopener" hidden>결과 열기 ↗</a></div>
+<section id="proposalDetail" hidden><h2 id="draftTitle">구현할 항목을 선택하세요</h2><p id="draftHelp"></p><div id="draftFields" hidden><label>요구사항<input id="draftStatement" maxlength="500"></label><label>완료 조건<textarea id="draftExpected" maxlength="500"></textarea></label><button id="draftRemove">삭제</button></div><button id="closeDraft">요청으로 돌아가기</button></section>
+<div class="row toolbar"><button id="reqBack" hidden>‹ 전체</button><h1 id="qaFile"></h1><small id="urlPath"></small><button id="editPage" hidden>요청 원본<small id="inputCount" hidden></small></button><button id="showChecks" aria-expanded="false" aria-controls="reviewPanel" hidden><span id="qaCount"></span></button><button id="showHistory" hidden>요청 기록</button><button id="tryApp" hidden>기본 화면 미리보기</button><button id="browserOpen" hidden>브라우저에서 열기 ↗</button><button id="deleteRequirement" hidden>삭제</button><a id="external" target="_blank" rel="noopener" hidden>결과 열기 ↗</a></div>
 <section id="singleEdit" hidden aria-label="선택 항목 수정"><h2>요구사항 수정</h2><p id="itemTitle"></p>
 <div class="row"><button data-field="statement">요구사항</button><button data-field="expected">완료 조건</button></div>
 <div id="itemDock"><div class="composer" id="itemComposer"></div>
 <p id="itemError" role="alert"></p>
-<div class="row actions"><button id="cancelItem">취소</button><button class="primary" id="saveItem">변경 저장</button></div></div></section>
-<section id="workProgress" hidden></section>
+<div class="row actions"><button id="cancelItem">취소</button><button id="saveItem">저장</button><button class="primary" id="rerunItem">이 항목만 다시 구현</button></div></div></section>
+<button type="button" id="cliWarning" hidden></button><section id="workProgress" hidden></section>
 <div class="nextCheck"><p id="summary" hidden></p><button id="setupCli" type="button" hidden>Codex 연결 설정</button><button id="retryChecks" type="button" hidden>미통과 항목 다시 검사·수정</button></div>
 <p id="prototype" hidden></p><details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
 <details id="brief"><summary id="file">요구사항</summary>
-<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields(root)}<div class="row"><label for="request">어떤 기능이 필요한가요?</label><details id="versionTools"><summary>버전 지정</summary><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></details></div></div><div id="requestDock"><div class="composer" id="requestBox"><textarea id="request" rows="1" placeholder="요청·링크 입력 또는 이미지·파일 드래그"></textarea><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div id="linked"></div>${picker('attachments', '파일당 최대 20MB')}</div><div class="row actions"><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><label id="arrangeChoice"><input type="checkbox" id="autoArrange">AI가 요구사항 구체화하기</label><button class="primary" id="run" title="구현하기 (Ctrl 또는 ⌘ + Enter)" hidden>이 페이지 구현·검증</button></div><small id="arrangeHint"></small></div></section>
+<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields(root)}<div class="row"><label for="request">어떤 기능이 필요한가요?</label><details id="versionTools"><summary>버전 지정</summary><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></details></div></div><div id="requestDock"><div class="composer" id="requestBox"><textarea id="request" rows="1" placeholder="요청·링크 입력 또는 이미지·파일 드래그"></textarea><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div id="linked"></div>${picker('attachments', '파일당 최대 20MB')}</div><div class="row actions"><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><button class="primary" id="run" title="구현하기 (Ctrl 또는 ⌘ + Enter)" hidden>이 페이지 구현·검증</button></div></div></section>
 <aside id="inspector"><h2>적용 설정</h2><div id="form" class="inspector"></div><div id="limits"></div><h2>실행 기록</h2><div id="history"></div></aside>
 <p id="planState" role="status" hidden></p></fieldset></details>
 <style>
 ${registerStyle}</style>
-<section id="reqDetail" aria-label="선택한 요구사항" hidden></section><section id="qa" hidden>
+<div id="featureInfo"><section id="qaTarget" hidden></section><section id="qaDecision" hidden></section></div><section id="reqDetail" aria-label="선택한 요구사항" hidden></section><section id="qa" hidden>
 <details id="qaTools"><summary id="qaTab">검수 도구</summary><div class="row viewTools"><button id="solo" class="active">결과</button><button id="side">나란히</button><button id="overlay">겹쳐 보기</button><button id="capture" class="primary">캡처</button></div><div class="row tools"><b>디자인</b><select id="design" aria-label="디자인"></select><button id="captureAll" hidden>전체 캡처</button><small id="designHint">디자인이 없으면 요구사항에 첨부하세요.</small><label id="opacity" hidden>실제 화면 비율 <input id="alpha" aria-label="투명도" type="range" value="50"><span id="value">50%</span></label></div>
 <div class="recordBar"><label><input type="checkbox" role="switch" id="recordFeatures" aria-describedby="recordHint"> 기능별 캡처</label><small id="recordHint"></small></div>
 <details id="final"><summary>검사 설정</summary><div class="row"><label><input id="test-pixels" type="checkbox"> 픽셀 차이 0개</label><label><input id="test-monkey" type="checkbox"> 몽키 테스트 <span id="monkeyCount">50</span>회</label><label><input id="test-plan" type="checkbox"> 기획서 시나리오 필수</label></div><small>선택한 검사는 이 시안의 완료 조건에 추가됩니다. 기획서(.md, .txt)에 ‘버튼 → 표시 문구’를 적어 주세요.</small><div class="row"><label><input id="repeat" type="checkbox" disabled> 픽셀 차이가 있으면 AI로 최대 3회 수정</label></div><small>위의 캡처 버튼으로 선택한 시안에 적용합니다. 다시 캡처하면 직접 확인한 조건은 초기화됩니다.</small></details><div class="row audit"><b id="renderState"></b><small id="visual"></small></div><details id="simulation" hidden><summary>로딩 화면 미리보기</summary><div class="row"><select id="loadingChoice" aria-label="로딩 화면"><option value="auto">자동</option><option value="skeleton">스켈레톤</option><option value="spinner">로딩 표시</option><option value="previous">이전 데이터 유지</option></select><button id="applyLoading">페이지에 적용</button></div><p id="loadingNote"></p><div id="loadingSample"></div></details><p id="finalResult" role="status"></p><div class="review"><div><h3>완료 조건</h3><div id="checks"></div></div><div><div class="row"><b>검사 통과율</b><b id="percent"></b></div><div id="bar"></div></div></div></details>
@@ -2470,11 +2920,11 @@ ${registerStyle}</style>
 <details id="outline" hidden><summary id="outlineTitle">페이지 구성</summary>
 <p id="outlineHint"></p><div id="outlineEditor"></div>
 <div class="row"><button id="dismissOutline">초안 닫기</button><button id="cancelOutline">편집 취소</button><button id="saveOutline">구성 저장</button><button class="primary" id="runOutline">저장 후 구현</button></div></details>
-<details id="breakdown" hidden><summary id="checklistTitle">상세 요구사항</summary><p>체크한 조건을 원본 요구사항에 추가합니다. 체크는 검증 통과를 뜻하지 않습니다.</p><div id="groupRows"></div><div class="row"><button id="cancelGroups">편집 취소</button><button id="applyGroups" class="primary">선택 저장</button></div></details><details id="intake" hidden><summary>요구사항 정리</summary><div id="drafts"></div></details><details id="requirementsProgress" hidden><summary>요구사항 검증</summary><div id="requirementsList"></div><button id="verifyPage">페이지 전체 검증만 실행</button></details>
+<details id="skillPanel" hidden></details><details id="breakdown" hidden><summary id="checklistTitle">상세 요구사항</summary><p>체크한 조건을 원본 요구사항에 추가합니다. 체크는 검증 통과를 뜻하지 않습니다.</p><div id="groupRows"></div><div class="row"><button id="cancelGroups">편집 취소</button><button id="applyGroups" class="primary">선택 저장</button></div></details><details id="intake" hidden><summary>요구사항 정리</summary><div id="drafts"></div></details><details id="requirementsProgress" hidden><summary>요구사항 검증</summary><div id="requirementsList"></div><button id="verifyPage">페이지 전체 검증만 실행</button></details>
 <section id="reviewPanel" hidden><div class="row"><h2 class="phaseTitle">요구사항별 검증</h2><button id="closeChecks">접기</button></div>
 <div id="atlas" aria-label="서비스 지도" hidden></div><section id="register" aria-label="프로젝트 요구사항"></section>
 <div id="checksSlot"></div></section></div></div></main>
 <dialog id="sourceDialog"><div class="row"><b id="sourceTitle"></b><a id="sourceDownload">원본 받기</a><button id="closeSource">닫기</button></div><div id="sourceBody"></div></dialog>
 <footer id="footer"><span class="status"></span><span id="message" role="status">불러오는 중…</span><button id="changes" hidden></button><button id="accept" hidden>변경 승인</button></footer>
-<script nonce="${nonce}">(${cliButtons.toString()})('${nonce}');(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${moveBranch.toString()},${requirementTree.toString()},${mountTree.toString()},${drawVersionHistory.toString()},${diffVersions.toString()},${materialKind.toString()},${receiveFiles.toString()})</script></body></html>`
+<script nonce="${nonce}">(${cliButtons.toString()})('${nonce}');(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${moveBranch.toString()},${requirementTree.toString()},${mountTree.toString()},${drawVersionHistory.toString()},${diffVersions.toString()},${materialKind.toString()},${receiveFiles.toString()},${mountSkills.toString()},${reviewRail.toString()})</script></body></html>`
 }

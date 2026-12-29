@@ -71,6 +71,22 @@ function evaluate(plan, records, settings) {
         issue.title + ' · ' + issue.reason,
         issue.status === 'fail',
       )
+    if (item.skill) {
+      if (
+        records.some((r) =>
+          item.skill.rules.some(
+            (rule) =>
+              !r.lifecycle?.tests?.some(
+                (t) => t.id === item.id && t.title === rule.title,
+              ),
+          ),
+        )
+      )
+        return outcome('unknown', '구현 규칙 검사 누락')
+      if (results.some((t) => t.status !== 'pass'))
+        return outcome('review', '규칙을 직접 확인하세요.')
+      return outcome('pass', item.skill.rules.length + '개 규칙 검사 통과')
+    }
     if (item.manual || item.criteria?.some((c) => c.manual))
       return outcome('review', '자동 확인할 수 없는 조건 포함')
     if (
@@ -124,6 +140,7 @@ export async function assess(plan, records, settings, ask, firstRun) {
       error = e.message
     }
     for (const item of items) {
+      if (item.skill) continue
       const rows = reviews.filter((r) => r?.id === item.id)
       const r = rows.length === 1 && rows[0]
       const reason =
