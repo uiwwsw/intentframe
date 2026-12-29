@@ -14,6 +14,7 @@ import { appDir, safe, hash, manifestFile } from './guard.mjs'
 import { comparePixels } from './compare.mjs'
 import { analyze } from './analyze.mjs'
 import { prepareLoading } from './loading.mjs'
+import { exampleRuntime } from './feature-state.mjs'
 import { serve } from './server.mjs'
 
 const require = createRequire(import.meta.url)
@@ -143,7 +144,7 @@ export function progress(root, report, node, design = '') {
   }
 }
 
-export async function preview(root, framework, testing = false) {
+export async function preview(root, framework, testing = false, feature) {
   const report = analyze(root)
   const app = report.existing ? root : safe(root, appDir)
   const source = report.existing ? undefined : prepareLoading(root, report)
@@ -151,7 +152,7 @@ export async function preview(root, framework, testing = false) {
     const server = await serve(
       app,
       0,
-      source,
+      source && feature ? source + exampleRuntime(feature) : source,
       report.existing,
       deliveryAssets(report),
       storagePlan(report.settings, report.existing).database === 'sqlite'

@@ -12,6 +12,8 @@ Send a prompt or attach a file. Studio drafts a tree in the left panel. Select a
 
 Select a feature to open its page and describe the change you need. Studio records a rename, a test, or a child requirement. Tests stay in the feature detail view.
 
+Connected items open in their respective states. In the generated vanilla app, you can use isolated demo data and draft input. When no connection exists, the default page opens. Click **AI로 화면 연결** (Connect with AI) and the project CLI finds the entry path. Opening examples does not change verification results.
+
 For new and imported projects, advanced mode lets you approve skills for a specific requirement, keyword, or project. A skill such as `.intentframe/skills/cart-limit/skill.md` is versioned and can be shared. Activation is approved locally.
 
 ## Can a customer add an eleventh pizza?

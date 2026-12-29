@@ -1402,3 +1402,24 @@ body.basic #work.pageComposer #saveItem::after {
     height: clamp(220px, calc(100dvh - var(--dockH, 130px) - 278px), 65vh);
   }
 }
+
+#featureEntry:not(:empty) {
+  padding: 9px 11px;
+  margin: 8px 0;
+  background: #eaf1ff;
+  color: #294b87;
+  font-size: 13px;
+  border-radius: 9px;
+}
+#featureEntry span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+#qaTarget #featureAction {
+  margin: 6px 0 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--brand);
+  font-weight: 650;
+}

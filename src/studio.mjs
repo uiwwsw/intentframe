@@ -1,3 +1,10 @@
+import { featureInstruction } from './feature-plan.mjs'
+import {
+  featureFor,
+  featureSource,
+  localEntry,
+  saveFeatures,
+} from './feature-state.mjs'
 import { rememberVersion, versionsFor } from './versions.mjs'
 import { planOutline, commitOutline } from './outline-store.mjs'
 import { readOutline, keysFor } from './outline.mjs'
@@ -164,6 +171,7 @@ export function state(root, remember = false) {
       variants,
     }
     if (page) {
+      pageState.featureSource = featureSource(n, report.lock)
       pageState.decisions = decisions(history(root, n.id)).slice(0, 100)
       const saved = loadJSON(root, reportFile(pageState))
       const input = contractInput(
@@ -727,9 +735,12 @@ export function studio(root, port, compose = false) {
   let flow = null
   const context = { busy: false }
   let live, expiry
+  const examples = new Map()
   function stopPreview() {
     clearTimeout(expiry)
     live?.close()
+    for (const view of examples.values()) view.close()
+    examples.clear()
     live = null
   }
   const server = createServer(async (req, res) => {
@@ -1255,6 +1266,45 @@ export function studio(root, port, compose = false) {
         (b.action === 'capture' || b.execute === true)
       )
         stopPreview()
+      if (b.action === 'planFeatures') {
+        if (b.execute !== true || !n.qa.checks[1].pass || !n.outline)
+          throw Error('먼저 구현된 페이지를 선택하세요.')
+        const items = n.verification.items.filter(
+          (i) => i.origin === 'outline' && !n.pendingDetails.includes(i.id),
+        )
+        if (!items.length) throw Error('연결할 구현 항목이 없습니다.')
+        const count = await flow.exclusive(n.id, async () => {
+          const result = await execute(
+            root,
+            n.id,
+            current.revision,
+            undefined,
+            {
+              role: 'plan',
+              purpose: 'feature-states',
+              instruction: featureInstruction,
+              data: items.map(({ id, text, expected, group }) => ({
+                id,
+                text,
+                expected,
+                group,
+              })),
+            },
+          )
+          if (result.problem) throw Error(result.problem)
+          if (state(root).revision !== current.revision)
+            throw Error('연결 중 원본이 변경됐습니다.')
+          return saveFeatures(
+            root,
+            n,
+            n.featureSource,
+            items,
+            result.items,
+            !n.existing && n.settings.framework === 'vanilla',
+          )
+        })
+        return send({ count })
+      }
       if (b.action === 'preview') {
         const path = n.fields.path[0]
         if (!n.qa.checks[1].pass || !/^\/(?!\/)[\p{L}\p{N}_~/-]*$/u.test(path))
@@ -1262,27 +1312,50 @@ export function studio(root, port, compose = false) {
         context.busy = true
         try {
           clearTimeout(expiry)
-          live ??= await preview(root, current.nodes[0].settings.framework)
-          expiry = setTimeout(stopPreview, 30 * 60 * 1000)
-          const url = new URL(path, 'http://127.0.0.1:' + live.port)
           const item = n.verification.items.find((i) => i.id === b.item)
-          // Only reuse a tested deep link for this page. Do not replay user actions.
-          if (item?.status === 'pass' && !item.stale) {
+          if (b.item !== undefined && (!item || item.origin !== 'outline'))
+            throw Error('선택한 요구사항을 확인하세요.')
+          const framework = current.nodes[0].settings.framework
+          const managed = !n.existing && framework === 'vanilla'
+          const unbuilt = !!item && n.pendingDetails.includes(item.id)
+          const feature =
+            item && !unbuilt
+              ? featureFor(n, item, history(root, n.id), managed)
+              : undefined
+          let address = feature?.url,
+            label = feature?.label
+          if (!unbuilt && !feature && item?.status === 'pass' && !item.stale) {
             const step = item.tests
               ?.flatMap((t) => t.steps || [])
               .findLast((s) => s[0] === 'url')
-            if (step) {
-              const link = new URL(step[1], url)
-              if (
-                link.origin === url.origin &&
-                link.pathname === url.pathname
-              ) {
-                url.search = link.search
-                url.hash = link.hash
-              }
-            }
+            address = localEntry(step?.[1], path)
+            if (address && address !== encodeURI(path))
+              label = '검증된 진입 주소'
           }
-          return send({ url: url.href })
+          let view
+          if (managed && feature) {
+            const key = hash(
+              JSON.stringify([n.id, n.featureSource, item.id, feature]),
+            )
+            view = examples.get(key)
+            if (view) examples.delete(key)
+            else view = await preview(root, framework, true, feature)
+            examples.set(key, view)
+            if (examples.size > 12) {
+              const [old, server] = examples.entries().next().value
+              server.close()
+              examples.delete(old)
+            }
+          } else view = live ??= await preview(root, framework)
+          expiry = setTimeout(stopPreview, 30 * 60 * 1000)
+          const url = new URL(address || path, 'http://127.0.0.1:' + view.port)
+          return send({
+            url: url.href,
+            label,
+            example: !!(managed && feature),
+            forms: managed,
+            unbuilt,
+          })
         } finally {
           context.busy = false
         }
