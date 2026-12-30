@@ -39,7 +39,9 @@ export function drawVersionHistory({ body, versions, el, diffVersions }) {
     if (!items.length) return
     const list = el('ul', '', parent)
     for (const item of items) {
-      const row = el('li', item.text, list)
+      const v = versions.find((v) => v.number === Number(target.value))
+      const version = v?.featureVersions?.[item.id]
+      const row = el('li', item.text + (version ? ' · v' + version : ''), list)
       if (item.expected) el('small', item.expected, row)
       renderTree(item.children, row)
     }
@@ -120,6 +122,26 @@ export function drawVersionHistory({ body, versions, el, diffVersions }) {
         v.verification,
       qa,
     )
+    if (v.tests?.length) {
+      const t = block('추가 테스트 · ' + v.tests.length + '개')
+      for (const c of v.tests) {
+        const entry = el('details', '', t)
+        const label =
+          { pass: '통과', fail: '실패', blocked: '실행 불가', stale: '재검사' }[
+            c.status
+          ] || '대기'
+        el('summary', label + ' · ' + c.title, entry)
+        el(
+          'small',
+          '기능 v' +
+            (c.itemVersion || 1) +
+            ' · ' +
+            new Date(c.at).toLocaleString('ko-KR'),
+          entry,
+        )
+        el('pre', JSON.stringify(c.steps, null, 2), entry)
+      }
+    }
     for (const run of v.runs) {
       const entry = el('details', '', qa)
       el(

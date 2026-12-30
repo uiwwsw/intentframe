@@ -200,6 +200,7 @@ for (const file of [
   'src/spec.mjs',
   'src/flow.mjs',
   'src/history.mjs',
+  'src/history-storage.mjs',
   'src/projects.mjs',
   'src/reverse.mjs',
   'src/mcp.mjs',

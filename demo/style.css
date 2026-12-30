@@ -1194,3 +1194,95 @@ dialog::backdrop {
     color: var(--blue);
   }
 }
+
+.preview > [hidden] {
+  display: none;
+}
+.toolbar #reset {
+  margin-left: 0;
+}
+#toggle {
+  border: 1px solid #8193bf;
+  border-radius: 8px;
+  padding: 6px 10px;
+  white-space: nowrap;
+}
+#testPanel {
+  padding: clamp(18px, 3vw, 42px);
+  background: #f6f8fc;
+  flex: 1;
+  min-width: 0;
+}
+#testPanel h2 {
+  font-size: 24px;
+  margin: 8px 0 22px;
+}
+#testPanel small,
+#testPanel p {
+  font-size: 14px;
+  color: var(--muted);
+}
+#testPanel .case {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 12px;
+  padding: 18px;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+}
+.case small {
+  grid-column: 2;
+}
+.case b.unknown {
+  color: #8d5500;
+}
+#testPanel summary {
+  cursor: pointer;
+  color: var(--blue);
+  padding: 8px 0;
+}
+#testPanel pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #edf1fa;
+  padding: 12px;
+  border-radius: 8px;
+}
+#testPanel button {
+  padding: 10px 16px;
+  border-radius: 10px;
+  color: white;
+  background: var(--blue);
+}
+@media (max-width: 490px) {
+  .toolbar {
+    font-size: 14px;
+    gap: 6px;
+    padding: 0 9px;
+  }
+  .toolbar > svg,
+  .toolbar button svg {
+    display: none;
+  }
+  .toolbar #toggle {
+    padding: 5px;
+  }
+  .toolbar small {
+    font-size: 11px;
+  }
+  .toolbar button {
+    font-size: 12px;
+  }
+  #request b {
+    white-space: normal;
+  }
+  #testPanel {
+    padding: 14px;
+  }
+  #testPanel .case {
+    gap: 8px;
+    padding: 12px;
+  }
+}

@@ -363,8 +363,8 @@ export function evidenceUI({
         : ''
     if (!message) throw Error('글, 링크 또는 파일을 추가하세요.')
     const qa = getQa()
-    if (qa && !qa.item) throw Error('먼저 테스트할 항목을 선택하세요.')
-    const capture = page.settings.capture !== false
+    const isVerify = qa?.verify === true
+    const capture = isVerify ? false : page.settings.capture !== false
     let captureFailed = false
     if (
       execute &&
@@ -416,10 +416,11 @@ export function evidenceUI({
         additions,
         intake,
         updateBrief: execute || intake,
-        point,
+        point: isVerify ? null : point,
         variant,
         execute,
-        record: shot?.record,
+        record: isVerify ? undefined : shot?.record,
+        detailMode: isVerify ? 'verify' : 'implement',
       })
       expandRequest(false)
       if (scope === currentScope && (!result.warning || result.qaAdded)) {
@@ -441,13 +442,15 @@ export function evidenceUI({
         $('intake').scrollIntoView({ block: 'start' })
       }
       if (result.qaAdded) {
+        const messages = {
+          rename: '이름을 변경했습니다.',
+          detail: '왼쪽 트리에 추가했습니다.',
+          update: '기능의 조건을 수정했습니다.',
+          parent: '상위 요구사항을 추가했습니다.',
+          test: '테스트를 저장했습니다. 테스트하기를 누르면 함께 실행합니다.',
+        }
         $('feedbackStatus').textContent =
-          result.warning ||
-          {
-            rename: '이름을 변경했습니다.',
-            detail: '왼쪽 트리에 추가했습니다.',
-            test: '이 기능의 필수 테스트에 추가했습니다.',
-          }[result.detailKind]
+          result.warning || messages[result.detailKind]
       } else if (result.intake) {
         $('feedbackStatus').textContent = '원문을 등록했습니다.'
       } else if (result.proposal) {
@@ -462,9 +465,11 @@ export function evidenceUI({
           $('feedbackStatus').textContent = '요청 기록됨 · ' + result.warning
         } else {
           $('feedbackStatus').textContent = execute
-            ? capture
-              ? '수정 후 캡처 완료 · 결과를 확인하세요.'
-              : '수정 후 검수 기록을 확인하세요.'
+            ? isVerify
+              ? '테스트를 저장했습니다.'
+              : capture
+                ? '수정 후 캡처 완료 · 결과를 확인하세요.'
+                : '수정 후 검수 기록을 확인하세요.'
             : captureFailed
               ? '기준 화면 캡처 실패 · 요청과 첨부만 보관했습니다. 기록에서 이어서 요청하세요.'
               : '수정 요청을 기록했습니다.'
@@ -519,7 +524,9 @@ export function evidenceUI({
       })
     }
     const names = {
-      'qa-request': 'QA 테스트 요청',
+      'qa-request': '기능 요청',
+      'detail-change': '요구사항 변경',
+      'qa-case': '테스트 저장',
       'qa-result': 'QA 결과',
       'skill-run': '규칙 적용',
       'skill-approval': '규칙 승인',
@@ -586,7 +593,15 @@ export function evidenceUI({
         (x) => x.type === 'failure' || x.type === 'captureFailure',
       )
       const execution = children.find((x) => x.receipt)?.receipt || r.receipt
-      el('h3', info ? info.kind + ' · ' + info.label : names[r.type], row)
+      el(
+        'h3',
+        info
+          ? info.kind + ' · ' + info.label
+          : r.type === 'qa-request' && r.detailMode !== 'implement'
+            ? '테스트 요청'
+            : names[r.type],
+        row,
+      )
       const versionDisplay = []
       if (info) {
         versionDisplay.push('요청 ' + r.key.slice(-8))
@@ -976,17 +991,28 @@ export function evidenceUI({
     variant = design
     $('basis').textContent = '기준 버전 ' + node.qa.key.slice(0, 8)
     const qa = getQa()
-    const next = JSON.stringify([node.id, design, qa?.item ?? null])
-    $('fix').textContent = '보내기'
+    const isVerify = qa?.verify === true
+    const next = JSON.stringify([
+      node.id,
+      design,
+      qa?.item ?? null,
+      ...(isVerify ? ['verify'] : []),
+    ])
+    $('fix').textContent = isVerify ? '테스트 추가' : '보내기'
     $('fix').title = $('fix').textContent + ' (Ctrl 또는 ⌘ + Enter)'
-    $('requestText').placeholder = qa
-      ? qa.item
-        ? '이 기능의 문제, 테스트 방법, 변경할 내용을 적거나 파일을 첨부하세요.'
-        : '트리에서 검증할 항목을 선택하세요.'
-      : '요구사항을 적거나 이미지와 파일을 드래그하세요.'
+    $('requestText').placeholder = isVerify
+      ? '어떤 동작을 했을 때 어떤 결과가 나와야 하나요?'
+      : qa?.item
+        ? '이 기능에서 수정하거나 추가할 내용을 적어 주세요.'
+        : '요구사항을 적거나 이미지와 파일을 드래그하세요.'
+    document.querySelector('label[for=requestText]').textContent = isVerify
+      ? '테스트 추가'
+      : qa
+        ? '기능 변경'
+        : '다음 요구사항'
     $('requestText').setAttribute(
       'aria-label',
-      qa ? '선택한 기능에 요청' : '수정 요청',
+      isVerify ? '테스트 추가' : qa ? '선택한 기능에 요청' : '수정 요청',
     )
     $('deferRequest').hidden = !!qa
     $('requestText').disabled = !!qa && !qa.item
@@ -1008,13 +1034,14 @@ export function evidenceUI({
     }
     shot = q.capture
     showOrigin()
-    $('requestHelp').textContent =
-      (shot
-        ? '현재 버전의 기본 캡처를 첨부합니다. '
-        : page.settings.capture === false
-          ? '캡처 없이 기록합니다. '
-          : '요청 시 기본 화면을 자동 캡처합니다. ') +
-      '원문과 검증 결과는 요청 기록에 남습니다.'
+    $('requestHelp').textContent = isVerify
+      ? '기준과 테스트 코드를 저장합니다. 테스트하기로 이 기능의 테스트를 함께 실행합니다.'
+      : (shot
+          ? '현재 버전의 기본 캡처를 첨부합니다. '
+          : page.settings.capture === false
+            ? '캡처 없이 기록합니다. '
+            : '요청 시 기본 화면을 자동 캡처합니다. ') +
+        '원문과 검증 결과는 요청 기록에 남습니다.'
     $('visual').textContent = shot ? score(shot.score) : '캡처 대기'
     $('renderState').textContent = !shot?.lifecycle
       ? '렌더링 미확인'

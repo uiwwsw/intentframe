@@ -456,11 +456,13 @@ nav {
   font-size: 17px;
 }
 @media (max-width: 720px) {
+  main:has(#work.itemDetail) #togglePages,
   main:has(#work.singleStart) #togglePages {
     display: block;
     width: calc(100% - 24px);
     margin: 12px;
   }
+  body:not(.showPages) main:has(#work.itemDetail) #pageRail,
   body:not(.showPages) main:has(#work.singleStart) #pageRail {
     display: none;
   }
@@ -1456,4 +1458,114 @@ body.basic #work.pageComposer #saveItem::after {
   padding: 0;
   color: var(--brand);
   font-weight: 650;
+}
+
+/* 검증모드 */
+#work.verifying #qa {
+  display: contents !important;
+}
+body:has(#work.verifying) #implementPending,
+#work.verifying #qa > :not(.feedback),
+#work.verifying #browserOpen,
+#work.verifying #deleteRequirement,
+#work.verifying #tryApp,
+#work.verifying #featureEntry,
+#work.verifying #editRequirement,
+#work.verifying #showHistory,
+#work.verifying #qaTools {
+  display: none !important;
+}
+
+/* 검증모드 #featureInfo: 전체 너비 차지, 가로 중앙 정렬 */
+#work.itemDetail.verifying .wrap {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+#work.itemDetail.verifying #featureInfo {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  max-width: 900px;
+  width: 100%;
+  margin: 0 auto;
+  overflow: visible;
+  max-height: none;
+  min-width: 0;
+}
+
+/* #qaTarget > div 중복 스크롤 제거 */
+#work.itemDetail.verifying #qaTarget > div {
+  max-height: none;
+  overflow: visible;
+}
+
+/* 검증모드 qaChild: 흰 배경, 충분한 패딩의 목록 행 */
+#work.itemDetail.verifying #qaTarget > div button.qaChild {
+  background: white;
+  padding: 12px 16px;
+  border-radius: 8px;
+  border: 1px solid #e6ebf2;
+  margin: 8px 0;
+  box-shadow: 0 1px 2px #12234408;
+}
+#work.itemDetail.verifying #qaTarget > div button.qaChild:hover {
+  background: #f8faff;
+  border-color: #d9e5ff;
+}
+
+/* #testActions: 가로 flex, 제목 왼쪽, 버튼 우측, gap, 모바일 600이하 줄바꿈 */
+#testActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+#testActions > *:first-child {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  #testActions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #testActions > *:first-child {
+    width: 100%;
+  }
+}
+
+/* #modeToggle: header 안 버튼, aria-pressed=true에서만 파란 글씨 연파랑 배경 */
+#modeToggle {
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+#modeToggle:hover {
+  background: #f0f4fa;
+}
+#modeToggle[aria-pressed='true'] {
+  color: #254dce;
+  background: #e6edff;
+  border-color: #adc2f7;
+}
+
+#historyWarning {
+  color: #803f08;
+  background: #fff6db;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+#modeToggle {
+  white-space: nowrap;
+}
+#qaDecision pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#work.verifying #testActions > button {
+  min-height: 36px;
 }
