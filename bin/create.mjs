@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { setGoal } from '../src/config.mjs'
+import { projectTemplate, setGoal } from '../src/config.mjs'
 import { workflow } from '../src/ci.mjs'
 import {
   mkdirSync,
@@ -40,9 +40,10 @@ if (
   process.exit(values.help ? 0 : 1)
 }
 const goal = setGoal(
-  '# My project\n\nframework = ' +
-    template +
-    '\nagent = codex\nstrategy = balanced\n',
+  projectTemplate(
+    'My project',
+    'framework = ' + template + '\nagent = codex\nstrategy = balanced\n',
+  ),
   values,
 )
 const root = resolve(positionals[0])
@@ -266,5 +267,6 @@ console.log(
     root +
     ' (' +
     template +
-    '). Enter the directory, then run npm install and npm run dev.',
+    '). Enter the directory, then run npm install and npm run dev.\n' +
+    'Describe your stack and shared rules under "## 프로젝트 설명" in intent.md. Request features in Studio.',
 )

@@ -141,8 +141,51 @@ export const defaults = {
   maxRepairAttempts: 3,
   ...Object.fromEntries(limits.map((k) => [k, 'ask'])),
 }
+
+// Also serialized into Studio so the file editor and the settings parser
+// agree on exactly which lines are prose.
+export function projectSection(text) {
+  let start = -1,
+    fence = ''
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/\r$/, '')
+    const mark = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
+    if (fence) {
+      if (mark && mark[1].startsWith(fence) && !mark[2].trim()) fence = ''
+      continue
+    }
+    if (mark) {
+      fence = mark[1]
+      continue
+    }
+    if (start < 0) {
+      if (/^## 프로젝트 설명[ \t]*\r?$/.test(line)) start = i
+    } else if (/^## IntentFrame[ \t]*\r?$/.test(line)) {
+      return { start, end: i }
+    }
+  }
+  return start < 0 ? null : { start, end: -1 }
+}
+
+export function projectTemplate(title, settingsText) {
+  return (
+    '# ' + title + '\n\n## 프로젝트 설명\n\n## IntentFrame\n\n' + settingsText
+  )
+}
+
+function projectConfigText(text) {
+  const section = projectSection(text)
+  if (!section) return text
+  const lines = text.split('\n')
+  lines.fill('', section.start, section.end < 0 ? lines.length : section.end)
+  return lines.join('\n')
+}
+
 export function readDocument(text, file, base) {
-  const { fields: data, entries } = document(text)
+  const { fields: data, entries } = document(
+    base ? text : projectConfigText(text),
+  )
   const schema = base ? page : project
   const errors = [],
     own = Object.create(null),
@@ -250,16 +293,20 @@ export function loadProject(root) {
 }
 
 // Patch a single scalar while preserving prose, delimiters, ordering and line endings.
-export function patch(text, key, value) {
+export function patch(text, key, value, projectFile = true) {
   if (!Object.hasOwn(project, key) && !fields.includes(key))
     throw Error('Unknown scalar')
   if (typeof value !== 'string' || /[\r\n]/.test(value) || !value.trim())
     throw Error('Invalid value')
-  const hits = document(text).entries.filter((e) => e.key === key)
+  const hits = document(
+    projectFile ? projectConfigText(text) : text,
+  ).entries.filter((e) => e.key === key)
   if (hits.length > 1) throw Error('Duplicate setting')
   const lines = text.split('\n')
   if (!hits.length) {
     const nl = text.includes('\r\n') ? '\r\n' : '\n'
+    if (projectFile && projectSection(text)?.end === -1)
+      text += nl + '## IntentFrame' + nl
     return text + (text.endsWith('\n') ? '' : nl) + key + ' = ' + value + nl
   }
   const i = hits[0].line - 1
@@ -278,7 +325,9 @@ export function setGoal(
   if (typeof purpose !== 'string' || !project.purpose(purpose || ' '))
     throw Error('목적은 한 줄, 240자 이내로 작성하세요.')
   let updated = patch(text, 'output', output)
-  const rows = document(updated).entries.filter((e) => e.key === 'purpose')
+  const rows = document(projectConfigText(updated)).entries.filter(
+    (e) => e.key === 'purpose',
+  )
   if (rows.length > 1) throw Error('purpose 설정이 중복됐습니다.')
   if (purpose.trim()) updated = patch(updated, 'purpose', purpose.trim())
   else if (rows.length)
@@ -313,7 +362,7 @@ export function setAgent(text, agent) {
 // Changing the local runner alone must not turn a finished page back into a new task.
 export function projectInputs(text) {
   const lines = text.split('\n')
-  for (const { key, line } of document(text).entries) {
+  for (const { key, line } of document(projectConfigText(text)).entries) {
     if (key === 'agent')
       lines[line - 1] =
         'agent = codex' + (lines[line - 1].endsWith('\r') ? '\r' : '')

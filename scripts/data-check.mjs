@@ -109,6 +109,7 @@ else console.log(JSON.stringify({items:p.verification.map(i=>({id:i.id,criteria:
   if (process.env.SCRATCH_DIR)
     await page.screenshot({ path: join(process.env.SCRATCH_DIR, 'multi.png') })
   await el('#tree button').filter({ hasText: '프로젝트 설정' }).click()
+  await el('#projectOptions > summary').click()
   await el('#platform summary').click()
   await el('#infrastructure').selectOption('static')
   await el('#database').selectOption('indexeddb')

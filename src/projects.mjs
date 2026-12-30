@@ -9,12 +9,33 @@ import {
   readdirSync,
 } from 'node:fs'
 import { safe, hash, manifestFile, lockFile, appDir } from './guard.mjs'
-import { setGoal } from './config.mjs'
+import { projectTemplate, projectSection, setGoal } from './config.mjs'
 import { targets } from './targets.mjs'
 import { draftPage } from './reverse.mjs'
 import { document } from './spec.mjs'
 import { analyze } from './analyze.mjs'
 import { starter } from './starter.mjs'
+
+// Only adopt a file explicitly started as a project description. Existing
+// configuration files without a matching manifest still need manual recovery.
+function readDescription(root) {
+  const file = safe(root, 'intent.md')
+  if (!existsSync(file)) return ''
+  const stat = lstatSync(file)
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > 1024 * 1024) return null
+  const raw = readFileSync(file, 'utf8')
+  const section = projectSection(raw)
+  if (
+    section?.start !== 0 ||
+    section.end !== -1 ||
+    raw.match(/^## 프로젝트 설명[ \t]*\r?$/gm)?.length !== 1 ||
+    raw.includes('\uFFFD') ||
+    raw.includes('\0') ||
+    projectSection(raw + '\n## IntentFrame').end < 0
+  )
+    return null
+  return raw
+}
 
 export function setupPlan(root) {
   const has = (file) => existsSync(safe(root, file))
@@ -27,9 +48,12 @@ export function setupPlan(root) {
   const owners = {}
   let framework = 'vanilla',
     issue = ''
-  if (has('.intentframe') || has('intent.md') || has('routes'))
+  const description = readDescription(root)
+  if (has('.intentframe') || description === null || has('routes'))
     issue =
-      '기존 intent.md, routes 또는 .intentframe 폴더와 충돌합니다. 파일을 변경하지 않았습니다.'
+      description === null
+        ? '기존 intent.md를 보호하기 위해 중단했습니다. 새 설명 파일은 첫 줄에 ## 프로젝트 설명을 적고, ## IntentFrame 설정은 초기화 후 추가하세요.'
+        : '기존 routes 또는 .intentframe 폴더와 충돌합니다. 파일을 변경하지 않았습니다.'
   else if (deps.next) {
     framework = 'next'
     const base = has('src/app') ? 'src/app' : 'app'
@@ -127,8 +151,25 @@ export function setupPlan(root) {
       drafts[id] = draftPage(id, file, source)
     }
   }
-  const signature = hash(JSON.stringify([framework, owners, issue, digests]))
-  return { name, framework, owners, existing, issue, signature, drafts }
+  const signature = hash(
+    JSON.stringify([
+      framework,
+      owners,
+      issue,
+      digests,
+      hash(description ?? ''),
+    ]),
+  )
+  return {
+    name,
+    framework,
+    owners,
+    existing,
+    issue,
+    signature,
+    drafts,
+    description,
+  }
 }
 export function setup(root, signature, edits, goal) {
   const plan = setupPlan(root)
@@ -145,10 +186,19 @@ export function setup(root, signature, edits, goal) {
       /[\x00-\x1f]/.test(brief))
   )
     throw Error('새 프로젝트의 첫 요구사항은 한 줄, 4000자 이내로 작성하세요.')
-  const intent = setGoal(
-    '# ' + name.replace(/[\r\n]/g, ' ') + '\n\nframework = ' + framework + '\n',
-    goal,
-  )
+  const { description } = plan
+  const nl = description.includes('\r\n') ? '\r\n' : '\n'
+  const settings = 'framework = ' + framework + nl
+  const initial = description
+    ? description +
+      (description.endsWith('\n') ? '' : nl) +
+      nl +
+      '## IntentFrame' +
+      nl +
+      nl +
+      settings
+    : projectTemplate(name.replace(/[\r\n]/g, ' '), settings)
+  const intent = setGoal(initial, goal)
   const drafts = edits ?? plan.drafts
   if (existing) {
     if (!drafts || Object.keys(drafts).length !== Object.keys(owners).length)
@@ -190,7 +240,16 @@ export function setup(root, signature, edits, goal) {
     for (const [file, source] of Object.entries(starter))
       write(appDir + '/' + file, source)
   }
-  write('intent.md', intent)
+  if (description) {
+    if (
+      readDescription(root) !== description ||
+      !intent.startsWith(description)
+    )
+      throw Error('intent.md가 변경됐습니다. 파일을 다시 확인하세요.')
+    writeFileSync(safe(root, 'intent.md'), intent.slice(description.length), {
+      flag: 'a',
+    })
+  } else write('intent.md', intent)
   for (const id of Object.keys(owners))
     write(
       id + '/page.md',
@@ -262,14 +321,18 @@ export const goalStyle =
   '#platform{padding:8px 12px;margin:6px 0;border:1px solid #d8dfec;border-radius:10px}#platform summary{padding:6px 0;cursor:pointer;font-weight:600;font-size:14px}#platform label,#platform small{display:block;margin:10px 0 5px}#goal{display:grid;gap:8px;margin:0 0 20px;min-width:0}#goal select,#goal input{width:100%;min-width:0;padding:10px 12px;border:1px solid #cbd0dd;border-radius:8px;background:#fff;color:#191d31;font:inherit}#goal #checkAgent{justify-self:start;margin:0 0 8px;padding:7px 11px;background:#f1f5ff;color:#2649a7;border:1px solid #cbd9ff;font:inherit;font-size:13px;border-radius:7px;cursor:pointer}#goal label{font-weight:650}#goal small{color:#565e73;line-height:1.55;font-weight:400}#outputHint{margin-bottom:6px;overflow-wrap:anywhere}'
 export function welcome(plan, nonce, root) {
   const { name, framework, existing, owners, issue, signature, drafts } = plan
-  const sources = Object.values(owners).flat()
   return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>프로젝트 시작 · IntentFrame Studio</title><style>
- *{box-sizing:border-box}body{margin:0;background:#f7f8fc;color:#17182a;font:15px -apple-system,BlinkMacSystemFont,sans-serif}header{background:white;border-bottom:1px solid #e1e3ee;padding:19px 24px;font-size:19px;font-weight:700;letter-spacing:-.5px}header em{font: bold 21px monospace;color:#443adc}main{max-width:690px;margin:clamp(36px,10vh,120px) auto;padding:0 22px}h1{font-size:30px;letter-spacing:-1px;margin:8px 0}p,small{color:#61657a;line-height:1.65}p{margin:12px 0 24px}article{padding:28px;background:white;border:1px solid #dce0ed;border-radius:16px;overflow-wrap:anywhere}b{color:#453cc8}button{background:#3d37cf;color:white;border:0;border-radius:8px;padding:13px 24px;font:inherit;cursor:pointer}li{margin:8px 0}ul{padding-left:20px;margin-bottom:24px}textarea{width:100%;height:200px;margin:10px 0;padding:10px;border:1px solid #dce0ed;border-radius:8px;font:inherit}details{margin:16px 0;padding:10px;background:#fcfcfd;border:1px solid #e1e3ee;border-radius:8px}summary{cursor:pointer;font-weight:600}${goalStyle}</style>
- <header><em>[ ]</em> IntentFrame Studio</header><main><article><b>${escape(name)} · ${framework}</b><h1>${issue ? '프로젝트 확인 필요' : existing ? '기존 코드에서 요구사항 가져오기' : '새 프로젝트 시작'}</h1><p>${issue ? escape(issue) : existing ? '로컬에서 찾은 화면 요소로 Markdown 초안을 만들었습니다. 내용을 검토한 뒤 가져오세요. 기존 소스와 실행 명령은 그대로 유지됩니다.' : '첫 페이지의 요구사항을 작성하고 디자인과 기획 자료를 첨부할 수 있습니다.'}</p>
+ *{box-sizing:border-box}body{margin:0;word-break:keep-all;background:#f7f8fc;color:#17182a;font:15px -apple-system,BlinkMacSystemFont,sans-serif}header{background:white;border-bottom:1px solid #e1e3ee;padding:19px 24px;font-size:19px;font-weight:700;letter-spacing:-.5px}header em{font: bold 21px monospace;color:#443adc}main{max-width:690px;margin:clamp(36px,10vh,120px) auto;padding:0 22px}h1{font-size:30px;letter-spacing:-1px;margin:8px 0}p,small{color:#61657a;line-height:1.65}p{margin:12px 0 24px}article{padding:28px;background:white;border:1px solid #dce0ed;border-radius:16px;overflow-wrap:anywhere}b{color:#453cc8}button{background:#3d37cf;color:white;border:0;border-radius:8px;padding:13px 24px;font:inherit;cursor:pointer}li{margin:8px 0}ul{padding-left:20px;margin-bottom:24px}textarea{width:100%;height:200px;margin:10px 0;padding:10px;border:1px solid #dce0ed;border-radius:8px;font:inherit}details{margin:16px 0;padding:10px;background:#fcfcfd;border:1px solid #e1e3ee;border-radius:8px}summary{cursor:pointer;font-weight:600}#startOptions{background:#fff;padding:14px;margin:20px 0}#startOptions #goal{margin:18px 0 0}#startAgent{font-weight:400;margin-left:6px}#startProject{width:100%;font-weight:600}code{font-size:14px;color:#443adc}p[role=status]:empty{display:none}@media(max-width:500px){main{padding:0 14px;margin:30px auto}article{padding:22px}h1{font-size:25px}}${goalStyle}</style>
+ <header><em>[ ]</em> IntentFrame Studio</header><main><article><b>${escape(name)} · ${framework}</b><h1>${issue ? '프로젝트 확인 필요' : existing ? '기존 코드에서 요구사항 가져오기' : '새 프로젝트 시작'}</h1><p>${issue ? escape(issue) : existing ? '로컬에서 찾은 화면 요소로 Markdown 초안을 만들었습니다. 내용을 검토한 뒤 가져오세요. 기존 소스와 실행 명령은 그대로 유지됩니다.' : '기능은 스튜디오에서 요청하세요. 기술 스택과 공통 규칙은 <code>intent.md</code>에 자유롭게 적을 수 있습니다.'}</p>
  ${
    issue
      ? ''
-     : goalFields(root, existing) +
+     : (plan.description
+         ? '<p>작성한 <code>intent.md</code>는 그대로 두고 파일 끝에 실행 설정을 추가합니다.</p>'
+         : '') +
+       '<details id="startOptions"><summary>세부 설정 <small id="startAgent"></small></summary>' +
+       goalFields(root, existing) +
+       '</details>' +
        (drafts
          ? Object.entries(drafts)
              .map(
@@ -282,10 +345,8 @@ export function welcome(plan, nonce, root) {
  `,
              )
              .join('')
-         : '<ul>' +
-           sources.map((f) => '<li>' + escape(f) + '</li>').join('') +
-           '</ul>') +
-       '<p>새로 만들 파일 · intent.md, routes/ 아래 페이지별 page.md, .intentframe/ 관리 파일</p><button id="startProject">' +
+         : '') +
+       '<button id="startProject">' +
        (drafts
          ? 'Markdown으로 가져오기'
          : existing
@@ -298,6 +359,14 @@ export function welcome(plan, nonce, root) {
 }
 
 function setupDoctor(token) {
+  document.addEventListener('cli-result', ({ detail }) => {
+    const ready =
+      detail.usable &&
+      detail.auth !== 'login' &&
+      (detail.id !== 'codex' || detail.auth === 'ready')
+    document.getElementById('startAgent').textContent =
+      detail.name + (ready ? '' : ' · ' + detail.label)
+  })
   const host = document.getElementById('infrastructure')
   const db = document.getElementById('database')
   host.onchange = db.onchange = () => {

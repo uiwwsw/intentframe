@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs'
 const treeCSS = readFileSync(new URL('./tree.css', import.meta.url), 'utf8')
 const mapCSS = readFileSync(new URL('./map.css', import.meta.url), 'utf8')
 import { registerUI, registerStyle } from './register-ui.mjs'
+import { projectSection } from './config.mjs'
 import { goalFields, goalStyle, cliButtons } from './projects.mjs'
 import { requestStatus } from './request-status.mjs'
 import { studioTheme } from './studio-theme.mjs'
@@ -41,6 +42,7 @@ function client(
   receiveFiles,
   mountSkills,
   reviewRail,
+  projectSection,
 ) {
   const $ = (id) => document.getElementById(id)
   const bind = (id, fn) => ($(id).onclick = () => task(fn))
@@ -406,6 +408,15 @@ function client(
     end = '<!-- /intentframe:request -->'
   function parts(raw) {
     const lines = raw.split('\n')
+    const section = n?.id === 'project' && projectSection(raw)
+    if (section) {
+      const { start, end } = section
+      return {
+        before: lines.slice(0, start),
+        body: lines.slice(start + 1, end < 0 ? lines.length : end).join('\n'),
+        after: end < 0 ? [] : lines.slice(end + 1),
+      }
+    }
     const a = lines.findIndex((l) => l.trim() === start)
     const b = lines.findIndex((l) => l.trim() === end)
     if (a >= 0 && b > a)
@@ -623,6 +634,31 @@ function client(
     $('proof').scrollIntoView({ block: 'start' })
   }
   request.oninput = () => {
+    if (n.id === 'project') {
+      const { before, after } = parts(text.value)
+      const next = [
+        ...before,
+        '## 프로젝트 설명',
+        request.value,
+        '## IntentFrame',
+        ...after,
+      ].join('\n')
+      const section = projectSection(next)
+      if (
+        !section ||
+        section.end !== before.length + 1 + request.value.split('\n').length
+      ) {
+        request.setCustomValidity(
+          '코드 블록을 닫고, 설정 구분자 ## IntentFrame은 설명에 단독으로 쓰지 마세요.',
+        )
+        request.reportValidity()
+        return
+      }
+      request.setCustomValidity('')
+      text.value = next
+      text.oninput()
+      return
+    }
     if (request.value.includes(start) || request.value.includes(end)) {
       request.setCustomValidity('예약된 문서 구분자는 사용할 수 없습니다.')
       request.reportValidity()
@@ -674,6 +710,7 @@ function client(
       : '이 페이지 구현·검증'
     $('markdown').hidden = advanced ? false : true
     $('plain').hidden = advanced
+    $('projectOptions').hidden = advanced || n.id !== 'project'
     request.hidden = advanced
     $('simulation').hidden = !advanced
     $('file').textContent = advanced
@@ -681,8 +718,17 @@ function client(
       : n.qa
         ? '요청 원본 · ' + n.file
         : n.id === 'project'
-          ? '프로젝트 설명'
+          ? '프로젝트 설명 · intent.md'
           : n.file
+    const project = n.id === 'project'
+    $('work').classList.toggle('projectFile', project)
+    $('versionTools').hidden = project
+    $('requestLabel').textContent = project
+      ? '프로젝트 설명 · intent.md'
+      : '어떤 기능이 필요한가요?'
+    request.placeholder = project
+      ? '어떤 서비스인가요? 사용할 기술과 모든 기능에 적용할 규칙을 자유롭게 적으세요.'
+      : '요청·링크 입력 또는 이미지·파일 드래그'
     request.value = parts(text.value).body
     request.setCustomValidity('')
     listFiles()
@@ -1658,7 +1704,7 @@ function client(
     }
     $('version').value = ''
     goalChanged = false
-    $('goal').hidden = n.id !== 'project'
+    if (changed) $('projectOptions').open = false
     fillGoal(data.nodes[0].settings)
     text.value = n.text
     pending.clear()
@@ -1806,7 +1852,7 @@ function client(
         .filter(Boolean)
         .join(' · ')
     }
-    $('summary').hidden = !$('summary').textContent
+    $('summary').hidden = n.id === 'project' || !$('summary').textContent
     $('retryChecks').hidden =
       running ||
       !unresolved.length ||
@@ -1862,6 +1908,14 @@ function client(
         $('history'),
       )
     if (
+      n.id === 'project' &&
+      data.errors.length === 1 &&
+      data.errors[0] === 'routes Missing requirements: required'
+    )
+      status(
+        '공통 규칙은 intent.md에 저장됩니다. 첫 기능은 페이지에서 요청하세요.',
+      )
+    else if (
       !advanced &&
       n.qa &&
       !n.text.trim() &&
@@ -2606,7 +2660,12 @@ function client(
   )
   bind('save', async () => {
     await render(await api('save', { text: text.value }))
-    if (!data.errors.length)
+    if (
+      n.id === 'project' &&
+      data.errors.every((e) => e.endsWith(' Missing requirements: required'))
+    )
+      status('저장 완료 · intent.md')
+    else if (!data.errors.length)
       status(
         '저장 완료 · ' +
           n.file +
@@ -2645,6 +2704,11 @@ function client(
     if (!discard()) return
     await render(await api('state'), 'project')
     $('brief').open = true
+    if (advanced) {
+      advanced = false
+      controls()
+    }
+    $('projectOptions').open = true
     $('checkAgent').scrollIntoView({ block: 'center' })
     $('checkAgent').click()
   })
@@ -3067,11 +3131,12 @@ export function html(nonce, compose = false, root) {
 <div class="row actions"><button id="cancelItem">취소</button><button id="saveItem">저장</button><button class="primary" id="rerunItem">이 항목만 다시 구현</button></div></div></section>
 <p id="historyWarning" role="alert" hidden></p><button type="button" id="cliWarning" hidden></button><section id="workProgress" hidden></section>
 <div class="nextCheck"><p id="summary" hidden></p><button id="setupCli" type="button" hidden>Codex 연결 설정</button><button id="retryChecks" type="button" hidden>미통과 항목 다시 검사·수정</button></div>
-<p id="prototype" hidden></p><details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
+<p id="prototype" hidden></p>
 <details id="brief"><summary id="file">요구사항</summary>
-<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain">${goalFields(root)}<div class="row"><label for="request">어떤 기능이 필요한가요?</label><details id="versionTools"><summary>버전 지정</summary><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></details></div></div><div id="requestDock"><div class="composer" id="requestBox"><textarea id="request" rows="1" placeholder="요청·링크 입력 또는 이미지·파일 드래그"></textarea><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div id="linked"></div>${picker('attachments', '파일당 최대 20MB')}</div><div class="row actions"><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><button class="primary" id="run" title="구현하기 (Ctrl 또는 ⌘ + Enter)" hidden>이 페이지 구현·검증</button></div></div></section>
+<fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain"><div class="row"><label id="requestLabel" for="request">어떤 기능이 필요한가요?</label><details id="versionTools"><summary>버전 지정</summary><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></details></div></div><div id="requestDock"><div class="composer" id="requestBox"><textarea id="request" rows="1" placeholder="요청·링크 입력 또는 이미지·파일 드래그"></textarea><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div id="linked"></div>${picker('attachments', '파일당 최대 20MB')}</div><div class="row actions"><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><button class="primary" id="run" title="구현하기 (Ctrl 또는 ⌘ + Enter)" hidden>이 페이지 구현·검증</button></div></div><details id="projectOptions"><summary>세부 설정</summary>${goalFields(root)}</details></section>
 <aside id="inspector"><h2>적용 설정</h2><div id="form" class="inspector"></div><div id="limits"></div><h2>실행 기록</h2><div id="history"></div></aside>
 <p id="planState" role="status" hidden></p></fieldset></details>
+<details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
 <style>
 ${registerStyle}</style>
 <div id="featureInfo"><section id="qaTarget" hidden></section><section id="qaDecision" hidden></section></div><section id="reqDetail" aria-label="선택한 요구사항" hidden></section><section id="qa" hidden>
@@ -3090,5 +3155,5 @@ ${registerStyle}</style>
 <div id="checksSlot"></div></section></div></div></main>
 <dialog id="sourceDialog"><div class="row"><b id="sourceTitle"></b><a id="sourceDownload">원본 받기</a><button id="closeSource">닫기</button></div><div id="sourceBody"></div></dialog>
 <footer id="footer"><span class="status"></span><span id="message" role="status">불러오는 중…</span><button id="changes" hidden></button><button id="accept" hidden>변경 승인</button></footer>
-<script nonce="${nonce}">(${cliButtons.toString()})('${nonce}');(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${moveBranch.toString()},${requirementTree.toString()},${mountTree.toString()},${drawVersionHistory.toString()},${diffVersions.toString()},${materialKind.toString()},${receiveFiles.toString()},${mountSkills.toString()},${reviewRail.toString()})</script></body></html>`
+<script nonce="${nonce}">(${cliButtons.toString()})('${nonce}');(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${moveBranch.toString()},${requirementTree.toString()},${mountTree.toString()},${drawVersionHistory.toString()},${diffVersions.toString()},${materialKind.toString()},${receiveFiles.toString()},${mountSkills.toString()},${reviewRail.toString()},${projectSection.toString()})</script></body></html>`
 }

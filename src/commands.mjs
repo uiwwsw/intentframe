@@ -2,7 +2,6 @@ import { versionsFor } from './versions.mjs'
 import { markdown } from './intake.mjs'
 import { timeline, reportFor } from './tracking.mjs'
 import { basename, relative, resolve } from 'node:path'
-import { createInterface } from 'node:readline/promises'
 import { randomUUID } from 'node:crypto'
 import {
   existsSync,
@@ -55,22 +54,11 @@ async function select(root, v) {
   if (v.agent) return checkAgent(v.agent)
   if (!process.stdin.isTTY || v.json || v['non-interactive']) return 'codex'
   const rows = await doctor(root)
-  const selected =
+  return (
     rows.find((r) => r.auth === 'ready')?.id ||
     rows.find((r) => r.installed)?.id ||
     'codex'
-  console.log(
-    rows.map((r) => r.id + ' · ' + r.name + ' · ' + r.label).join('\n'),
   )
-  const rl = createInterface({ input: process.stdin, output: process.stdout })
-  try {
-    return checkAgent(
-      (await rl.question('프로젝트 CLI [' + selected + '] ')).trim() ||
-        selected,
-    )
-  } finally {
-    rl.close()
-  }
 }
 
 export async function command(root, cmd, target, v) {
@@ -165,7 +153,7 @@ export async function command(root, cmd, target, v) {
       next:
         plan.existing || v.brief
           ? 'intent plan'
-          : 'routes/page.md에 첫 요구사항을 적어 주세요.',
+          : 'intent.md에 프로젝트 설명과 기술 스택을 적고 npx intent dev로 스튜디오에서 기능을 요청하세요.',
     })
   }
   const flow = workflow(root, () => state(root, cmd === 'versions'), implement)

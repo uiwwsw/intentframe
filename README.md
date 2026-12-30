@@ -49,7 +49,7 @@ npm install -D @uiwwsw/intentframe
 npx intent dev
 ```
 
-Studio can draft Markdown requirements from supported HTML, React and Next.js screens. Review the draft under **Import Requirements from Existing Code** and select **Start Migration**. Your source files and existing development command stay in place. Add any business rules the code cannot reveal. An initialized repository opens directly in Studio.
+Studio can draft Markdown requirements from supported HTML, React and Next.js screens. Review the draft under **Import Requirements from Existing Code** and select **Import as Markdown**. Your source files and existing development command stay in place. Add any business rules the code cannot reveal. An initialized repository opens directly in Studio.
 
 ### Create a new app
 
@@ -62,9 +62,31 @@ npm run dev
 
 Choose `vanilla`, `react` or `next`. In generated projects, `npm run dev` opens Studio and `npm run generate` opens the requirements editor. The pizza shop is a separate web demo.
 
+### Describe the project once, then request features in Studio
+
+Open `intent.md` at the project root. Write in your own words under `## 프로젝트 설명` (project description). Include your audience, stack and rules that should apply across pages. **Project settings** edits this same file.
+
+```md
+# Neighborhood market
+
+## 프로젝트 설명
+Neighbors sell used goods locally. Prioritize small screens.
+Use our existing Node.js server and SQLite. Show prices in won.
+Keep phone numbers private.
+
+## IntentFrame
+framework = vanilla
+agent = codex
+database = auto
+```
+
+Now ask Studio to let sellers upload a photo and list an item. The CLI receives the shared description when planning, implementing and writing tests. Only feature requests belong in the page tree. Settings under `## IntentFrame` control the runtime. Mentioning a technology in prose does not install dependencies or switch frameworks. Keep secrets out of the file.
+
+For an empty app, run `npx intent init` after installation to generate the file before opening a browser. Edit it, then run `npx intent dev`. You can also write the file first, starting with the exact heading `## 프로젝트 설명` and just the description. Initialization appends the runtime settings. For existing applications, review migration drafts first. Previously initialized projects keep their settings.
+
 ### Connect a coding agent
 
-Choose a CLI in project settings or use the terminal. Studio supports Codex and Claude Code, with experimental Gemini and OpenCode adapters.
+Choose a CLI under **Project settings → Advanced settings** or use the terminal. Studio supports Codex and Claude Code, with experimental Gemini and OpenCode adapters.
 
 ```sh
 npx intent agent codex
@@ -76,7 +98,7 @@ Use **Check CLI Connection** or `npx intent doctor codex` to check the Codex lau
 
 CLI calls have no time limit by default. Studio shows elapsed time and warns after a minute without new output. A quiet CLI can still be working. Stop the current call with **Stop Execution**. The incomplete reply is discarded. Set **CLI Timeout (minutes)** in advanced mode or add `cliTimeoutMinutes = 30` to `intent.md` for a 30-minute limit per call. A page can override this in `page.md`. Set it to `0` to wait without a deadline.
 
-**Database and hosting.** Configure **Database & Runtime** during setup or in project settings. The defaults `database = auto` and `infrastructure = auto` in `intent.md` give new vanilla apps a local Node.js server and SQLite at `.intentframe/data/app.sqlite`. Automated checks use a separate in-memory database. React, Next.js and static exports use browser IndexedDB, separate per origin. Existing apps keep their own data layer. Select `sqlite`, `indexeddb` or `none` for storage and `local` or `static` for hosting. Static export does not copy SQLite data. Generated apps use async `window.intentFrame.store.get(key)`, `.set(key, value)` and `.remove(key)`. Use only non-sensitive single-user prototype data. No cloud resources are provisioned.
+**Database and hosting.** Open **Advanced settings → Database & Runtime** at startup or in project settings. The defaults `database = auto` and `infrastructure = auto` in `intent.md` give new vanilla apps a local Node.js server and SQLite at `.intentframe/data/app.sqlite`. Automated checks use a separate in-memory database. React, Next.js and static exports use browser IndexedDB, separate per origin. Existing apps keep their own data layer. Select `sqlite`, `indexeddb` or `none` for storage and `local` or `static` for hosting. Static export does not copy SQLite data. Generated apps use async `window.intentFrame.store.get(key)`, `.set(key, value)` and `.remove(key)`. Use only non-sensitive single-user prototype data. No cloud resources are provisioned.
 
 The CLI handles authentication. Studio does not ask for your API key. Running an agent may send source files, requests, attachments and screenshots to its provider and incur charges. Use trusted repositories and keep secrets out of your requests.
 
@@ -106,7 +128,7 @@ Open **Requirements → History** and pick two versions. Inspect additions, edit
 
 | Location | Contents |
 | --- | --- |
-| `intent.md` | Project goal, output, framework, CLI and check defaults |
+| `intent.md` | Project description, shared rules, stack, CLI and test defaults |
 | `routes/page.md`, `routes/cart/page.md` | Original requests, nested requirements, expected results and page overrides |
 | Sibling `resources/` and `history/v001.md` | Attached files and versioned brief snapshots |
 | `.intentframe/requirements/` and `.intentframe/tests/` | Stable requirement IDs and replayable checks |
@@ -120,7 +142,7 @@ Saving identical content or repeating checks keeps the version number. External 
 <details>
 <summary>Project defaults and page settings</summary>
 
-Set defaults in `intent.md`.
+Set defaults under `## IntentFrame` in `intent.md`.
 
 ```ini
 purpose = Customers order pizza for pickup
