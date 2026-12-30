@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { hash, safe } from './guard.mjs'
 import { history, event } from './history.mjs'
 import { discover } from './discover.mjs'
+import { gateItem, qaCases } from './qa-tree.mjs'
 import { verdict } from './verdict.mjs'
 
 export function candidates(root, page, items, rows) {
@@ -136,6 +137,7 @@ export function track(
   const treeSave = rows.find((r) => r.type === 'outline-saved')
   const kept = new Map((treeSave?.retained || []).map((x) => [x.id, x]))
   const available = page.qa.checks[1].pass
+  page.qaCases = qaCases(rows, input.items, page.qa.key)
   const items = input.items.map((def) => {
     const last = latest.get(def.id)
     const summary = last?.summary
@@ -176,7 +178,8 @@ export function track(
       : !last && legacy
         ? saved.items.find((i) => i.id === def.id)
         : null
-    const item = raw?.attested ? { ...raw, ...raw.attested } : raw
+    const base = raw?.baseOutcome ? { ...raw, ...raw.baseOutcome } : raw
+    const item = base?.attested ? { ...base, ...base.attested } : base
     const status = item?.status || 'unknown'
     const decision = decisions.get(def.id)
     const resultKey = last?.key || ''
@@ -202,7 +205,7 @@ export function track(
               : 'unknown')
     const stale = (!!last && !current) || (!!decision && !active && !current)
     const previous = changes.get(def.id)?.previous
-    return {
+    const tracked = {
       ...item,
       ...def,
       tests,
@@ -227,6 +230,9 @@ export function track(
         JSON.stringify([
           resultKey,
           decision?.key,
+          page.qaCases
+            .filter((c) => c.item === def.id)
+            .map((c) => [c.key, c.result?.key]),
           policy,
           fingerprint,
           input.key,
@@ -239,6 +245,28 @@ export function track(
         (status === 'pass' || confirmed) &&
         !['blocked', 'fail'].includes(status),
     }
+    const gated = gateItem(tracked, page.qaCases)
+    if (def.origin === 'outline') {
+      const automatic = tests.map((test, index) => {
+        const matching = (item?.results || []).filter(
+          (r, k) => k % tests.length === index && r.title === test.title,
+        )
+        const result = matching.find((r) => r.status !== 'pass') || matching[0]
+        const status = stale ? 'stale' : result?.status || 'pending'
+        return {
+          ...test,
+          builtIn: true,
+          key: 'test-' + index,
+          status,
+          result: result && { ...result, by: 'browser', at: summary?.at },
+        }
+      })
+      gated.testRows = [
+        ...page.qaCases.filter((c) => c.item === def.id),
+        ...automatic,
+      ]
+    }
+    return gated
   })
   const valid =
     saved?.key === input.key &&
@@ -266,6 +294,12 @@ export function decide(root, page, b) {
   const i = report?.items.find((x) => x.id === b.item)
   if (!i || i.token !== b.token)
     throw Error('검증 결과가 바뀌었습니다. 다시 확인하세요.')
+  if (
+    i.requiredTests &&
+    !i.requiredTests.met &&
+    (b.value === true || b.value === 'implemented')
+  )
+    throw Error('이 기능의 필수 테스트를 모두 통과해야 합니다.')
   const row = {
     type: 'decision',
     version: page.qa.key,

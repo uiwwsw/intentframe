@@ -14,7 +14,7 @@ import { saveIntake, markdown } from './intake.mjs'
 import { track, decide, timeline } from './tracking.mjs'
 import { approveSkill, registry, decisions, sourceChecks } from './skills.mjs'
 import { interpretDetail, detailInstruction } from './detail-intent.mjs'
-import { qaCases } from './qa-tree.mjs'
+import { gateItem } from './qa-tree.mjs'
 import { planInstruction } from './test-generator.mjs'
 import { validSteps } from './test-runner.mjs'
 import { doctor, installCodex } from './local-cli.mjs'
@@ -223,11 +223,6 @@ export function state(root, remember = false) {
             if (!attempted.has(id)) waiting.add(id)
       }
       pageState.pendingDetails = [...waiting]
-      pageState.qaCases = qaCases(
-        journal,
-        pageState.verification.items,
-        pageState.qa.key,
-      )
       pageState.checklist = checklist(text, pageState.proposal?.groups)
       pageState.sources = input.sources
       if (remember)
@@ -278,7 +273,10 @@ export async function snapshotPage(
       node.settings.captureInteractions &&
       node.settings.capture,
     output: node.settings.output,
-    tests: node.settings.functionalTest ? contract?.tests : [],
+    tests: [
+      ...(node.settings.functionalTest ? contract?.tests || [] : []),
+      ...(contract?.requiredTests || []).filter((c) => c.steps.length),
+    ],
     monkeyCount: node.settings.monkeyCount,
     // Reproduce the same random sequence across both checks and repairs.
     seed: contract
@@ -409,7 +407,10 @@ export async function regression(root, current, page) {
     throw Error(
       page.id + ' · 오래된 검증 기준입니다. 스튜디오에서 다시 검증하세요.',
     )
-  const cases = page.settings.functionalTest ? (contract?.tests ?? []) : []
+  const cases = [
+    ...(page.settings.functionalTest ? (contract?.tests ?? []) : []),
+    ...requiredFor(page).filter((c) => c.steps.length),
+  ]
   const checks = []
   for (const variant of page.designs.length ? page.designs : ['']) {
     const proof = {
@@ -471,9 +472,99 @@ export async function regression(root, current, page) {
     output: page.settings.output,
     checks,
     untested,
-    pass: !untested.length && checks.length > 0 && checks.every((c) => c.pass),
+    pass:
+      !(page.qaCases || []).some(
+        (c) => !c.steps.length && c.status !== 'pass',
+      ) &&
+      !untested.length &&
+      checks.length > 0 &&
+      checks.every((c) => c.pass),
   }
 }
+// The approved contract stays immutable. Extra checks are keyed separately
+// so a fresh manual verdict can clear its own gate without rewriting history.
+function requiredFor(page, ids) {
+  return (page.qaCases || [])
+    .filter((c) => !ids || ids.includes(c.item))
+    .map((c) => ({
+      caseKey: c.key,
+      id: c.item,
+      title: c.title,
+      steps: c.steps,
+    }))
+}
+async function runRequired(root, page, checks) {
+  if (!checks.length) return
+  const target = targetFor(page.settings.output)
+  const images = []
+  const proof = {
+    tests: checks,
+    recordTest: (i, bytes) => {
+      images[i] = archive(root, page.id, bytes)
+    },
+  }
+  let record
+  try {
+    await capture(
+      root,
+      page.settings.framework,
+      page.fields.path[0],
+      target.width,
+      target.height,
+      proof,
+    )
+    record = { lifecycle: proof.lifecycle }
+    for (const [i, test] of (proof.lifecycle?.tests || []).entries())
+      if (images[i]) test.image = images[i]
+  } catch (e) {
+    record = { error: e.message.slice(0, 240) }
+  }
+  if (state(root).nodes.find((p) => p.id === page.id)?.qa.key !== page.qa.key)
+    throw Error('검사 중 화면이 바뀌었습니다.')
+  recordRequired(root, page, checks, [record])
+}
+function recordRequired(root, page, checks, records) {
+  for (const c of checks) {
+    if (!c.steps.length) continue
+    const runs = records.map(
+      (r) =>
+        r.lifecycle?.tests?.find((t) => t.caseKey === c.caseKey) || {
+          status: 'blocked',
+          reason: r.error || '검사 결과가 없습니다.',
+        },
+    )
+    const result =
+      runs.find((t) => t.status === 'blocked') ||
+      runs.find((t) => t.status !== 'pass') ||
+      runs[0]
+    const item = page.verification.items.find((i) => i.id === c.id)
+    event(root, page.id, {
+      type: 'qa-result',
+      item: c.id,
+      itemVersion: item.version,
+      caseKey: c.caseKey,
+      version: page.qa.key,
+      by: 'browser',
+      status: result.status,
+      image: result.image,
+      reason: result.reason || 'Chrome에서 확인했습니다.',
+    })
+  }
+}
+function baseRecords(records) {
+  return records.map((r) =>
+    r.lifecycle?.tests
+      ? {
+          ...r,
+          lifecycle: {
+            ...r.lifecycle,
+            tests: r.lifecycle.tests.filter((t) => !t.caseKey),
+          },
+        }
+      : r,
+  )
+}
+
 export async function implement(root, id, revision, feedback, control = {}) {
   const initial = state(root, true)
   if (revision !== initial.revision) throw Error('작업 전 프로젝트 변경')
@@ -560,6 +651,7 @@ export async function implement(root, id, revision, feedback, control = {}) {
           .map((i) => ({ id: i.id, reason: i.reason || i.last?.reason })),
       }
     : full
+  contract.requiredTests = requiredFor(node, ids)
   const bindings = contract.items.filter((i) => i.skill)
   const fingerprint = signature(root, id)
   const checkContract = () => {
@@ -637,26 +729,50 @@ export async function implement(root, id, revision, feedback, control = {}) {
     const firstRun = await inspect(1)
     const repeat = !control.single && !firstRun.some((r) => r.error)
     const records = repeat ? await inspect(2) : firstRun
+    const runs = repeat ? [...firstRun, ...records] : records
+    if (contract.requiredTests.length) {
+      if (state(root).revision !== revision)
+        throw Error('검사 중 파일이 바뀌었습니다.')
+      recordRequired(root, page, contract.requiredTests, runs)
+    }
     if (control.single)
       return {
         revision,
         version: page.qa.key,
-        failures: records.filter((r) => r.error).map((r) => r.error),
+        failures: [
+          ...records.filter((r) => r.error).map((r) => r.error),
+          ...state(root)
+            .nodes.find((p) => p.id === id)
+            .qaCases.filter((c) => c.status !== 'pass')
+            .map(
+              (c) => c.title + ' · ' + (c.result?.reason || '테스트 확인 필요'),
+            ),
+        ],
       }
     stage('결과 검수')
-    const items = await assess(
+    const assessed = await assess(
       contract,
-      records,
+      baseRecords(records),
       control.verifyOnly && !control.aiReview
         ? { ...settings, reviewer: 'off' }
         : settings,
       ask,
-      repeat ? firstRun : undefined,
+      repeat ? baseRecords(firstRun) : undefined,
     )
     checkContract()
     const final = state(root)
     if (final.revision !== revision) throw Error('검수 중 파일 변경')
     const fresh = final.nodes.find((n) => n.id === id)
+    const items = assessed.map((i) => {
+      const gated = gateItem(i, fresh.qaCases)
+      if (gated.requiredTests && !gated.requiredTests.met)
+        gated.baseOutcome = {
+          status: i.status,
+          reason: i.reason,
+          repairable: i.repairable,
+        }
+      return gated
+    })
     const result = verdict(items)
     const decision = repairDecision(items, settings, attempts, previous)
     const retry =
@@ -862,34 +978,13 @@ export function studio(root, port, compose = false) {
         }
         await flow.exclusive(n.id, async () => {
           if (b.execute === true && validSteps(check.steps)) {
-            const target = targetFor(n.settings.output)
-            const proof = {
-              tests: [{ id: item.id, title: check.title, steps: check.steps }],
-              recordTest: (_, bytes) => {
-                result.image = archive(root, n.id, bytes)
-              },
-            }
-            try {
-              await capture(
-                root,
-                n.settings.framework,
-                n.fields.path[0],
-                target.width,
-                target.height,
-                proof,
-              )
-              const test = proof.lifecycle?.tests?.[0]
-              result.status = test?.status || 'blocked'
-              result.reason =
-                test?.reason ||
-                (result.status === 'pass'
-                  ? 'Chrome에서 확인했습니다.'
-                  : '검증 결과 없음')
-            } catch (e) {
-              result.status = 'blocked'
-              result.reason = e.message.slice(0, 240)
-            }
-            result.by = 'browser'
+            return runRequired(
+              root,
+              n,
+              requiredFor(n).filter((c) => c.caseKey === check.key),
+            )
+          } else if (b.manual === 'pass' && check.steps.length) {
+            throw Error('실행 가능한 테스트는 브라우저에서 통과해야 합니다.')
           } else if (['pass', 'fail'].includes(b.manual)) {
             result.by = 'user'
             result.status = b.manual
@@ -1735,15 +1830,24 @@ export async function submitFeedback(
       }
       if (decision.fallback && !warning)
         warning = '분류가 불확실해 직접 확인할 테스트로 기록했습니다.'
+      const runnable = []
       for (const c of decision.criteria) {
-        event(root, n.id, {
+        const saved = event(root, n.id, {
           ...meta,
           type: 'qa-case',
           request: request.key,
           title: c.title,
           steps: c.steps,
         })
+        if (validSteps(c.steps))
+          runnable.push({
+            id: item.id,
+            caseKey: saved.key,
+            title: c.title,
+            steps: c.steps,
+          })
       }
+      await runRequired(root, n, runnable)
     })
     return {
       state: flow.snapshot(),

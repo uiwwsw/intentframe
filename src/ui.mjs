@@ -1126,7 +1126,9 @@ function client(
     if (item) $('headline').textContent = '기능 상세'
     $('reqBack').hidden = $('qaTarget').hidden = !item
     $('deleteRequirement').hidden = item?.origin !== 'outline'
-    $('qaDecision').hidden = true
+    const panel = $('qaDecision')
+    panel.hidden = true
+    $('featureInfo').append(panel)
     if (!item) {
       $('qaTarget').replaceChildren()
       $('qaDecision').replaceChildren()
@@ -1135,103 +1137,48 @@ function client(
     $('qaFile').textContent = item.text
     const host = $('qaTarget')
     host.replaceChildren()
-    const checks = n.qaCases.filter((c) => c.item === item.id)
-    const savedTests = item.tests || []
-    const failed =
-      item.status === 'fail' || checks.some((c) => c.status === 'fail')
-    el(
-      'b',
-      failed
-        ? '문제 있음'
-        : !complete(item)
-          ? '구현 확인 필요'
-          : checks.some((c) => c.status !== 'pass')
-            ? '테스트 대기'
-            : '완료',
-      host,
-    )
+    const checks = item.testRows || []
     el('span', item.expected || item.text, host)
     el('section', '', host).id = 'featureEntry'
     entryHint()
     const edit = el('button', '수정', host)
     edit.id = 'editRequirement'
     edit.onclick = () => editItem(item)
-    const key = item.source.slice(n.file.length + 1)
-    const find = (rows) =>
-      rows.map((r) => (r.key === key ? r : find(r.children))).find(Boolean)
-    const children = find(n.outline?.items || [])?.children || []
     const group = el('div', '', host)
-    if (children.length) el('strong', '하위 요구사항', group)
-    for (const c of children) {
-      const child = n.verification.items.find(
-        (x) => x.source === n.file + '#' + c.key,
-      )
-      if (child)
-        el(
-          'button',
-          (complete(child) ? '✓ ' : '○ ') + child.text,
-          group,
-        ).onclick = () => task(() => selectCheck(child))
-    }
-    if (savedTests.length) {
-      const details = el('details', '', group)
-      details.className = 'savedTests'
-      el('summary', '저장된 자동 테스트 ' + savedTests.length + '개', details)
-      for (const t of savedTests) {
-        el('p', t.title + ' · ' + t.steps.length + '단계', details)
-        if (advanced) el('pre', JSON.stringify(t.steps, null, 2), details)
-      }
-    }
-    if (checks.length)
-      el(
-        'strong',
-        '추가 테스트 ' +
-          checks.filter((c) => c.status === 'pass').length +
-          '/' +
-          checks.length,
-        group,
-      )
+    const passed = checks.filter((c) => c.status === 'pass').length
+    el(
+      'strong',
+      checks.length
+        ? '테스트 ' + passed + '/' + checks.length + ' 통과'
+        : '등록된 테스트가 없습니다.',
+      group,
+    )
     for (const check of checks) {
-      const label = {
+      const labels = {
         pass: '통과',
         fail: '실패',
+        pending: '대기',
         manual: '직접 확인',
-        pending: '실행 대기',
-        stale: '다시 확인',
-        blocked: '검사 차단',
-      }[check.status]
-      const btn = el(
-        'button',
-        label +
-          (check.result?.by === 'user'
-            ? ' · 직접 판정'
-            : check.result?.by === 'browser'
-              ? ' · Chrome'
-              : '') +
-          ' · ' +
-          check.title,
-        group,
-      )
+        stale: '재검사',
+        blocked: '실행 불가',
+      }
+      const btn = el('button', '', group)
       btn.className = 'qaChild'
       btn.dataset.status = check.status
-      btn.onclick = () => task(() => selectCheck(item, check))
-    }
-    const records = n.detailHistory.filter((e) => e.item === item.id)
-    if (records.length) {
-      const log = el('details', '', host)
-      el('summary', '변경 기록 ' + records.length, log)
-      for (const r of records)
-        el(
-          'p',
-          new Date(r.at).toLocaleString() +
-            ' · ' +
-            (r.kind === 'rename'
-              ? r.previous + ' → ' + r.title
-              : r.added.map((c) => c.statement).join(' · ')) +
-            ' — ' +
-            r.message,
-          log,
-        )
+      btn.dataset.kind = check.builtIn ? 'built-in' : 'required'
+      el('span', labels[check.status] || '대기', btn)
+      el('span', check.title, btn)
+      btn.setAttribute('aria-expanded', 'false')
+      btn.setAttribute('aria-controls', 'qaDecision')
+      btn.dataset.case = check.key
+      btn.onclick = () => {
+        if (!panel.hidden && panel.previousElementSibling === btn) {
+          panel.hidden = true
+          btn.setAttribute('aria-expanded', 'false')
+          return
+        }
+        task(() => selectCheck(item, check))
+      }
     }
   }
   bind('reqBack', async () => {
@@ -1267,37 +1214,54 @@ function client(
       return
     }
     if (!qaMode) return
-    $('brief').open = false
-    $('qaTools').open = false
-    syncQA()
     document.body.classList.remove('showPages')
     $('togglePages').setAttribute('aria-expanded', 'false')
-    const variant = $('design').value
-    await evidence(
-      n,
-      variant,
-      variant ? n.variants[n.designs.indexOf(variant)] : n.qa,
-    )
-    drawTree(n, data.scene, advanced, false)
+    const previousScroll = $('featureInfo').scrollTop
+    syncQA()
+    $('featureInfo').scrollTop = previousScroll
     if ($('live').hidden) await showLive()
     $('work').scrollTop = 0
     const panel = $('qaDecision')
     panel.hidden = false
     panel.replaceChildren()
-    el('b', check.title, panel)
+    const trigger = Array.from($('qaTarget').querySelectorAll('.qaChild')).find(
+      (b) => b.dataset.case === check.key,
+    )
+    if (trigger) {
+      trigger.after(panel)
+      trigger.setAttribute('aria-expanded', 'true')
+    }
     requestAnimationFrame(() => panel.scrollIntoView({ block: 'nearest' }))
+    if (['fail', 'blocked'].includes(check.status)) {
+      const reason = check.result?.reason || ''
+      const missing = check.steps.find(
+        ([op, label]) =>
+          ['show', 'appears'].includes(op) && reason.includes(JSON.stringify([op, label])),
+      )
+      const text = reason.includes('HTTP 404')
+        ? '연결된 페이지를 찾지 못했습니다.'
+        : reason.includes('Timeout')
+          ? missing
+            ? '화면에 “' + missing[1] + '” 문구가 표시되지 않았습니다.'
+            : '제한 시간 안에 해당 화면 요소를 확인하지 못했습니다.'
+          : reason || '기대 동작을 확인하지 못했습니다.'
+      el('p', text, panel)
+    } else if (check.status === 'stale')
+      el('p', '변경된 내용으로 다시 확인해 주세요.', panel)
     const details = el('details', '', panel)
-    el('summary', '테스트 원문과 근거', details)
-    el('p', check.message, details)
-    if (check.steps.length)
+    el('summary', '검사 기록', details)
+    if (check.message) el('p', check.message, details)
+    if (advanced && check.steps.length)
       el('pre', JSON.stringify(check.steps, null, 2), details)
-    if (check.result?.at) {
+    if (check.result) {
       el(
         'p',
         (check.status === 'stale' ? '이전 버전 · ' : '') +
           (check.result.by === 'browser' ? 'Chrome 검사' : '직접 판정') +
-          ' · ' +
-          (check.result.reason || check.result.status),
+          (check.result.at
+            ? ' · ' + new Date(check.result.at).toLocaleString()
+            : '') +
+          (check.result.reason ? ' · ' + check.result.reason : ''),
         details,
       )
       if (check.result.image) {
@@ -1307,12 +1271,29 @@ function client(
           'data:image/png;base64,' +
           (await api('evidence', { digest: check.result.image })).content
       }
+    } else el('p', '아직 실행한 기록이 없습니다.', details)
+    if (check.builtIn) {
+      const run = el('button', '이 기능 다시 검사', panel)
+      run.onclick = () =>
+        task(async () => {
+          status('선택한 기능을 검사하고 있습니다…')
+          await render(
+            await api('selection', {
+              mode: 'verify',
+              ids: [item.id],
+              execute: true,
+            }),
+          )
+          status('검사 결과를 갱신했습니다.')
+        })
+      return
     }
     for (const [action, title] of [
       ['auto', '이 테스트 실행'],
       ['pass', '직접 확인 · 통과'],
-      ['fail', '문제 있음'],
+      ['fail', '실패로 기록'],
     ]) {
+      if (action === 'pass' && check.steps.length) continue
       if (action === 'auto' && !check.steps.length) continue
       const button = el('button', title, panel)
       button.onclick = () =>
@@ -1330,8 +1311,16 @@ function client(
             })
             await render(state)
             const updated = n.qaCases.find((c) => c.key === check.key)
-            await selectCheck(item, updated)
-            status(updated.result?.reason || '검증 결과를 기록했습니다.')
+            if (updated)
+              await selectCheck(
+                n.verification.items.find((i) => i.id === item.id),
+                updated,
+              )
+            status(
+              updated?.status === 'pass'
+                ? '테스트를 통과했습니다.'
+                : '검사 결과를 기록했습니다.',
+            )
           } finally {
             button.disabled = false
           }

@@ -1102,25 +1102,59 @@ body.basic #work.pageComposer #saveItem::after {
 #qaDecision pre {
   overflow: auto;
 }
-#qaTarget .qaChild {
-  display: flex;
-  gap: 6px;
+#work.itemDetail #qaTarget > div button.qaChild {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 9px;
   align-items: start;
+  border: 0;
+  border-bottom: 1px solid #e6ebf2;
+  border-radius: 0;
+  width: 100%;
+  margin: 0;
+  padding: 10px 2px;
   font-size: 13px;
+  line-height: 1.55;
+  background: transparent;
+  color: #243450;
   text-align: left;
-  max-width: calc(100% - 22px);
-  margin: 4px 0 6px 22px;
-  padding: 8px 10px;
-  background: #f4f7fe;
-  border-left: 2px solid #b9ccff;
   overflow-wrap: anywhere;
-  white-space: normal;
 }
-#qaTarget .qaChild[data-status='pass'] {
-  border-color: #17a06c;
+#work.itemDetail #qaTarget > div button.qaChild:hover {
+  background: #f2f6ff;
 }
-#qaTarget .qaChild[data-status='fail'] {
-  border-color: #d84d4d;
+#qaTarget .qaChild span:first-child {
+  font-weight: 650;
+  color: #835300;
+}
+#qaTarget .qaChild[data-status='pass'] span:first-child {
+  color: #2053d3;
+}
+#qaTarget .qaChild[data-status='fail'] span:first-child {
+  color: #b62933;
+}
+#qaTarget .qaChild[data-status='blocked'] span:first-child {
+  color: #b62933;
+}
+#qaTarget .qaChild span:last-child,
+#qaTarget > span {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#qaTarget #qaDecision {
+  margin-bottom: 6px;
+  padding: 10px;
+  background: white;
+  font-size: 13px;
+}
+#qaTarget #qaDecision p {
+  margin: 4px 0 8px;
+}
+#work.itemDetail #qaTarget .qaChild[aria-expanded='true'] {
+  background: #eef3ff;
+}
+#work.itemDetail #qaTarget .qaChild span:last-child {
+  font-weight: 500;
 }
 @media (max-width: 720px) {
   #work.itemDetail #qaTarget {

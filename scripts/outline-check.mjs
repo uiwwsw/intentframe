@@ -439,11 +439,20 @@ try {
     '버튼이 하나만 있는지 검사하고 예약 안내 문구도 확인',
   )
   await loc('#fix').click()
-  const childCase = loc('#qaTarget .qaChild')
-  await childCase.first().waitFor()
+  const childCase = loc('#qaTarget .qaChild[data-kind=required]')
+  await childCase.first().waitFor({ timeout: 30000 })
+  assert.equal(read().qaCases.find((c) => c.steps.length).result.by, 'browser')
+  assert.equal(read().qaCases.find((c) => c.steps.length).status, 'pass')
+  const checked = () =>
+    read().verification.items.find((i) => i.id === read().qaCases[0].item)
+  assert.equal(checked().requiredTests.met, false)
+  assert.equal(checked().approved, false)
+  assert.equal(checked().eligible, false)
+  assert.notEqual(checked().status, 'pass')
+  assert.notEqual(checked().implementation, 'implemented')
   assert.equal(await childCase.count(), 2)
   await childCase.filter({ hasText: '예약 안내 문구 확인' }).click()
-  await loc('#qaDecision').getByText('문제 있음').click()
+  await loc('#qaDecision').getByText('실패로 기록').click()
   await childCase.filter({ hasText: '실패' }).waitFor()
   await childCase.filter({ hasText: '다음 단계 버튼 확인' }).click()
   await loc('#qaDecision').getByText('이 테스트 실행').click()
@@ -459,8 +468,8 @@ try {
     .filter({ hasText: first.statement })
     .first()
     .click()
-  await childCase.filter({ hasText: '통과 · Chrome' }).waitFor()
-  await childCase.filter({ hasText: '실패 · 직접 판정' }).waitFor()
+  await childCase.filter({ hasText: '통과' }).waitFor()
+  await childCase.filter({ hasText: '실패' }).waitFor()
   assert.equal(await childCase.count(), 2)
   const savedCases = read().qaCases
   assert.equal(savedCases.length, 2)
@@ -481,10 +490,14 @@ try {
   await sendDetail('예약 인원으로 이름 변경')
   await loc('#qaFile').filter({ hasText: '예약 인원' }).waitFor()
   assert.equal(await childCase.count(), 2)
-  assert.equal(await childCase.filter({ hasText: '다시 확인' }).count(), 2)
+  assert.equal(await childCase.filter({ hasText: '재검사' }).count(), 2)
   await sendDetail('대기자 제한을 추가해')
   const added = rail.locator('.reqSelect').filter({ hasText: '대기자 제한' })
   await added.waitFor()
+  assert.doesNotMatch(
+    await loc('#qaTarget').innerText(),
+    /대기자 제한|하위 요구사항|문제 있음/,
+  )
   assert.ok(await loc('#pageRail #implementPending').isVisible())
   const addedId = read().verification.items.find(
     (i) => i.text === '대기자 제한',
