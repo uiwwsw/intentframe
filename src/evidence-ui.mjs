@@ -445,9 +445,8 @@ export function evidenceUI({
           result.warning ||
           {
             rename: '이름을 변경했습니다.',
-            detail:
-              '하위 요구사항을 추가했습니다. 왼쪽에서 구현하기를 누르세요.',
-            test: '테스트를 추가했습니다.',
+            detail: '왼쪽 트리에 추가했습니다.',
+            test: '이 기능의 필수 테스트에 추가했습니다.',
           }[result.detailKind]
       } else if (result.intake) {
         $('feedbackStatus').textContent = '원문을 등록했습니다.'
@@ -472,6 +471,7 @@ export function evidenceUI({
         }
       }
       status($('feedbackStatus').textContent, !!result.warning || captureFailed)
+      if (result.qaAdded) $('feedbackStatus').textContent = ''
     } catch (e) {
       $('feedbackStatus').textContent = e.message
       throw e

@@ -1,6 +1,40 @@
 import { validSteps } from './test-runner.mjs'
 
-// History is newest first. A result belongs to one check on one build.
+export function gateItem(item, cases) {
+  const checks = cases.filter((c) => c.item === item.id)
+  if (!checks.length) return item
+  const passed = checks.filter(
+    (c) =>
+      c.status === 'pass' &&
+      (c.steps.length ? c.result?.by === 'browser' : c.result?.by === 'user'),
+  ).length
+  const total = checks.length
+  const bad =
+    checks.find((c) => c.status === 'blocked') ||
+    checks.find((c) => c.status === 'fail')
+  const reason = bad
+    ? bad.title +
+      ' · ' +
+      (bad.result?.reason || (bad.status === 'blocked' ? '실행 불가' : '실패'))
+    : '필수 테스트 ' + passed + '/' + total + ' 통과'
+  const requiredTests = { passed, total, met: passed === total, reason }
+  if (requiredTests.met) return { ...item, requiredTests }
+  const baseFailed = ['fail', 'blocked'].includes(item.status)
+  return {
+    ...item,
+    requiredTests,
+    approved: false,
+    eligible: false,
+    confirmed: false,
+    implementation:
+      item.implementation === 'implemented' ? 'partial' : item.implementation,
+    status: baseFailed ? item.status : bad?.status || 'review',
+    reason: baseFailed ? item.reason : reason,
+    repairable: baseFailed
+      ? item.repairable
+      : bad?.status === 'fail' && bad.result?.by === 'browser',
+  }
+}
 export function qaCases(rows, items, version) {
   const versions = new Map(items.map((i) => [i.id, i.version]))
   const results = new Map()
@@ -21,7 +55,9 @@ export function qaCases(rows, items, version) {
         : c.steps.length
           ? 'pending'
           : 'manual'
-      return { ...c, result, status }
+      const manualOverride =
+        status === 'pass' && c.steps.length && result?.by === 'user'
+      return { ...c, result, status: manualOverride ? 'stale' : status }
     })
 }
 

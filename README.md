@@ -10,7 +10,7 @@ IntentFrame is a local studio for building and maintaining web apps with your co
 
 Send a prompt or attach a file. Studio drafts a tree in the left panel. Select a requirement to edit its name and acceptance criteria. Start implementation with the checked items.
 
-Select a feature to open its page and describe the change you need. Studio records a rename, a test, or a child requirement. Tests stay in the feature detail view.
+Select a feature to open its page. Request a rename or describe a change to update the tree on the left. Tests requested here are required for completion. Studio runs executable tests in Chrome and waits for your verdict on manual checks.
 
 Connected items open in their respective states. In the generated vanilla app, you can use isolated demo data and draft input. When no connection exists, the default page opens. Click **AI로 화면 연결** (Connect with AI) and the project CLI finds the entry path. Opening examples does not change verification results.
 

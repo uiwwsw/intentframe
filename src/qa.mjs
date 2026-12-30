@@ -586,7 +586,12 @@ export async function capture(root, framework, path, width, height, proof) {
           Date.now() - startTests > 90000
             ? { status: 'blocked', reason: '자동 검사 시간 초과' }
             : await runTest(test)
-        lifecycle.tests.push({ id: test.id, title: test.title, ...result })
+        lifecycle.tests.push({
+          id: test.id,
+          title: test.title,
+          ...(test.caseKey ? { caseKey: test.caseKey } : {}),
+          ...result,
+        })
       }
     }
     if (proof?.policy?.monkey) {
