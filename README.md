@@ -8,9 +8,11 @@ IntentFrame is a local studio for building and maintaining web apps with your co
 
 ## From prompt to a working feature
 
-Send a prompt or attach a file. Studio drafts a tree in the left panel. Select a requirement to edit its name and acceptance criteria. Start implementation with the checked items.
+Send a prompt or attach a file. Studio drafts a requirement tree in the left panel. Select a requirement to edit its name and acceptance criteria. Start implementation with the checked items.
 
-Select a feature to open its page. Request a rename or describe a change to update the tree on the left. Tests requested here are required for completion. Studio runs executable tests in Chrome and waits for your verdict on manual checks.
+Select a feature to open its page. Request a rename, edit a condition, or add a parent or child to the requirement tree.
+
+In **Verification mode**, describe an action and its expected result. Your project CLI writes browser test steps. Save them, run the feature’s suite, and review the results on that same requirement version.
 
 Connected items open in their respective states. In the generated vanilla app, you can use isolated demo data and draft input. When no connection exists, the default page opens. Click **AI로 화면 연결** (Connect with AI) and the project CLI finds the entry path. Opening examples does not change verification results.
 
@@ -83,8 +85,8 @@ The CLI handles authentication. Studio does not ask for your API key. Running an
 1. Send a prompt, link or file. Remote pages and binary attachments are not automatically read.
 2. Review the proposed pages and nested requirements. Edit the expected results, check the items you want, then start implementation.
 3. Select an item in the left panel to open its page in a frame or an external tab. You may need to sign in or reproduce a particular state.
-4. Use the same composer to rename a feature, report a defect or request new behavior. Studio classifies the message and readable text attachments. Binary files are archived. Uncertain requests become manual checks.
-5. Run supported tests in Chrome or record a manual verdict. You can edit and rerun a single item. Deleting a requirement removes its children and preserves past versions and implementation files.
+4. Use the same composer to rename a feature, edit a condition, or add a parent/detail requirement. Studio classifies the message and readable text attachments. Binary files are archived.
+5. Open **Verification mode** and add a test. If Studio needs a more precise label or expected outcome, refine your draft. Run the suite with **Run tests**. After a failure, you can request a scoped fix and rerun. Each required test must pass before the feature is complete.
 
 ## Read the results
 
@@ -92,6 +94,7 @@ A page can have an implementation while checks are still outstanding. Open **Tre
 
 - **Behavior.** After implementation, Studio repeats checks in fresh Chrome sessions and flags inconsistent results. Automatic repair defaults to at most three attempts and can stop on a regression or lack of progress.
 - **Rendering.** Inspect entry, return navigation, blank screens, overflow and broken images. Overlay a design or compare side by side. Turning off interaction captures keeps the checks running. Exact pixel comparison, randomized input and mandatory plan scenarios are optional.
+- **Storage reminders** cover Markdown versions and local verification history. Choose 100 MB, 500 MB, 1 GB (default), 5 GB, or turn reminders off during setup or in project settings. All versions are retained.
 - **Automatic repairs.** With retries enabled, Studio requests missing test steps once more. Explicit functional failures can trigger repairs against the same checks. Defaults stop after three repairs, a regression or no improvement. **Re-check & Repair Failed** starts with a fresh inspection.
 - **Coverage.** Isolated checks allow same-origin GET and HEAD requests and writes to a test-only in-memory database. Test authentication, payment, server writes and unspecified behavior separately. An AI review cannot promote a blocked or failed check to a pass.
 

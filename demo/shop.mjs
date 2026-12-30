@@ -193,3 +193,57 @@ export function inspect(id, version) {
       : '메뉴별 수량 제한이 예상과 다릅니다.',
   ]
 }
+
+export function inspectBoundary(version) {
+  const root = document.createElement('div')
+  shop(root, version, { pepperoni: 10 })
+  const find = (s) => root.querySelector(s)
+  const row = () => find('[data-row="pepperoni"]')
+  const plus = () => row().querySelector('button:last-child')
+  const minus = () => row().querySelector('button:first-child')
+  const add = find('[data-add="pepperoni"]')
+  const other = find('[data-add="margherita"]')
+  const count = () => Number(row()?.querySelector('output').value || 0)
+
+  add.click()
+  if (count() !== 10) {
+    return [
+      false,
+      '10판에서 담기 버튼을 눌렀으나 ' + count() + '판이 되었습니다.',
+    ]
+  }
+
+  minus().click()
+  if (count() !== 9 || plus().disabled || add.disabled) {
+    return [
+      false,
+      '한 판을 뺐으나 담기/늘리기가 활성화되지 않았거나 수량이 ' +
+        count() +
+        '판입니다.',
+    ]
+  }
+
+  add.click()
+  if (count() !== 10 || !plus().disabled || !add.disabled) {
+    return [
+      false,
+      '다시 담았으나 10판으로 잠기지 않았거나 수량이 ' + count() + '판입니다.',
+    ]
+  }
+
+  other.click()
+  const margheritaRow = find('[data-row="margherita"]')
+  const margheritaCount = () =>
+    Number(margheritaRow?.querySelector('output').value || 0)
+  if (margheritaCount() !== 1) {
+    return [
+      false,
+      '마르게리타 담기 후 수량이 ' + margheritaCount() + '판입니다.',
+    ]
+  }
+
+  return [
+    true,
+    '페퍼로니 10판에서 담기가 차단되고, 9판에서 다시 열리며, 마르게리타는 독립적으로 동작합니다.',
+  ]
+}

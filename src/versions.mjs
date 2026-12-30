@@ -42,6 +42,11 @@ function snapshot(page, files) {
   const identity = hash(JSON.stringify([title, original, files, items]))
   return {
     identity,
+    featureVersions: Object.fromEntries(
+      page.verification.items
+        .filter((i) => i.origin === 'outline')
+        .map((i) => [i.id, i.version || 1]),
+    ),
     title,
     original,
     items,
@@ -327,8 +332,42 @@ export function versionsFor(root, page, usage = []) {
     ))
       for (const i of r.summary.items)
         if (!checks.has(i.id)) checks.set(i.id, i)
+    const belongs = (r) =>
+      r.requirementVersion
+        ? r.requirementVersion === v.number &&
+          r.requirementIdentity === v.identity
+        : during(r)
+    const testResults = new Map()
+    for (const row of rows)
+      if (
+        row.type === 'qa-result' &&
+        during(row) &&
+        !testResults.has(row.caseKey)
+      )
+        testResults.set(row.caseKey, row)
+    v.tests = rows
+      .filter(
+        (r) => r.type === 'qa-case' && (belongs(r) || testResults.has(r.key)),
+      )
+      .map((c) => {
+        const outcome = testResults.get(c.key)
+        const current =
+          outcome &&
+          (!results.length || outcome.version === results[0].summary.version)
+        return {
+          item: c.item,
+          itemVersion: outcome?.itemVersion ?? c.itemVersion,
+          title: c.title,
+          steps: c.steps,
+          status: current ? outcome.status : outcome ? 'stale' : 'pending',
+          at: outcome?.at || c.at,
+        }
+      })
+    const incomplete = new Set(
+      v.tests.filter((c) => c.status !== 'pass').map((c) => c.item),
+    )
     const passed = [...checks.values()].filter(
-      (i) => i.status === 'pass' && !i.stale,
+      (i) => i.status === 'pass' && !i.stale && !incomplete.has(i.id),
     ).length
     const total = (items) =>
       items.reduce((sum, i) => sum + 1 + total(i.children), 0)

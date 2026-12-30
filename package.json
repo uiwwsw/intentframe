@@ -1,6 +1,6 @@
 {
   "name": "@uiwwsw/intentframe",
-  "version": "0.11.2",
+  "version": "0.11.3",
   "description": "Harness engineering studio for AI coding agents. Track Markdown requirements, run local CLIs and verify each change with browser tests.",
   "keywords": [
     "intentframe",

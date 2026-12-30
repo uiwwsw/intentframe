@@ -300,7 +300,8 @@ export async function runAgent(
       images: request.images,
       evidence,
       files:
-        role === 'plan' && task?.purpose !== 'feature-states'
+        role === 'plan' &&
+        !['feature-states', 'qa-case'].includes(task?.purpose)
           ? undefined
           : current,
       statePreview:

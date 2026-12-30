@@ -163,7 +163,9 @@ function client(
   async function task(fn) {
     if (busy) return
     busy = true
-    $('featureInfo').inert =
+    $('modeToggle').disabled =
+      $('historyLimit').disabled =
+      $('featureInfo').inert =
       $('reqBack').disabled =
       $('deleteRequirement').disabled =
         true
@@ -177,7 +179,9 @@ function client(
       status(e.message, true)
     } finally {
       busy = false
-      $('featureInfo').inert =
+      $('modeToggle').disabled =
+        $('historyLimit').disabled =
+        $('featureInfo').inert =
         $('reqBack').disabled =
         $('deleteRequirement').disabled =
           false
@@ -1123,7 +1127,15 @@ function client(
     const item =
       qaMode && n.verification.items.find((i) => i.id === qaMode.item)
     $('work').classList.toggle('itemDetail', !!item)
-    if (item) $('headline').textContent = '기능 상세'
+    const verifying = !!(item && qaMode.verify)
+    $('work').classList.toggle('verifying', verifying)
+    $('modeToggle').hidden =
+      $('qa').hidden ||
+      !!n.outlineDraft ||
+      !n.verification?.items.some((i) => i.origin === 'outline')
+    $('modeToggle').setAttribute('aria-pressed', String(verifying))
+    $('modeToggle').textContent = verifying ? '구현 모드' : '검증 모드'
+    if (item) $('headline').textContent = verifying ? '검증 모드' : '기능 상세'
     $('reqBack').hidden = $('qaTarget').hidden = !item
     $('deleteRequirement').hidden = item?.origin !== 'outline'
     const panel = $('qaDecision')
@@ -1134,31 +1146,69 @@ function client(
       $('qaDecision').replaceChildren()
       return
     }
-    $('qaFile').textContent = item.text
+    $('qaFile').textContent = item.text + ' · v' + (item.version || 1)
     const host = $('qaTarget')
     host.replaceChildren()
     const checks = item.testRows || []
-    el('span', item.expected || item.text, host)
-    el('section', '', host).id = 'featureEntry'
-    entryHint()
-    const edit = el('button', '수정', host)
-    edit.id = 'editRequirement'
-    edit.onclick = () => editItem(item)
+    if (!verifying) {
+      el('span', item.expected || item.text, host)
+      el('section', '', host).id = 'featureEntry'
+      entryHint()
+      const edit = el('button', '수정', host)
+      edit.id = 'editRequirement'
+      edit.onclick = () => editItem(item)
+      return
+    }
+    const actions = el('section', '', host)
+    actions.id = 'testActions'
     const group = el('div', '', host)
     const passed = checks.filter((c) => c.status === 'pass').length
     el(
       'strong',
       checks.length
         ? '테스트 ' + passed + '/' + checks.length + ' 통과'
-        : '등록된 테스트가 없습니다.',
-      group,
+        : '테스트할 동작과 기대 결과를 입력하세요.',
+      actions,
     )
+    const run = (mode) =>
+      task(async () => {
+        const repair = mode === 'fix'
+        if (
+          repair &&
+          !confirm(warnRun() + ' 이 기능을 수정하고 다시 테스트할까요?')
+        )
+          return
+        const note = repair
+          ? '기능을 수정하고 다시 테스트하고 있습니다…'
+          : '테스트를 실행하고 있습니다…'
+        status(note)
+        $('feedbackStatus').textContent = note
+        try {
+          await render(
+            await api('selection', { execute: true, mode, ids: [item.id] }),
+          )
+          status('테스트 결과를 저장했습니다.')
+        } finally {
+          if ($('feedbackStatus').textContent === note)
+            $('feedbackStatus').textContent = ''
+        }
+      })
+    if (checks.some((c) => c.status === 'fail' && c.result?.by === 'browser')) {
+      const fix = el('button', '실패한 테스트에 맞게 수정', actions)
+      fix.id = 'repairTests'
+      fix.onclick = () => run('fix')
+    }
+    const runAll = el('button', '테스트하기', actions)
+    runAll.className = 'primary'
+    runAll.id = 'runTests'
+    runAll.disabled = !checks.some((c) => c.steps?.length)
+    runAll.onclick = () => run('verify')
     for (const check of checks) {
       const labels = {
         pass: '통과',
         fail: '실패',
         pending: '대기',
-        manual: '직접 확인',
+        manual: '조건 보완 필요',
         stale: '재검사',
         blocked: '실행 불가',
       }
@@ -1181,6 +1231,18 @@ function client(
       }
     }
   }
+  bind('modeToggle', async () => {
+    const candidates = n.verification.items.filter(
+      (i) => i.origin === 'outline',
+    )
+    const target =
+      candidates.find((i) => i.id === qaMode?.item) ||
+      candidates.find((i) => i.testRows?.length) ||
+      candidates[0]
+    if (!target) return
+    qaMode = { item: target.id, verify: !qaMode?.verify }
+    await selectCheck(target)
+  })
   bind('reqBack', async () => {
     qaMode = null
     await render(data)
@@ -1203,7 +1265,7 @@ function client(
   })
   async function selectCheck(item, check) {
     if (!check) {
-      qaMode = { item: item.id }
+      qaMode = { item: item.id, verify: !!qaMode?.verify }
       document.body.classList.remove('showPages')
       $('togglePages').setAttribute('aria-expanded', 'false')
       $('brief').open = false
@@ -1213,14 +1275,9 @@ function client(
       $('featureInfo').scrollTop = 0
       return
     }
-    if (!qaMode) return
-    document.body.classList.remove('showPages')
-    $('togglePages').setAttribute('aria-expanded', 'false')
-    const previousScroll = $('featureInfo').scrollTop
-    syncQA()
-    $('featureInfo').scrollTop = previousScroll
-    if ($('live').hidden) await showLive()
-    $('work').scrollTop = 0
+    if (!qaMode?.verify) return
+    for (const row of $('qaTarget').querySelectorAll('.qaChild'))
+      row.setAttribute('aria-expanded', 'false')
     const panel = $('qaDecision')
     panel.hidden = false
     panel.replaceChildren()
@@ -1236,7 +1293,8 @@ function client(
       const reason = check.result?.reason || ''
       const missing = check.steps.find(
         ([op, label]) =>
-          ['show', 'appears'].includes(op) && reason.includes(JSON.stringify([op, label])),
+          ['show', 'appears'].includes(op) &&
+          reason.includes(JSON.stringify([op, label])),
       )
       const text = reason.includes('HTTP 404')
         ? '연결된 페이지를 찾지 못했습니다.'
@@ -1251,7 +1309,7 @@ function client(
     const details = el('details', '', panel)
     el('summary', '검사 기록', details)
     if (check.message) el('p', check.message, details)
-    if (advanced && check.steps.length)
+    if (check.steps.length)
       el('pre', JSON.stringify(check.steps, null, 2), details)
     if (check.result) {
       el(
@@ -1272,63 +1330,6 @@ function client(
           (await api('evidence', { digest: check.result.image })).content
       }
     } else el('p', '아직 실행한 기록이 없습니다.', details)
-    if (check.builtIn) {
-      const run = el('button', '이 기능 다시 검사', panel)
-      run.onclick = () =>
-        task(async () => {
-          status('선택한 기능을 검사하고 있습니다…')
-          await render(
-            await api('selection', {
-              mode: 'verify',
-              ids: [item.id],
-              execute: true,
-            }),
-          )
-          status('검사 결과를 갱신했습니다.')
-        })
-      return
-    }
-    for (const [action, title] of [
-      ['auto', '이 테스트 실행'],
-      ['pass', '직접 확인 · 통과'],
-      ['fail', '실패로 기록'],
-    ]) {
-      if (action === 'pass' && check.steps.length) continue
-      if (action === 'auto' && !check.steps.length) continue
-      const button = el('button', title, panel)
-      button.onclick = () =>
-        task(async () => {
-          const reason = action === 'fail' ? prompt('어디가 잘못됐나요?') : ''
-          if (reason === null) return
-          button.disabled = true
-          try {
-            const state = await api('checkCase', {
-              caseKey: check.key,
-              version: n.qa.key,
-              execute: action === 'auto',
-              manual: action,
-              reason,
-            })
-            await render(state)
-            const updated = n.qaCases.find((c) => c.key === check.key)
-            if (updated)
-              await selectCheck(
-                n.verification.items.find((i) => i.id === item.id),
-                updated,
-              )
-            status(
-              updated?.status === 'pass'
-                ? '테스트를 통과했습니다.'
-                : '검사 결과를 기록했습니다.',
-            )
-          } finally {
-            button.disabled = false
-          }
-        })
-    }
-  }
-  function overlayDirty() {
-    return dirty || outlineDirty || groupDirty || editingItem
   }
   const drawTree = mountTree({
     getQa,
@@ -1514,11 +1515,38 @@ function client(
         }
       }),
   })
+  function showStorage(s) {
+    if (!s) return
+    const size =
+      s.bytes >= 1073741824
+        ? (s.bytes / 1073741824).toFixed(2) + ' GB'
+        : (s.bytes / 1048576).toFixed(1) + ' MB'
+    $('historyLimit').value = String(s.limitMB)
+    $('historyUsage').textContent =
+      '버전과 검증 기록 ' + size + ' 사용 · 자동 삭제 없이 모두 보관합니다.'
+    $('historyWarning').hidden = !s.warning
+    $('historyWarning').textContent = s.warning
+      ? '저장 기록이 ' +
+        size +
+        '입니다. 정리가 필요합니다. 프로젝트 설정에서 알림 기준을 변경할 수 있습니다.'
+      : ''
+  }
+  $('historyLimit').onchange = () =>
+    task(async () => {
+      try {
+        data.historyStorage = await api('historyLimit', {
+          limitMB: Number($('historyLimit').value),
+        })
+      } finally {
+        showStorage(data.historyStorage)
+      }
+    })
   async function render(state, id = n?.id) {
     if (editingItem) return
     $('planState').hidden = true
     const wasRunning = data?.flow.phase === 'running'
     data = state
+    showStorage(data.historyStorage)
     const prev = n
     n = data.nodes.find((x) => x.id === id) ?? data.nodes[0]
     const changed = prev?.id !== n.id
@@ -1815,7 +1843,10 @@ function client(
         !!data.errors.length,
       )
     syncQA()
-    if (result && !n.outlineDraft) {
+    if (result && !n.outlineDraft && qaMode?.verify) {
+      $('live').removeAttribute('src')
+      await evidence(n, '', n.qa)
+    } else if (result && !n.outlineDraft) {
       await showQA()
       if ($('qaTools').open) showCapture()
       else await showLive()
@@ -1845,7 +1876,10 @@ function client(
     $('work').classList.toggle('accepted', !!n.outline || !!qaMode)
     const pending = pendingItems()
     $('implementPending').hidden =
-      proposing || !pending.length || data.flow.phase === 'running'
+      !!qaMode?.verify ||
+      proposing ||
+      !pending.length ||
+      data.flow.phase === 'running'
     $('implementPending').title = pending.length + '개 미완료 항목 구현'
     if ((n.outline || qaMode) && data.flow.phase !== 'running')
       $('next').hidden = true
@@ -2661,6 +2695,7 @@ function client(
     $('tryApp').textContent = '직접 사용'
   }
   async function showLive() {
+    if (qaMode?.verify) return
     try {
       const { url, ...entry } = await api('preview', { item: qaMode?.item })
       if ($('qa').hidden || $('qaTools').open) return
@@ -2978,7 +3013,7 @@ function client(
 }
 export function html(nonce, compose = false, root) {
   return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>IntentFrame Studio</title><style>${theme}${historyTheme}${studioTheme}${mapCSS}${goalStyle}${treeCSS}#goal[hidden]{display:none}#prototype{color:#82410e;background:#fff2da;padding:12px;border-radius:8px;line-height:1.6}</style><body>
-<header><strong><span aria-hidden="true">[ ]</span>IntentFrame Studio</strong><b id="project"></b><small id="framework"></small><span id="headline" role="status"></span><button class="primary" id="next" hidden></button>
+<header><strong><span aria-hidden="true">[ ]</span>IntentFrame Studio</strong><b id="project"></b><small id="framework"></small><span id="headline" role="status"></span><button id="modeToggle" hidden aria-pressed="false">검증 모드</button><button class="primary" id="next" hidden></button>
 <section id="cliRuntime" hidden aria-label="현재 CLI 실행"><b id="cliName"></b><span id="cliClock" role="timer"></span><span id="cliQuiet" role="status"></span><button type="button" id="stopCli">실행 중단</button></section></header>
 <main>
 <button id="togglePages" aria-expanded="false" aria-controls="pageRail">페이지와 요구사항</button><nav id="pageRail"><div class="row"><b>페이지</b><button id="add" aria-label="페이지 추가">＋</button></div><div id="tree"></div><section id="reqRail" aria-label="페이지 요구사항" hidden></section>
@@ -2993,7 +3028,7 @@ export function html(nonce, compose = false, root) {
 <div id="itemDock"><div class="composer" id="itemComposer"></div>
 <p id="itemError" role="alert"></p>
 <div class="row actions"><button id="cancelItem">취소</button><button id="saveItem">저장</button><button class="primary" id="rerunItem">이 항목만 다시 구현</button></div></div></section>
-<button type="button" id="cliWarning" hidden></button><section id="workProgress" hidden></section>
+<p id="historyWarning" role="alert" hidden></p><button type="button" id="cliWarning" hidden></button><section id="workProgress" hidden></section>
 <div class="nextCheck"><p id="summary" hidden></p><button id="setupCli" type="button" hidden>Codex 연결 설정</button><button id="retryChecks" type="button" hidden>미통과 항목 다시 검사·수정</button></div>
 <p id="prototype" hidden></p><details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
 <details id="brief"><summary id="file">요구사항</summary>

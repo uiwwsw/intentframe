@@ -38,11 +38,13 @@ else if(p.task.startsWith('Plan pages')&&p.verification[0].existing){
 }
 else if(p.task.startsWith('Plan pages'))result={items:[{path:'/',title:'예약',items:[login]},{path:'/help',title:'도움말',items:[help]}]}
 else if(p.task.startsWith('Split the selected'))result={items:[{statement:'인원 수 조절',expected:'인원 수 입력란이 보인다'}]}
-else if(p.role==='plan'&&p.verification[0]?.testRequest){
-  const {id,testRequest}=p.verification[0]
+else if(p.role==='plan'&&(p.verification[0]?.testRequest||p.verification[0]?.changeRequest)){
+  const {id,testRequest=p.verification[0].changeRequest}=p.verification[0]
   if(testRequest==='예약 인원으로 이름 변경')result={items:[{id,kind:'rename',title:'예약 인원'}]}
+  else if(testRequest==='대기자 수를 세 명으로')result={items:[{id,kind:'update',title:'대기자 수 제한',expected:'대기자는 세 명까지'}]}
+  else if(testRequest==='대기 정책으로 묶어')result={items:[{id,kind:'parent',title:'대기 정책',expected:'대기 인원을 제한한다'}]}
   else if(testRequest==='대기자 제한을 추가해')result={items:[{id,kind:'detail',children:[{statement:'대기자 제한',expected:'대기자는 두 명까지'}]}]}
-  else result={items:[{id,kind:'test',criteria:[{title:'다음 단계 버튼 확인',steps:[['count','Show Next Steps','1']]},{title:'예약 안내 문구 확인',steps:[]}]}]}
+  else result={items:[{id,kind:'test',criteria:[{title:'다음 단계 버튼 확인',steps:[['count','Show Next Steps','1']]},{title:'예약 안내 문구 확인',steps:[['count','Show Next Steps','2']]}]}]}
 }
 else if(p.role==='implement'){
   if(p.outline&&![2,3].includes(p.outline.pages.length))process.exit(5)
@@ -435,14 +437,46 @@ try {
   await loc('#qaFile').filter({ hasText: first.statement }).waitFor()
   await loc('#live').waitFor()
   assert.equal(await loc('#requestText').inputValue(), '')
+  const initialVersions = versionsFor(root, read()).length
+  const featureVersions = () =>
+    read()
+      .verification.items.filter((i) => i.origin === 'outline')
+      .map((i) => [i.id, i.version])
+  const beforeTests = featureVersions()
+  assert.equal(await loc('.qaChild').count(), 0)
+  await loc('#requestText').fill('구현 초안')
+  await loc('#modeToggle').click()
+  await loc('#runTests').waitFor()
+  assert.equal(await loc('#live').isVisible(), false)
+  assert.equal(await loc('#requestText').inputValue(), '')
   await loc('#requestText').fill(
     '버튼이 하나만 있는지 검사하고 예약 안내 문구도 확인',
   )
   await loc('#fix').click()
   const childCase = loc('#qaTarget .qaChild[data-kind=required]')
   await childCase.first().waitFor({ timeout: 30000 })
-  assert.equal(read().qaCases.find((c) => c.steps.length).result.by, 'browser')
-  assert.equal(read().qaCases.find((c) => c.steps.length).status, 'pass')
+  assert.ok(read().qaCases.every((c) => c.status === 'pending' && !c.result))
+  assert.deepEqual(
+    versionsFor(root, read())
+      .at(-1)
+      .tests.map((t) => t.status),
+    ['pending', 'pending'],
+  )
+  assert.equal(read().text, doc)
+  assert.deepEqual(featureVersions(), beforeTests)
+  await loc('#runTests').click()
+  await childCase.filter({ hasText: '통과' }).waitFor({ timeout: 60000 })
+  await childCase.filter({ hasText: '실패' }).waitFor()
+  assert.deepEqual(featureVersions(), beforeTests)
+  assert.equal(versionsFor(root, read()).length, initialVersions)
+  assert.ok(read().qaCases.every((c) => c.result.by === 'browser'))
+  assert.deepEqual(
+    versionsFor(root, read())
+      .at(-1)
+      .tests.map((t) => t.status)
+      .sort(),
+    ['fail', 'pass'],
+  )
   const checked = () =>
     read().verification.items.find((i) => i.id === read().qaCases[0].item)
   assert.equal(checked().requiredTests.met, false)
@@ -452,11 +486,22 @@ try {
   assert.notEqual(checked().implementation, 'implemented')
   assert.equal(await childCase.count(), 2)
   await childCase.filter({ hasText: '예약 안내 문구 확인' }).click()
-  await loc('#qaDecision').getByText('실패로 기록').click()
-  await childCase.filter({ hasText: '실패' }).waitFor()
-  await childCase.filter({ hasText: '다음 단계 버튼 확인' }).click()
-  await loc('#qaDecision').getByText('이 테스트 실행').click()
-  await childCase.filter({ hasText: '통과' }).waitFor({ timeout: 30000 })
+  await loc('#qaDecision').waitFor()
+  assert.equal(await loc('#qaDecision button').count(), 0)
+  assert.ok(await loc('#repairTests').isVisible())
+  await loc('#repairTests').click()
+  await loc('#modeToggle:enabled').waitFor({ timeout: 90000 })
+  const repair = history(root, 'routes').find((r) => r.type === 'verification')
+  assert.equal(repair.summary.mode, 'fix')
+  assert.deepEqual(
+    repair.summary.items.map((i) => i.id),
+    [checked().id],
+  )
+  assert.deepEqual(featureVersions(), beforeTests)
+  assert.equal(versionsFor(root, read()).length, initialVersions)
+  await loc('#modeToggle').click()
+  await loc('#live').waitFor()
+  assert.equal(await loc('#requestText').inputValue(), '구현 초안')
   await loc('#reqBack').click()
   await loc('#reqBack').waitFor({ state: 'hidden' })
   assert.equal(await childCase.count(), 0)
@@ -468,6 +513,7 @@ try {
     .filter({ hasText: first.statement })
     .first()
     .click()
+  await loc('#modeToggle').click()
   await childCase.filter({ hasText: '통과' }).waitFor()
   await childCase.filter({ hasText: '실패' }).waitFor()
   assert.equal(await childCase.count(), 2)
@@ -480,17 +526,35 @@ try {
     )
     assert.equal(c.result.caseKey, c.key)
     assert.equal(c.result.item, c.item)
-    if (c.result.by === 'browser') assert.ok(c.result.image && c.steps.length)
+    assert.ok(c.steps.length)
+    if (
+      read().settings.captureInteractions &&
+      read().settings.capture &&
+      state(root).recordFeatures
+    )
+      assert.ok(c.result.image)
   }
   assert.deepEqual(errors, [])
   const sendDetail = async (message) => {
     await loc('#requestText').fill(message)
     await loc('#fix').click()
   }
+  await loc('#modeToggle').click()
+  await loc('#live').waitFor()
   await sendDetail('예약 인원으로 이름 변경')
   await loc('#qaFile').filter({ hasText: '예약 인원' }).waitFor()
+  assert.equal(await childCase.count(), 0)
+  assert.equal(versionsFor(root, read()).length, initialVersions + 1)
+  assert.deepEqual(
+    featureVersions(),
+    beforeTests.map(([id, v]) => [id, v + Number(id === checked().id)]),
+  )
+  await loc('#modeToggle').click()
+  await childCase.first().waitFor()
   assert.equal(await childCase.count(), 2)
   assert.equal(await childCase.filter({ hasText: '재검사' }).count(), 2)
+  await loc('#modeToggle').click()
+  await loc('#live').waitFor()
   await sendDetail('대기자 제한을 추가해')
   const added = rail.locator('.reqSelect').filter({ hasText: '대기자 제한' })
   await added.waitFor()
@@ -514,6 +578,17 @@ try {
     [addedId],
   )
   await added.click()
+  await loc('#modeToggle:enabled').waitFor()
+  await sendDetail('대기자 수를 세 명으로')
+  await loc('#qaFile').filter({ hasText: '대기자 수 제한' }).waitFor()
+  assert.ok(read().pendingDetails.includes(addedId))
+  await loc('#modeToggle:enabled').waitFor()
+  await sendDetail('대기 정책으로 묶어')
+  await rail.locator('.reqSelect').filter({ hasText: '대기 정책' }).waitFor()
+  assert.equal(
+    read().verification.items.find((i) => i.id === addedId).expected,
+    '대기자는 세 명까지',
+  )
   await loc('#deleteRequirement').click()
   await added.waitFor({ state: 'detached' })
   assert.ok(!read().text.includes('대기자 제한'))
@@ -521,7 +596,7 @@ try {
     read()
       .detailHistory.slice(0, 3)
       .map((e) => e.kind),
-    ['delete', 'detail', 'rename'],
+    ['delete', 'parent', 'update'],
   )
   assert.deepEqual(errors, [])
   const site = createServer((req, res) => {
