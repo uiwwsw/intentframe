@@ -261,6 +261,7 @@ export async function snapshotPage(
   variant,
   request,
   contract,
+  reuse,
 ) {
   const qa = variant ? node.variants[node.designs.indexOf(variant)] : node.qa
   if (!qa?.checks[1].pass) throw Error('구현 파일을 먼저 생성하세요.')
@@ -269,6 +270,9 @@ export async function snapshotPage(
     ? planSteps(root, [...current.nodes[0].resources, ...node.resources])
     : { scenarios: [] }
   const proof = {
+    reusedTests: reuse?.map(
+      (matches) => matches?.[variant ? node.designs.indexOf(variant) : 0],
+    ),
     mapScreen: node.settings.capture !== false,
     recordFeatures:
       current.recordFeatures &&
@@ -545,6 +549,8 @@ function recordRequired(root, page, checks, records) {
       item: c.id,
       itemVersion: item.version,
       caseKey: c.caseKey,
+      basis: item.basis,
+      program: hash(JSON.stringify([c.title, c.steps])),
       version: page.qa.key,
       by: 'browser',
       status: result.status,
@@ -588,6 +594,31 @@ export async function implement(root, id, revision, feedback, control = {}) {
   )
     throw Error('구현할 요구사항을 등록하세요.')
   const mode = control.verifyOnly ? 'verify' : control.fix ? 'fix' : 'implement'
+  const targeted = control.testKeys !== undefined
+  const feature =
+    targeted &&
+    control.verifyOnly &&
+    !control.aiReview &&
+    !control.single &&
+    ids?.length === 1
+      ? node.verification.items.find(
+          (i) => i.id === ids[0] && i.origin === 'outline',
+        )
+      : null
+  const checks = feature?.testRows || []
+  if (
+    targeted &&
+    (!feature ||
+      feature.token !== control.testToken ||
+      !Array.isArray(control.testKeys) ||
+      !control.testKeys.length ||
+      !control.testKeys.every((key) =>
+        checks.some((c) => c.key === key && c.steps?.length),
+      ))
+  )
+    throw Error('선택한 테스트가 변경됐습니다. 목록을 새로 확인하세요.')
+  const selected = new Set(control.testKeys)
+  const omitted = checks.filter((c) => !selected.has(c.key))
   if (ids) {
     const targets = node.verification.items.filter((i) => ids.includes(i.id))
     const message =
@@ -653,7 +684,40 @@ export async function implement(root, id, revision, feedback, control = {}) {
           .map((i) => ({ id: i.id, reason: i.reason || i.last?.reason })),
       }
     : full
-  contract.requiredTests = requiredFor(node, ids)
+  contract.requiredTests = requiredFor(node, ids).filter(
+    (c) => !targeted || selected.has(c.caseKey),
+  )
+  const automaticRows = checks.filter((c) => c.builtIn)
+  let index = 0
+  const reuse =
+    feature && settings.functionalTest
+      ? contract.tests.map((test) => {
+          if (test.id !== feature.id) return null
+          const row = automaticRows[index++]
+          if (
+            !row ||
+            row.title !== test.title ||
+            JSON.stringify(row.steps) !== JSON.stringify(test.steps)
+          )
+            throw Error('테스트 코드가 변경됐습니다. 목록을 새로 확인하세요.')
+          if (selected.has(row.key)) return null
+          if (row.reuse) return row.reuse
+          // Unchecked failures and pending tests still count against completion.
+          // A missing proof can never become a pass.
+          const result = row.result
+          return Array.from({ length: node.designs.length || 1 }, () =>
+            result && ['fail', 'blocked'].includes(row.status)
+              ? {
+                  status: row.status,
+                  reason: result.reason,
+                  at: result.at,
+                  image: result.image,
+                  skipped: true,
+                }
+              : { status: 'pending', skipped: true },
+          )
+        })
+      : undefined
   const bindings = contract.items.filter((i) => i.skill)
   const fingerprint = signature(root, id)
   const checkContract = () => {
@@ -716,6 +780,7 @@ export async function implement(root, id, revision, feedback, control = {}) {
               variant,
               feedback?.key,
               contract,
+              reuse,
             ),
           )
         } catch (e) {
@@ -800,6 +865,16 @@ export async function implement(root, id, revision, feedback, control = {}) {
       items,
       attempts,
       rounds: repeat ? 2 : 1,
+      ...(targeted
+        ? {
+            executedTests: [...selected],
+            skippedTests: omitted.map((c) => ({
+              key: c.key,
+              status: c.status,
+              at: c.result?.at,
+            })),
+          }
+        : {}),
       unstable: items.filter((item) => item.unstable).map((item) => item.id),
       reason,
       key: contract.key,
@@ -1509,6 +1584,8 @@ export function studio(root, port, compose = false) {
             implement(root, n.id, current.revision, undefined, {
               verifyOnly: mode === 'verify' || mode === 'review',
               aiReview: mode === 'review',
+              testKeys: b.testKeys,
+              testToken: b.testToken,
               fix: mode === 'fix',
               ids: b.action === 'selection' ? b.ids : undefined,
             }),

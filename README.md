@@ -86,7 +86,7 @@ The CLI handles authentication. Studio does not ask for your API key. Running an
 2. Review the proposed pages and nested requirements. Edit the expected results, check the items you want, then start implementation.
 3. Select an item in the left panel to open its page in a frame or an external tab. You may need to sign in or reproduce a particular state.
 4. Use the same composer to rename a feature, edit a condition, or add a parent/detail requirement. Studio classifies the message and readable text attachments. Binary files are archived.
-5. Open **Verification mode** and add a test. If Studio needs a more precise label or expected outcome, refine your draft. Run the suite with **Run tests**. After a failure, you can request a scoped fix and rerun. Each required test must pass before the feature is complete.
+5. Open **Verification mode** and add a test. If Studio needs a more precise label or expected outcome, refine your draft. **Run tests** runs the checked rows. New and unresolved tests are selected by default. Check a passing test to rerun it. An unchecked failure still blocks completion. Changing the implementation, test steps, or expected behavior requires fresh evidence. Full regression runs and repairs still rerun the relevant checks. After a failure, you can request a scoped fix and rerun. Each required test must pass before the feature is complete.
 
 ## Read the results
 
