@@ -1,5 +1,5 @@
 {
-  "description": "Harness engineering studio for local coding agents. Track requirements and browser tests by feature. Keep verified passes and rerun selected checks.",
+  "description": "Save web app requirements as Markdown. Use a local coding CLI to write browser tests, rerun selected checks, and compare results across versions.",
   "homepage": "https://intentframe-studio.vercel.app/",
   "topics": [
     "harness-engineering",

@@ -53,3 +53,17 @@ test('demo builds from uploadable sources with private and unused files excluded
     )
   }
 })
+
+test('public project copy fits the showcase limits before deployment', () => {
+  const manifest = JSON.parse(readFileSync('.workspace/showcase.json', 'utf8'))
+  assert.equal(manifest.id, 'intentframe')
+  assert.ok(manifest.summary.length <= 60)
+  assert.ok(manifest.description.length <= 400)
+  assert.ok(manifest.page.problem.length <= 40)
+  assert.ok(Array.isArray(manifest.features))
+  assert.ok(manifest.features.length > 0 && manifest.features.length <= 10)
+  for (const feature of manifest.features) {
+    assert.equal(typeof feature, 'string')
+    assert.ok(feature.trim() && feature.length <= 50, feature)
+  }
+})
