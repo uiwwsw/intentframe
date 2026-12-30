@@ -1569,3 +1569,23 @@ body:has(#work.verifying) #implementPending,
 #work.verifying #testActions > button {
   min-height: 36px;
 }
+
+#qaTarget .testLine {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: center;
+}
+#qaTarget .testLine input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+#qaTarget .testLine #qaDecision {
+  grid-column: 2;
+  min-width: 0;
+}
+#qaTarget .testLine input:disabled {
+  cursor: default;
+}

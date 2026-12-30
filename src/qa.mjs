@@ -581,7 +581,12 @@ export async function capture(root, framework, path, width, height, proof) {
           isolated?.close()
         }
       }
-      for (const test of proof.tests) {
+      for (const [index, test] of proof.tests.entries()) {
+        const prior = proof.reusedTests?.[index]
+        if (prior && !test.caseKey) {
+          lifecycle.tests.push({ id: test.id, title: test.title, ...prior })
+          continue
+        }
         const result =
           Date.now() - startTests > 90000
             ? { status: 'blocked', reason: '자동 검사 시간 초과' }

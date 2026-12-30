@@ -215,6 +215,7 @@ for (const file of [
   'src/identity.mjs',
   'src/skills.mjs',
   'src/qa-tree.mjs',
+  'src/pass-reuse.mjs',
   'src/detail-intent.mjs',
   'src/feature-plan.mjs',
   'src/feature-state.mjs',

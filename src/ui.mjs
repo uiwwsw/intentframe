@@ -1170,6 +1170,11 @@ function client(
         : '테스트할 동작과 기대 결과를 입력하세요.',
       actions,
     )
+    const selected = new Set(
+      checks
+        .filter((c) => c.steps?.length && c.status !== 'pass')
+        .map((c) => c.key),
+    )
     const run = (mode) =>
       task(async () => {
         const repair = mode === 'fix'
@@ -1185,7 +1190,14 @@ function client(
         $('feedbackStatus').textContent = note
         try {
           await render(
-            await api('selection', { execute: true, mode, ids: [item.id] }),
+            await api('selection', {
+              execute: true,
+              mode,
+              ids: [item.id],
+              ...(!repair
+                ? { testKeys: [...selected], testToken: item.token }
+                : {}),
+            }),
           )
           status('테스트 결과를 저장했습니다.')
         } finally {
@@ -1198,10 +1210,20 @@ function client(
       fix.id = 'repairTests'
       fix.onclick = () => run('fix')
     }
-    const runAll = el('button', '테스트하기', actions)
+    const runAll = el('button', '', actions)
     runAll.className = 'primary'
     runAll.id = 'runTests'
-    runAll.disabled = !checks.some((c) => c.steps?.length)
+    runAll.title =
+      '체크한 테스트만 실행합니다. 통과한 테스트도 다시 선택할 수 있습니다.'
+    const refresh = () => {
+      runAll.disabled = !selected.size
+      runAll.textContent = selected.size
+        ? '테스트하기 · ' + selected.size + '개'
+        : checks.length && passed === checks.length
+          ? '모두 통과'
+          : '테스트 선택'
+    }
+    refresh()
     runAll.onclick = () => run('verify')
     for (const check of checks) {
       const labels = {
@@ -1212,7 +1234,22 @@ function client(
         stale: '재검사',
         blocked: '실행 불가',
       }
-      const btn = el('button', '', group)
+      const line = el('div', '', group)
+      line.className = 'testLine'
+      const box = el('input', '', line)
+      box.type = 'checkbox'
+      box.checked = selected.has(check.key)
+      box.disabled = !check.steps?.length
+      box.setAttribute('aria-label', check.title + ' 테스트 선택')
+      box.title = box.disabled
+        ? '실행 코드가 없는 이전 수동 확인 기록입니다.'
+        : runAll.title
+      box.onchange = () => {
+        if (box.checked) selected.add(check.key)
+        else selected.delete(check.key)
+        refresh()
+      }
+      const btn = el('button', '', line)
       btn.className = 'qaChild'
       btn.dataset.status = check.status
       btn.dataset.kind = check.builtIn ? 'built-in' : 'required'

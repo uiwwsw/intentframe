@@ -3,6 +3,7 @@ import { hash, safe } from './guard.mjs'
 import { history, event } from './history.mjs'
 import { discover } from './discover.mjs'
 import { gateItem, qaCases } from './qa-tree.mjs'
+import { reusablePasses } from './pass-reuse.mjs'
 import { verdict } from './verdict.mjs'
 
 export function candidates(root, page, items, rows) {
@@ -93,6 +94,7 @@ export function track(
   contract,
 ) {
   const rows = history(root, page.id)
+  const byKey = new Map(rows.map((row) => [row.key, row]))
   const plan = rows.find((r) =>
     ['outline-proposal', 'outline-saved', 'outline-dismiss', 'saved'].includes(
       r.type,
@@ -126,7 +128,7 @@ export function track(
     if (r.type !== 'verification') continue
     for (const i of r.summary.items) {
       if (!latest.has(i.id))
-        latest.set(i.id, { item: i, summary: r.summary, key: r.key })
+        latest.set(i.id, { item: i, summary: r.summary, key: r.key, run: r })
       else if (
         i.status === 'pass' &&
         (i.version || 1) === latest.get(i.id).item.version
@@ -245,20 +247,67 @@ export function track(
         (status === 'pass' || confirmed) &&
         !['blocked', 'fail'].includes(status),
     }
+    // The page hash changes when a sibling is edited. Only carry evidence
+    // matching the feature's own statement, version, code, policy and resources.
+    for (const c of page.qaCases) {
+      if (c.item !== def.id || !c.result) continue
+      const outcome = c.result
+      if (
+        outcome.basis &&
+        (outcome.basis !== basis ||
+          outcome.program !== hash(JSON.stringify([c.title, c.steps])))
+      )
+        c.status = 'stale'
+      else if (
+        retained &&
+        current &&
+        outcome.itemVersion === def.version &&
+        (outcome.basis === basis || outcome.version === summary.version) &&
+        outcome.status === 'pass' &&
+        outcome.by === 'browser' &&
+        c.steps.length
+      )
+        c.status = 'pass'
+    }
     const gated = gateItem(tracked, page.qaCases)
     if (def.origin === 'outline') {
+      const first = last?.run.firstRecords?.map((k) => byKey.get(k))
+      const final = last?.run.records?.map((k) => byKey.get(k))
       const automatic = tests.map((test, index) => {
         const matching = (item?.results || []).filter(
           (r, k) => k % tests.length === index && r.title === test.title,
         )
         const result = matching.find((r) => r.status !== 'pass') || matching[0]
         const status = stale ? 'stale' : result?.status || 'pending'
+        const reuse =
+          status === 'pass' &&
+          current &&
+          summary.rounds === 2 &&
+          final?.length === (page.designs.length || 1)
+            ? reusablePasses({
+                first,
+                last: final,
+                id: def.id,
+                title: test.title,
+                index,
+                count: tests.length,
+                at: summary.at,
+              })
+            : null
         return {
           ...test,
           builtIn: true,
           key: 'test-' + index,
-          status,
-          result: result && { ...result, by: 'browser', at: summary?.at },
+          status: status === 'pass' && !reuse ? 'stale' : status,
+          reuse,
+          result:
+            result?.status === 'pending'
+              ? undefined
+              : result && {
+                  ...result,
+                  by: 'browser',
+                  at: result.at || summary?.at,
+                },
         }
       })
       gated.testRows = [

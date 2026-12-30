@@ -1,5 +1,5 @@
 {
-  "description": "Harness engineering studio for local coding agents. Review requirement trees, modify requirements, and require tests to pass before completion.",
+  "description": "Harness engineering studio for local coding agents. Track requirements and browser tests by feature. Keep verified passes and rerun selected checks.",
   "homepage": "https://intentframe-studio.vercel.app/",
   "topics": [
     "harness-engineering",
