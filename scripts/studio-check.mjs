@@ -96,6 +96,8 @@ try {
     try {
       await page.goto('http://127.0.0.1:' + setupServer.address().port)
       assert.equal(await page.locator('#output').inputValue(), 'web')
+      assert.equal(await page.locator('#projectAgent').isVisible(), false)
+      await page.locator('#startOptions summary').first().click()
       await page.locator('#projectAgent').selectOption('gemini')
       await page.locator('#checkAgent').click()
       await page
@@ -154,6 +156,11 @@ try {
           .locator('#tree button')
           .filter({ hasText: '프로젝트 설정' })
           .click()
+        await page.locator('#work.projectFile #request').waitFor()
+        const description =
+          '지역 공연 예매\n## 공통 규칙\nagent = codex\n가격은 원 단위'
+        await page.locator('#request').fill(description)
+        await page.locator('#projectOptions summary').first().click()
         assert.equal(await page.locator('#output').inputValue(), 'mobile-web')
         assert.equal(await page.locator('#purpose').inputValue(), '공연 예매')
         assert.equal(await page.locator('#projectAgent').inputValue(), 'claude')
@@ -167,6 +174,10 @@ try {
         await page.locator('#purpose').fill('공연 예매와 취소')
         await page.locator('#save').click()
         await page.locator('#prototype').waitFor()
+        assert.equal(await page.locator('#request').inputValue(), description)
+        assert.ok(
+          readFileSync(join(dir, 'intent.md'), 'utf8').includes(description),
+        )
         assert.match(
           readFileSync(join(dir, 'intent.md'), 'utf8'),
           /agent = gemini/,

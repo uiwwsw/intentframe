@@ -1365,13 +1365,12 @@ export function studio(root, port, compose = false) {
         if (errors.length) throw Error(errors.join('\n'))
         return send({
           text,
-          agent: settings.agent,
-          output: settings.output,
+          ...settings,
           purpose: settings.purpose || '',
         })
       }
       if (b.action === 'patch')
-        return send({ text: patch(b.text, b.key, b.value) })
+        return send({ text: patch(b.text, b.key, b.value, n.id === 'project') })
       if (['save', 'check'].includes(b.action)) {
         const text = (
           n.id === 'project' && b.goal ? setGoal(b.text, b.goal) : b.text

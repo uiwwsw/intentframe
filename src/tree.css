@@ -1589,3 +1589,42 @@ body:has(#work.verifying) #implementPending,
 #qaTarget .testLine input:disabled {
   cursor: default;
 }
+#work.projectFile #plain > .row {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+#work.projectFile #editor .briefBar {
+  margin-bottom: 12px;
+}
+#projectOptions {
+  margin: 16px 0 0;
+}
+#work.projectFile #requestBox {
+  border-color: #d2dbed;
+}
+#work.projectFile #requestBox:focus-within {
+  border-color: #5164d5;
+  box-shadow: 0 0 0 3px #5164d514;
+}
+#projectOptions > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+#projectOptions #goal {
+  margin: 16px 0 0;
+}
+#work.projectFile #request {
+  min-height: clamp(200px, 32vh, 480px);
+  resize: vertical;
+  line-height: 1.7;
+}
+#work.projectFile #save {
+  background: #4338ca;
+  color: white;
+  border-color: transparent;
+}
