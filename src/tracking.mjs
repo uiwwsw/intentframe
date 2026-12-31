@@ -152,6 +152,7 @@ export function track(
       hash(
         JSON.stringify([
           page.qa.context,
+          ...(def.origin !== 'outline' ? [page.qa.designDigest] : []),
           policy,
           def.id,
           def.version,
@@ -166,8 +167,36 @@ export function track(
         ]),
       )
     const prior = kept.get(def.id)
+    // Reuse only browser evidence for an identical program and viewport.
+    // A stale design still needs a fresh comparison and manual approvals never transfer.
+    const designOnly =
+      !!basis &&
+      def.origin === 'outline' &&
+      summary?.designDigest &&
+      summary.designDigest !== page.qa.designDigest &&
+      summary.featureBases?.[def.id] === basis &&
+      last.item.status === 'pass' &&
+      tests.length > 0 &&
+      summary.rounds === 2 &&
+      last.item.results?.length >= tests.length &&
+      last.item.results.every((t) => t.status === 'pass') &&
+      last.run.records?.length === (page.designs.length || 1) &&
+      tests.every((test, index) =>
+        reusablePasses({
+          first: last.run.firstRecords?.map((key) => byKey.get(key)),
+          last: last.run.records.map((key) => byKey.get(key)),
+          id: def.id,
+          title: test.title,
+          index,
+          count: tests.length,
+          at: summary.at,
+        }),
+      )
     const retained =
-      !!basis && prior?.basis === basis && prior.resultKey === (last?.key || '')
+      designOnly ||
+      (!!basis &&
+        prior?.basis === basis &&
+        prior.resultKey === (last?.key || ''))
     const current =
       !!summary &&
       (retained ||
@@ -187,7 +216,7 @@ export function track(
     const resultKey = last?.key || ''
     const active =
       !!decision &&
-      ((retained && prior.decisionKey === decision.key) ||
+      ((retained && !designOnly && prior?.decisionKey === decision.key) ||
         (decision.version === page.qa.key &&
           decision.resultKey === resultKey &&
           decision.policy === policy &&
@@ -212,6 +241,9 @@ export function track(
       ...def,
       tests,
       basis,
+      designBasis: hash(
+        JSON.stringify([basis, page.qa.designDigest || page.qa.key]),
+      ),
       decisionKey: active ? decision.key : undefined,
       carried: current && retained && summary.version !== page.qa.key,
       status,

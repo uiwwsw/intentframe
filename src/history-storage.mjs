@@ -27,7 +27,24 @@ function size(dir, filter, descend = false) {
   return bytes
 }
 
-export function historyStorage(root, pages, limitMB) {
+export function historyStorage(root, pages, limitMB, versionLimit) {
+  const vpath = safe(root, '.intentframe/qa/version-limit.json')
+  const choices = [0, 10, 25, 50, 100]
+  if (versionLimit !== undefined) {
+    if (!choices.includes(versionLimit)) throw Error('버전 수를 확인하세요.')
+    mkdirSync(dirname(vpath), { recursive: true })
+    const tmp = vpath + '.' + randomUUID() + '.tmp'
+    writeFileSync(tmp, JSON.stringify(versionLimit), {
+      flag: 'wx',
+      mode: 0o600,
+    })
+    renameSync(tmp, vpath)
+  } else {
+    const saved = existsSync(vpath)
+      ? Number(readFileSync(vpath, 'utf8'))
+      : undefined
+    versionLimit = choices.includes(saved) ? saved : 50
+  }
   const path = safe(root, '.intentframe/qa/history-limit.json')
   if (limitMB !== undefined) {
     if (!validLimits.includes(limitMB)) throw Error('용량 설정을 확인하세요.')
@@ -42,12 +59,27 @@ export function historyStorage(root, pages, limitMB) {
     limitMB = validLimits.includes(saved) ? saved : 1024
   }
   let bytes = size(safe(root, '.intentframe/qa/history'), /./, true)
+  let versions = 0
+  bytes += size(safe(root, '.intentframe/records'), /\.md$/, true)
+  for (const page of pages)
+    if (page.qa) {
+      const v = safe(root, page.id + '/history')
+      if (existsSync(v))
+        versions = Math.max(
+          versions,
+          readdirSync(v).filter((f) => /^v\d{3,}\.md$/.test(f)).length,
+        )
+    }
   for (const page of pages)
     if (page.qa)
       bytes += size(safe(root, page.id + '/history'), /^v\d{3,}\.md$/)
   return {
     bytes,
     limitMB,
-    warning: limitMB > 0 && bytes >= limitMB * 1024 * 1024,
+    versions,
+    versionLimit,
+    warning:
+      (versionLimit > 0 && versions >= versionLimit) ||
+      (limitMB > 0 && bytes >= limitMB * 1024 * 1024),
   }
 }

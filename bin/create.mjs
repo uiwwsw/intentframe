@@ -90,7 +90,7 @@ const pkg = {
   type: 'module',
   scripts,
   devDependencies: {
-    'playwright-core': '^1.55.0',
+    ...manifest.dependencies,
     [manifest.name]: 'file:.intentframe',
   },
 }
@@ -163,7 +163,7 @@ write('.github/workflows/intent.yml', workflow)
 write('package.json', json(pkg))
 write(
   '.gitignore',
-  'node_modules/\ndist/\n.next/\nnext-env.d.ts\n*.tsbuildinfo\n.intentframe/usage.jsonl\n.intentframe/data/\n.intentframe/running/\n.intentframe/running-interrupted-*/\n.intentframe/qa/\n.intentframe/flow.json\n.intentframe/app/public/intentframe-loading.js\n.intentframe/app/public/intentframe-pwa/\n',
+  'node_modules/\ndist/\n.next/\nnext-env.d.ts\n*.tsbuildinfo\n.intentframe/usage.jsonl\n.intentframe/data/\n.intentframe/running/\n.intentframe/running-interrupted-*/\n.intentframe/qa/history/\n.intentframe/qa/*.json*\n.intentframe/qa/*.png*\n.intentframe/qa/*.lock\n.intentframe/qa/*.tmp\n.intentframe/flow.json\n.intentframe/app/public/intentframe-loading.js\n.intentframe/app/public/intentframe-pwa/\n',
 )
 write(
   '.intentframe/package.json',
@@ -178,6 +178,16 @@ write(
 for (const file of [
   'bin/intent.mjs',
   'src/analyze.mjs',
+  ...[
+    'review-ui',
+    'feature-review',
+    'retention',
+    'records',
+    'documents',
+    'sources',
+    'facets',
+    'review-types',
+  ].map((name) => 'src/' + name + '.mjs'),
   'src/guard.mjs',
   'src/server.mjs',
   'src/storage.mjs',

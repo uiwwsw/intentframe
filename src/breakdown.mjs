@@ -62,9 +62,12 @@ export function sourcesFor(raw, agent) {
       (i) =>
         i.use !== 'reference' &&
         (['user', 'acceptance', 'scenario'].includes(i.origin) ||
-          (i.origin === 'plan' && !i.manual) ||
+          (i.origin === 'plan' &&
+            (!i.manual ||
+              (/\.(pdf|pptx|docx)$/i.test(i.source || '') &&
+                !/^https?:/i.test(i.source)))) ||
           (['image', 'design'].includes(i.origin) &&
-            agent === 'codex' &&
+            ['codex', 'claude'].includes(agent) &&
             !/^https?:/i.test(i.source) &&
             /\.(png|jpe?g|webp)$/i.test(i.source))),
     )

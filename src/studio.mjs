@@ -5,6 +5,8 @@ import {
   localEntry,
   saveFeatures,
 } from './feature-state.mjs'
+import { manage } from './retention.mjs'
+import { addReviews, reviewAction } from './feature-review.mjs'
 import { historyStorage, validLimits } from './history-storage.mjs'
 import { rememberVersion, versionsFor } from './versions.mjs'
 import { planOutline, commitOutline } from './outline-store.mjs'
@@ -223,6 +225,7 @@ export function state(root, remember = false) {
           for (const id of row.addedIds || [])
             if (!attempted.has(id)) waiting.add(id)
       }
+      addReviews(root, pageState, journal)
       pageState.pendingDetails = [...waiting]
       pageState.checklist = checklist(text, pageState.proposal?.groups)
       pageState.sources = input.sources
@@ -862,6 +865,12 @@ export async function implement(root, id, revision, feedback, control = {}) {
       ...result,
       mode,
       policy: policyKey(fresh),
+      designDigest: fresh.qa.designDigest,
+      featureBases: Object.fromEntries(
+        fresh.verification.items
+          .filter((i) => i.origin === 'outline')
+          .map((i) => [i.id, i.basis]),
+      ),
       items,
       attempts,
       rounds: repeat ? 2 : 1,
@@ -1024,7 +1033,9 @@ export function studio(root, port, compose = false) {
       )
         throw Error('실행이 끝날 때까지 기다려 주세요.')
       if (b.action === 'historyLimit')
-        return send(historyStorage(root, current.nodes, b.limitMB))
+        return send(
+          historyStorage(root, current.nodes, b.limitMB, b.versionLimit),
+        )
       if (b.action === 'start') {
         if (b.execute !== true) throw Error('실행 동의가 필요합니다.')
         stopPreview()
@@ -1046,6 +1057,24 @@ export function studio(root, port, compose = false) {
       const n = current.nodes.find((n) => n.id === b.id)
       if (!n || n.rev !== b.rev || b.revision !== current.revision)
         throw Error('파일이 변경됐습니다. 새로고침 후 다시 시도하세요.')
+      if (b.action === 'manageHistory' && n.id === 'project')
+        return send(manage(root, current.nodes, b))
+      if (
+        n.qa &&
+        ['labels', 'featureReview', 'compareFeature'].includes(b.action)
+      ) {
+        if (b.action === 'compareFeature') stopPreview()
+        await flow.exclusive(n.id, () =>
+          reviewAction(
+            root,
+            current,
+            n,
+            b,
+            () => state(root).revision === current.revision,
+          ),
+        )
+        return send(flow.snapshot())
+      }
       if (n.qa && b.action === 'checkCase') {
         const check = n.qaCases.find((c) => c.key === b.caseKey)
         const item = n.verification.items.find((i) => i.id === check?.item)
@@ -1201,7 +1230,7 @@ export function studio(root, port, compose = false) {
         const data = n.sources
         if (!data.length)
           throw Error(
-            '글이나 텍스트 기획서를 추가하세요. 시안과 요청 이미지는 Codex에서 PNG, JPEG, WebP로 분석할 수 있습니다.',
+            '글이나 문서 본문을 추가하세요. 링크는 자동 열람하지 않습니다. PNG, JPEG, WebP는 Codex와 Claude Code로 전달할 수 있습니다.',
           )
         const spec = contractInput(root, current.nodes[0], n).key
         await flow.exclusive(n.id, async () => {
@@ -1891,6 +1920,7 @@ export async function submitFeedback(
     await flow.exclusive(n.id, async () => {
       const task = {
         role: 'plan',
+        attachments: additions,
         purpose: verifying ? 'qa-case' : 'implementation-detail',
         instruction: verifying
           ? planInstruction +
@@ -1918,8 +1948,6 @@ export async function submitFeedback(
       if (state(root).revision !== current.revision)
         throw Error('요청 처리 중 파일이 변경되었습니다.')
       if (result.problem) throw Error(result.problem)
-      if (plans.some((p) => !p.text))
-        warning = '이미지와 바이너리 파일은 원본만 보관했습니다.'
       const decision = modeDetail(
         result.items || [],
         item.id,
@@ -1945,6 +1973,7 @@ export async function submitFeedback(
         event(root, n.id, {
           ...meta,
           type: 'qa-case',
+          planning: b.planning === true,
           request: request.key,
           title: c.title,
           steps: c.steps,

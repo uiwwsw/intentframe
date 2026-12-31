@@ -7,8 +7,33 @@ export function collectRequirements(root, project, node, archivedPlan) {
   const addedIds = new Set()
 
   const add = (source, text, origin, manual = false) => {
+    let material = ''
+    if (
+      manual &&
+      origin === 'plan' &&
+      !archivedPlan &&
+      /\.(pdf|pptx|docx)$/i.test(source) &&
+      !/^https?:/i.test(source)
+    ) {
+      try {
+        const file = safe(root, source)
+        const stat = lstatSync(file)
+        if (stat.isFile() && stat.size <= 20 * 1024 * 1024)
+          material = hash(readFileSync(file))
+      } catch {
+        /* The analyzer reports missing resources. */
+      }
+    }
     const id =
-      'REQ-' + hash(JSON.stringify([node.id, source, text])).slice(0, 12)
+      'REQ-' +
+      hash(
+        JSON.stringify([
+          node.id,
+          source,
+          text,
+          ...(material ? [material] : []),
+        ]),
+      ).slice(0, 12)
     if (addedIds.has(id)) return
     const req = { id, source, text, origin }
     if (manual !== false) req.manual = manual
