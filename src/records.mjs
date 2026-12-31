@@ -66,6 +66,9 @@ function summary(r) {
       ? { excerpt: r.excerpt.slice(0, 1000), source: digest(r.source) }
       : {}),
     at: r.at,
+    order:
+      /^\d+-([a-f0-9]{16})-/.exec(r.key)?.[1] ||
+      (/^[0-9a-f]{16}$/.test(r.order) ? r.order : ''),
     item: item(r.item),
     requirementVersion: number(r.requirementVersion),
     version: digest(result.version) || digest(r.revision),
@@ -165,7 +168,7 @@ export function records(root, id) {
         return []
       }
     })
-    .sort((a, b) => b.at.localeCompare(a.at))
+    .sort((a, b) => b.at.localeCompare(a.at) || b.order.localeCompare(a.order))
 }
 export function gitStatus(root, id) {
   const file = dir(id) + '/sample.md'
