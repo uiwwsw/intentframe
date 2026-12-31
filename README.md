@@ -18,6 +18,13 @@ Connected items open in their respective states. In the generated vanilla app, y
 
 For new and imported projects, advanced mode lets you approve skills for a specific requirement, keyword, or project. A skill such as `.intentframe/skills/cart-limit/skill.md` is versioned and can be shared. Activation is approved locally.
 
+### Attachments and links
+
+- **PDF, PPTX, DOCX** — Studio extracts text locally and sends it to your selected CLI. Attach embedded graphics separately as images.
+- **PNG, JPEG, WebP** — sent to Codex and Claude Code along with the prompt.
+- **Links** — URL is stored; the remote page is not fetched automatically. Open the link manually if needed.
+- **Corrupt, password-protected, scanned, or unsupported files** — convert to text or image before attaching.
+
 ## Can a customer add an eleventh pizza?
 
 Open the [interactive demo](https://intentframe-studio.vercel.app/). **All five checks pass** because none of them tests a quantity limit yet. The demo controls are in Korean.
@@ -104,10 +111,10 @@ The CLI handles authentication. Studio does not ask for your API key. Running an
 
 ## From a brief to the next release
 
-1. Send a prompt, link or file. Remote pages and binary attachments are not automatically read.
+1. **Send a prompt, link, or file.** Links are stored only — the remote page is not fetched. PDF, PPTX, and DOCX text layers are extracted locally. PNG, JPEG, and WebP images are sent to Codex and Claude Code. Corrupt, locked, scanned, or unsupported files must be converted to text or image first.
 2. Review the proposed pages and nested requirements. Edit the expected results, check the items you want, then start implementation.
 3. Select an item in the left panel to open its page in a frame or an external tab. You may need to sign in or reproduce a particular state.
-4. Use the same composer to rename a feature, edit a condition, or add a parent/detail requirement. Studio classifies the message and readable text attachments. Binary files are archived.
+4. Use the same composer to rename a feature, edit a condition, or add a parent/detail requirement. Follow-up requests use the same attachment pipeline. Resolve clarification requests before implementation.
 5. Open **Verification mode** and add a test. If Studio needs a more precise label or expected outcome, refine your draft. **Run tests** runs the checked rows. New and unresolved tests are selected by default. Check a passing test to rerun it. An unchecked failure still blocks completion. Changing the implementation, test steps, or expected behavior requires fresh evidence. Full regression runs and repairs still rerun the relevant checks. After a failure, you can request a scoped fix and rerun. Each required test must pass before the feature is complete.
 
 ## Read the results
@@ -119,6 +126,19 @@ A page can have an implementation while checks are still outstanding. Open **Tre
 - **Storage reminders** cover Markdown versions and local verification history. Choose 100 MB, 500 MB, 1 GB (default), 5 GB, or turn reminders off during setup or in project settings. All versions are retained.
 - **Automatic repairs.** With retries enabled, Studio requests missing test steps once more. Explicit functional failures can trigger repairs against the same checks. Defaults stop after three repairs, a regression or no improvement. **Re-check & Repair Failed** starts with a fresh inspection.
 - **Coverage.** Isolated checks allow same-origin GET and HEAD requests and writes to a test-only in-memory database. Test authentication, payment, server writes and unspecified behavior separately. An AI review cannot promote a blocked or failed check to a pass.
+
+### Verification mode
+
+Assign multiple Planning, Design and Development labels to a feature. Search and filtering retain ancestors. Label sorting reorders siblings only. Edit labels in feature details without changing the requirement ID or invalidating its tests.
+
+- **Function** runs selected browser tests. Previously passed cases are optional on the next run.
+- **Planning** shows acceptance criteria and exceptions. Features labeled Planning reuse their existing tests. New scenarios added here become required checks on the same feature.
+- **Design** captures the selected state at the reference size. Review pixel differences side by side or with an opacity slider. A missing state link requires manual review.
+- Record a separate opinion or change request for each view. A human opinion cannot turn a failed browser test into a pass.
+
+Open **Project settings → Records and retention** to inspect Git tracking, generate summaries for older runs or review individual technical decisions and comments before sharing. Commit the files to share them. Imported summaries are historical information only.
+
+Set alerts by storage size and version count per page. Studio keeps all records by default. Preview old captures and download a backup before confirming cleanup. Current scenes, referenced evidence, requirements and tests stay intact. Restore the backup on the same page. Cleanup leaves Git history unchanged.
 
 ## Compare revisions
 
@@ -133,11 +153,17 @@ Open **Requirements → History** and pick two versions. Inspect additions, edit
 | Sibling `resources/` and `history/v001.md` | Attached files and versioned brief snapshots |
 | `.intentframe/requirements/` and `.intentframe/tests/` | Stable requirement IDs and replayable checks |
 | `.intentframe/app/` and `.intentframe/manifest.json` | Generated application and file ownership |
-| `.intentframe/qa/` | Local evidence and run history excluded from Git |
+| `.intentframe/records/` | Safe verification summaries shared via Git |
+| `.intentframe/qa/` | Original evidence, captures, and local approvals — excluded from Git |
 | `.intentframe/skills/` | Skill Markdown (e.g., `cart-limit/skill.md`) managed by Studio |
-| `.intentframe/mcp/` | Read-only MCP: `list_skills`, `get_skill`, `get_decisions`, `get_skill_evidence` |
+| `npx intent mcp-config` | Read-only MCP: `list_skills`, `get_skill`, `get_decisions`, `get_skill_evidence` |
 
 Saving identical content or repeating checks keeps the version number. External edits become visible when Studio or `npx intent versions routes` reads them. Intermediate edits between reads cannot be reconstructed. Preserve ID comments when editing the tree by hand. Review snapshots for sensitive or deleted text before committing. Another machine needs the local evidence to display past captures.
+
+### History management
+
+- **Imported history** shows past results only — current tests do not inherit prior passes.
+- In **Settings → History**, preview what will be removed and confirm before cleanup. Git object size does not shrink immediately.
 
 <details>
 <summary>Project defaults and page settings</summary>

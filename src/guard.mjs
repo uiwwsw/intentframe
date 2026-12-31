@@ -100,6 +100,7 @@ export function enforce(root, base, scope) {
     for (const kind of ['tests', 'requirements'])
       allowed.add('.intentframe/' + kind + '/' + hash(id) + '.json')
     allowed.add('.intentframe/requirements/' + hash(id) + '.index.json')
+    allowed.add('.intentframe/requirements/' + hash(id) + '.labels.json')
     const shared = id.startsWith('routes/_shared/')
     const spec = id + (shared ? '.md' : '/page.md')
     read(spec)
@@ -119,6 +120,17 @@ export function enforce(root, base, scope) {
     }
   }
   const blocked = paths.filter((p) => {
+    if (
+      scope
+        .split(',')
+        .some(
+          (id) =>
+            p.startsWith('.intentframe/records/' + hash(id) + '/') &&
+            /^[a-f0-9]{64}\.md$/.test(p.split('/').at(-1)) &&
+            p.split('/').length === 4,
+        )
+    )
+      return false
     if (allowed.has(p) || p.startsWith('.intentframe/changes/')) return false
     return !assetDirs.some(
       (d) =>

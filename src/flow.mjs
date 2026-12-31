@@ -24,6 +24,7 @@ export async function execute(root, id, revision, feedback, task) {
     return {
       problem: result.question,
       items: result.items,
+      manifest: result.manifest,
       changedFiles: result.changedFiles,
       revision: result.revision,
     }

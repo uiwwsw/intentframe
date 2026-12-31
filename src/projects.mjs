@@ -232,7 +232,7 @@ export function setup(root, signature, edits, goal) {
   mkdirSync(safe(root, '.intentframe'))
   writeFileSync(
     join(root, '.intentframe', '.gitignore'),
-    'data/\nqa/\nrunning*/\nusage.jsonl\nflow.json\napp/dist/\napp/node_modules/\n',
+    'data/\nqa/history/\nqa/*.json*\nqa/*.png*\nqa/*.lock\nqa/*.tmp\nrunning*/\nusage.jsonl\nflow.json\napp/dist/\napp/node_modules/\n',
     { flag: 'wx' },
   )
   if (!existing) {

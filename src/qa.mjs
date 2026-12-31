@@ -8,7 +8,15 @@ import { monkey, testPolicy } from './final-tests.mjs'
 import { createServer } from 'node:net'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import {
+  openSync,
+  readSync,
+  closeSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+} from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { appDir, safe, hash, manifestFile } from './guard.mjs'
 import { comparePixels } from './compare.mjs'
@@ -35,6 +43,41 @@ export function progress(root, report, node, design = '') {
   ]
   // Bind reusable checks to code, resources and the brief outside the tree.
   // The individual statement and expected outcome are checked in track().
+  const references = new Map()
+  for (const p of relevant)
+    for (const r of p.resources) {
+      if (
+        r.key !== 'design' ||
+        !r.file ||
+        !report.lock[r.file] ||
+        !r.file.toLowerCase().endsWith('.png')
+      )
+        continue
+      const file = r.file
+      if (
+        relevant.some(
+          (x) =>
+            x.fields.owns.includes(file) ||
+            x.resources.some((y) => y.file === file && y.key !== 'design'),
+        )
+      )
+        continue
+      const fd = openSync(safe(root, file), 'r')
+      try {
+        const header = Buffer.alloc(24)
+        if (
+          readSync(fd, header, 0, 24, 0) === 24 &&
+          header.subarray(0, 16).toString('hex') ===
+            '89504e470d0a1a0a0000000d49484452'
+        )
+          references.set(file, header.toString('hex'))
+      } finally {
+        closeSync(fd)
+      }
+    }
+  const designDigest = hash(
+    JSON.stringify([...references.keys()].map((f) => [f, report.lock[f]])),
+  )
   const context =
     node.outline &&
     hash(
@@ -52,7 +95,7 @@ export function progress(root, report, node, design = '') {
               )
             : f === 'intent.md'
               ? projectInputs(readFileSync(safe(root, f), 'utf8'))
-              : report.lock[f],
+              : (references.get(f) ?? report.lock[f]),
         ]),
       ),
     )
@@ -135,6 +178,7 @@ export function progress(root, report, node, design = '') {
   return {
     key,
     context,
+    designDigest,
     policy,
     checks,
     count,
@@ -308,7 +352,7 @@ export async function capture(root, framework, path, width, height, proof) {
   if (!/^\/(?!\/)[\p{L}\p{N}_~/-]*$/u.test(path))
     throw Error('실제 페이지 경로를 입력하세요.')
   const { chromium } = await import('playwright-core')
-  const server = await preview(root, framework, true)
+  const server = await preview(root, framework, true, proof?.feature)
   let browser, profile
   try {
     browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -367,7 +411,7 @@ export async function capture(root, framework, path, width, height, proof) {
     }
     if (proof) proof.lifecycle = lifecycle
     const start = Date.now()
-    const target = origin + path
+    const target = origin + (proof?.feature?.url || path)
     const response = await page.goto(target, {
       waitUntil: 'domcontentloaded',
       timeout: 45000,
@@ -458,6 +502,14 @@ export async function capture(root, framework, path, width, height, proof) {
       type: 'png',
       style: 'nextjs-portal{display:none!important}',
     })
+    if (proof?.compareOnly) {
+      if (!canvas || errors.length)
+        throw Error('상태 캡처 실패 · 시안과 실행 화면을 확인하세요.')
+      const result = await paired(canvas, bytes, width * ratio, height * ratio)
+      proof.pair = Buffer.from(result.png, 'base64')
+      proof.score = result.score
+      return bytes
+    }
     lifecycle.steps = []
     const screenshot = () =>
       page.screenshot({

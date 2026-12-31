@@ -5,6 +5,7 @@ export function mountTree({
   api,
   task,
   requirementTree,
+  filterTree,
   drawVersionHistory,
   diffVersions,
   edit,
@@ -27,6 +28,7 @@ export function mountTree({
   }
   const marks = { pass: '✓', review: '–', fail: '!', unknown: '' }
   const collapsed = new Set()
+  const filter = { label: '', sort: false, query: '' }
   let pageId,
     active,
     originals = false,
@@ -68,6 +70,7 @@ export function mountTree({
       originals = false
       comparing = false
       pageId = page.id
+      Object.assign(filter, { label: '', query: '', sort: false })
     }
     const qa = getQa()
     const isQaMode = !!qa
@@ -167,10 +170,55 @@ export function mountTree({
       page.outline && !advanced
         ? page.verification.items.filter((i) => i.origin === 'outline')
         : page.verification.items
-    const roots = requirementTree({
+    let roots = requirementTree({
       ...page,
       verification: { ...page.verification, items },
     })
+    if (page.outline) {
+      const bar = el('section', '', body)
+      bar.className = 'treeFilters'
+      const search = el('input', '', bar)
+      search.type = 'search'
+      search.value = filter.query
+      search.placeholder = '요구사항 검색'
+      search.setAttribute('aria-label', search.placeholder)
+      const find = () => {
+        const pos = search.selectionStart
+        filter.query = search.value
+        redraw()
+        const next = rail.querySelector('.treeFilters input')
+        next.focus()
+        next.setSelectionRange(pos, pos)
+      }
+      search.oninput = (e) => {
+        if (!e.isComposing) find()
+      }
+      search.oncompositionend = find
+      const select = el('select', '', bar)
+      select.setAttribute('aria-label', '라벨 필터')
+      for (const value of ['', '기획', '디자인', '개발', '미분류'])
+        el('option', value || '모든 라벨', select).value = value
+      select.value = filter.label
+      select.onchange = () => {
+        filter.label = select.value
+        redraw()
+      }
+      const sort = button(bar, filter.sort ? '라벨순' : '기본순', () => {
+        filter.sort = !filter.sort
+        redraw()
+      })
+      sort.title = '같은 단계에서 기본순과 라벨순 전환'
+      sort.setAttribute('aria-pressed', String(filter.sort))
+      const adapt = (row) => ({
+        ...row,
+        labels: row.item.labels,
+        statement: row.item.text,
+        expected: row.item.expected,
+        children: (row.children || []).map(adapt),
+      })
+      roots = filterTree(roots.map(adapt), filter)
+      if (!roots.length) el('p', '일치하는 요구사항이 없습니다.', body)
+    }
     const counts = el('div', '', body)
     counts.className = 'reqCounts'
     const passed = items.filter((i) => i.status === 'pass' && !i.stale).length
@@ -254,7 +302,10 @@ export function mountTree({
         tick.className = 'doneMark' + (done ? ' done' : '')
         tick.setAttribute('aria-label', done ? '완료' : '미완료')
       } else mark(select, state)
-      el('span', item.text, select).className = 'reqText'
+      const title = el('span', item.text, select)
+      title.className = 'reqText'
+      if (item.labels?.length) el('small', ' ' + item.labels.join(' · '), title)
+      if (item.reviewRequested) el('small', ' · 검수 필요', title)
       select.title = item.text + ' · ' + labels[state]
       if (children.length) {
         el('small', passed + '/' + total, select)

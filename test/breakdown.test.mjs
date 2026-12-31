@@ -104,6 +104,6 @@ test('분석 가능한 자료만 원본으로 사용한다', () => {
   )
   assert.deepEqual(
     sourcesFor(raw, 'claude').map((i) => i.origin),
-    ['user', 'plan'],
+    ['user', 'design', 'image', 'plan'],
   )
 })

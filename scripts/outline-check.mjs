@@ -1,3 +1,4 @@
+import { zipSync, strToU8 } from 'fflate'
 import { createServer } from 'node:http'
 import { checkSteps } from '../src/test-runner.mjs'
 import { studio, state } from '../src/studio.mjs'
@@ -22,6 +23,11 @@ const code = `#!${process.execPath}
 if(process.argv.includes('--help')||process.argv.includes('login')){console.log('Logged in using ChatGPT');process.exit(0)}
 const p=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 const login={statement:'예약을 신청한다',expected:'예약 폼 표시',children:[{statement:'인원 선택',expected:'인원 선택 표시'},{statement:'예약 취소',expected:'취소 안내'}]}
+const source=p.sourceManifest.find(m=>m.name.endsWith('booking.docx'))
+if(source){
+ if(!p.evidence[source.name]?.includes('인원 선택'))process.exit(44)
+ login.children[0].refs=[{id:source.id,location:'document'}]
+}
 const help={statement:'도움말 열기',expected:'도움말 표시'}
 let result
 if(p.task.startsWith('Plan pages')&&p.verification[0].sources.some(s=>s.text==='주문 내역 페이지도 추가해줘')){
@@ -143,6 +149,17 @@ try {
   for (const name of ['화면.png', 'notes.md', '원본.pdf'])
     await page.getByLabel(name + ' 연결 해제').click()
   const seed = '예약을 신청하고 도움말을 볼 수 있는 사이트'
+  await loc('#attachments').setInputFiles({
+    name: 'booking.docx',
+    mimeType:
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(
+      zipSync({
+        'word/document.xml': strToU8('<w:p><w:t>인원 선택</w:t></w:p>'),
+      }),
+    ),
+  })
+  await loc('#linked').getByText('booking.docx').waitFor()
   await loc('#request').fill(seed)
   await loc('#run').click()
   await loc('#runOutline').waitFor()
@@ -178,6 +195,8 @@ try {
     3,
   )
   const before = read().verification.items.find((i) => i.text === '인원 선택')
+  assert.match(before.refs[0].name, /booking\.docx$/)
+  assert.equal(before.refs[0].location, 'document')
   await loc('.reqSelect').filter({ hasText: '인원 선택' }).first().click()
   await loc('#featureEntry').filter({ hasText: '예약 항목 예시' }).waitFor()
   await page.waitForFunction(
@@ -447,6 +466,33 @@ try {
   await loc('#requestText').fill('구현 초안')
   await loc('#modeToggle').click()
   await loc('#runTests').waitFor()
+  const review = loc('.reviewPanel')
+  await review.locator('summary').first().click()
+  await review.getByLabel('기획', { exact: true }).check()
+  await review.getByLabel('개발', { exact: true }).check()
+  await review.getByText('라벨 저장').click()
+  await review
+    .locator('summary')
+    .first()
+    .filter({ hasText: '기획 · 개발' })
+    .waitFor()
+  await loc('.treeFilters select').selectOption('기획')
+  await loc('.treeFilters input').fill('해당없음')
+  await loc('#reqBody').getByText('일치하는 요구사항이 없습니다.').waitFor()
+  await loc('.treeFilters input').fill('')
+  await loc('.treeFilters select').selectOption('')
+  await review.locator('nav button').filter({ hasText: '디자인' }).click()
+  await review.locator('summary').last().click()
+  await review.locator('textarea').fill('버튼 여백 확인')
+  await review.locator('details select').selectOption('manual')
+  await review.getByText('의견 기록').click()
+  await review
+    .locator('summary')
+    .last()
+    .filter({ hasText: '디자인 검수 의견 1개' })
+    .waitFor()
+  await review.locator('nav button').filter({ hasText: '전체' }).click()
+  assert.deepEqual(featureVersions(), beforeTests)
   assert.equal(await loc('#live').isVisible(), false)
   assert.equal(await loc('#requestText').inputValue(), '')
   await loc('#requestText').fill(
@@ -672,6 +718,29 @@ try {
   } finally {
     site.close()
   }
+  writeFileSync(join(root, 'routes/resources/check.png'), png)
+  writeFileSync(
+    join(root, 'routes/page.md'),
+    'design = ./resources/check.png\n' + read().text,
+  )
+  await page.reload()
+  await loc('.reqSelect').filter({ hasText: '예약' }).first().click()
+  await loc('#modeToggle').click()
+  await review.locator('nav button').filter({ hasText: '디자인' }).click()
+  await review.getByText('화면 캡처 및 비교').click()
+  await review.getByText('나란히 보기').waitFor({ timeout: 30000 })
+  await review.getByText('나란히 보기').click()
+  await review.locator('figure img').waitFor()
+  await review.getByText('겹쳐 보기').click()
+  await review.locator('figure input').waitFor()
+  assert.equal(await review.locator('figure img').count(), 2)
+  assert.ok(
+    history(root, 'routes').some(
+      (r) =>
+        r.type === 'comparison' && r.actual && r.pair && r.score.changed > 0,
+    ),
+  )
+  assert.deepEqual(errors, [])
   console.log('Outline smoke passed')
 } catch (e) {
   console.error(

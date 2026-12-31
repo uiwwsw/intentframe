@@ -93,7 +93,9 @@ export async function planOutline(root, current, n, b, followup) {
   )
   if (!split && !sources.length && !n.outline)
     throw Error(
-      '요구사항을 입력하거나 읽을 수 있는 문서 또는 이미지를 첨부하세요.',
+      n.resources?.length
+        ? '이 CLI에서 열 수 있는 본문이 없습니다. 링크는 원본 파일로, 지원하지 않는 첨부는 텍스트나 이미지로 바꿔 주세요.'
+        : '요구사항을 입력하거나 읽을 수 있는 문서 또는 이미지를 첨부하세요.',
     )
   const data = {
     anchor,
@@ -167,6 +169,38 @@ export async function planOutline(root, current, n, b, followup) {
     if (revised.problem) throw Error(revised.problem)
     result = revised
   }
+  const available = new Map(
+    (result.manifest || [])
+      .filter((r) => !['link-only', 'reference'].includes(r.status))
+      .map((r) => [r.id, r]),
+  )
+  function attach(items) {
+    for (const item of items || []) {
+      const refs = []
+      for (const ref of Array.isArray(item?.refs) ? item.refs : []) {
+        const source = available.get(ref?.id)
+        if (!source) continue
+        const location =
+          typeof ref.location === 'string' ? ref.location.trim() : ''
+        if (
+          source.locations &&
+          location &&
+          !source.locations.includes(location)
+        )
+          continue
+        refs.push({
+          id: source.id,
+          name: source.name,
+          digest: source.digest,
+          location,
+        })
+      }
+      if (item && typeof item === 'object') item.refs = refs
+      if (Array.isArray(item?.children)) attach(item.children)
+    }
+  }
+  if (split) attach(result.items)
+  else for (const page of result.items || []) attach(page.items)
   const record = {
     revision: current.revision,
     version: n.qa.key,
@@ -181,6 +215,8 @@ export async function planOutline(root, current, n, b, followup) {
           path: anchor,
           title: '세분화',
           items: result.items.map((i) => ({
+            labels: i?.labels,
+            refs: i?.refs,
             statement: i?.statement,
             expected: i?.expected,
           })),

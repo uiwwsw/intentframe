@@ -1628,3 +1628,101 @@ body:has(#work.verifying) #implementPending,
   color: white;
   border-color: transparent;
 }
+.treeFilters,
+.reviewPanel nav {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.treeFilters input,
+.treeFilters select,
+.reviewPanel select,
+#recordsPanel select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px 7px;
+  border: 1px solid #d3deea;
+  border-radius: 7px;
+  background: white;
+  color: #234;
+  font-size: 12px;
+}
+.treeFilters input {
+  width: 100%;
+}
+.treeFilters select {
+  flex: 1;
+}
+#reqBody .treeFilters button,
+#qaTarget .reviewPanel button,
+#recordsPanel button {
+  padding: 6px 9px;
+  border: 1px solid #d3deea;
+  border-radius: 7px;
+  background: white;
+  font-size: 12px;
+  color: #243951;
+}
+#qaTarget .reviewPanel button[aria-pressed='true'],
+#reqBody .treeFilters button[aria-pressed='true'] {
+  background: #eaf2ff;
+  border-color: #89a8f6;
+  color: #1344b2;
+}
+.reviewPanel nav button {
+  flex: 1;
+  white-space: nowrap;
+}
+.reviewPanel small,
+.reqText small {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: #51637d;
+}
+.reviewPanel,
+.reviewPanel details,
+#recordsPanel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.reviewPanel summary,
+#recordsPanel summary {
+  cursor: pointer;
+  color: #405472;
+}
+.reviewPanel textarea {
+  width: 100%;
+  min-height: 66px;
+}
+.reviewPanel label {
+  display: inline-flex;
+  align-items: center;
+  margin: 7px 9px 7px 0;
+}
+.reviewPanel figure {
+  position: relative;
+  margin: 10px 0;
+}
+.reviewPanel figure img,
+.reviewPanel figure input {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.reviewPanel .overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+#recordsPanel section {
+  max-height: 390px;
+  overflow: auto;
+}
+#recordsPanel input {
+  max-width: 100%;
+}

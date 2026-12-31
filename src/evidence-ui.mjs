@@ -403,6 +403,7 @@ export function evidenceUI({
       const result = await api('feedback', {
         captureFailed,
         qaItem: qa?.item,
+        planning: isVerify && qa?.kind === '기획',
         version: page.qa.key,
         originRequest: origins.get(scope)?.key,
         arrange: execute,

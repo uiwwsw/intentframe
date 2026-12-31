@@ -4,6 +4,8 @@ import { diffVersions } from './version-diff.mjs'
 import { drawVersionHistory } from './version-view.mjs'
 import { materialKind, picker, receiveFiles } from './material.mjs'
 import { requirementTree } from './tree-model.mjs'
+import { mountReview, mountRecords } from './review-ui.mjs'
+import { filterTree } from './facets.mjs'
 import { mountTree } from './tree-ui.mjs'
 import { drawBranches, moveBranch } from './outline-view.mjs'
 import { mountMap } from './map-ui.mjs'
@@ -43,6 +45,9 @@ function client(
   mountSkills,
   reviewRail,
   projectSection,
+  mountReview,
+  mountRecords,
+  filterTree,
 ) {
   const $ = (id) => document.getElementById(id)
   const bind = (id, fn) => ($(id).onclick = () => task(fn))
@@ -524,6 +529,12 @@ function client(
         continue
       const row = el('div', '', box)
       const local = pending.get(file)
+      if (/^https?:/i.test(ref))
+        el('small', '링크만 전달 · 자동 열람 안 함', row)
+      else if (/\.(pdf|pptx|docx)$/i.test(name))
+        el('small', '본문 추출 · 그림은 이미지로 별도 첨부', row)
+      else if (!/\.(png|jpe?g|webp|md|markdown|txt|json|csv)$/i.test(name))
+        el('small', '원본 보관 · 읽을 수 있는 자료 필요', row)
       if (local || n.resources.some((r) => file && r.file === file)) {
         const open = el('button', name, row)
         open.title = '원본 보기 · ' + ref
@@ -1195,7 +1206,14 @@ function client(
     $('qaFile').textContent = item.text + ' · v' + (item.version || 1)
     const host = $('qaTarget')
     host.replaceChildren()
-    const checks = item.testRows || []
+    mountReview({ el, api, task, render, host, item, n, qaMode, syncQA })
+    if (verifying && qaMode.kind === '디자인') return
+    const checks = (item.testRows || []).filter(
+      (c) =>
+        !qaMode.kind ||
+        qaMode.kind === '전체' ||
+        c.kinds?.includes(qaMode.kind),
+    )
     if (!verifying) {
       el('span', item.expected || item.text, host)
       el('section', '', host).id = 'featureEntry'
@@ -1348,7 +1366,7 @@ function client(
   })
   async function selectCheck(item, check) {
     if (!check) {
-      qaMode = { item: item.id, verify: !!qaMode?.verify }
+      qaMode = { item: item.id, verify: !!qaMode?.verify, kind: qaMode?.kind }
       document.body.classList.remove('showPages')
       $('togglePages').setAttribute('aria-expanded', 'false')
       $('brief').open = false
@@ -1415,6 +1433,7 @@ function client(
     } else el('p', '아직 실행한 기록이 없습니다.', details)
   }
   const drawTree = mountTree({
+    filterTree,
     getQa,
     selectQa: selectFeature,
     runCase: (item, c) => task(() => selectCheck(item, c)),
@@ -1611,7 +1630,9 @@ function client(
     $('historyWarning').textContent = s.warning
       ? '저장 기록이 ' +
         size +
-        '입니다. 정리가 필요합니다. 프로젝트 설정에서 알림 기준을 변경할 수 있습니다.'
+        ' · 페이지당 최대 ' +
+        s.versions +
+        '개 버전입니다. 프로젝트 설정에서 보존할 기록을 확인하세요.'
       : ''
   }
   $('historyLimit').onchange = () =>
@@ -1791,7 +1812,16 @@ function client(
     $('framework').title = data.nodes[0].settings.purpose || kind.dataset.hint
     $('prototype').hidden = !kind.dataset.prototype
     $('prototype').textContent = kind.dataset.hint
-    $('mcp').hidden = n.id !== 'project'
+    $('mcp').hidden = $('recordsPanel').hidden = n.id !== 'project'
+    if (n.id === 'project')
+      mountRecords({
+        panel: $('recordsPanel'),
+        data,
+        el,
+        api,
+        task,
+        showStorage,
+      })
     $('monkeyCount').textContent = n.settings.monkeyCount
     const f = data.flow
     const done = pages.filter((p) => p.implemented).length
@@ -3003,7 +3033,7 @@ function client(
       repeat &&
       !confirm(
         n.settings.agent +
-          '에 명세, 기획 텍스트, 코드와 이미지(Codex)를 보내 최대 3회 수정합니다. 비용이 발생할 수 있습니다. 시작할까요?',
+          '에 명세, 문서 본문, 코드와 이미지(Codex·Claude Code)를 보내 최대 3회 수정합니다. 비용이 발생할 수 있습니다. 시작할까요?',
       )
     )
       return
@@ -3136,7 +3166,7 @@ export function html(nonce, compose = false, root) {
 <fieldset id="editing"><section id="editor"><div class="row briefBar"><button id="advanced">고급 모드</button><button id="reverse" hidden>기존 코드에서 가져오기</button><button id="versions">저장 기록</button></div><div id="savedBriefs" hidden></div><div id="plain"><div class="row"><label id="requestLabel" for="request">어떤 기능이 필요한가요?</label><details id="versionTools"><summary>버전 지정</summary><div class="versionTools"><input id="version" aria-label="버전 이름" maxlength="48" placeholder="버전 이름 (예: 1.1)"><button id="extend">＋ 변경 요청 추가</button></div></details></div></div><div id="requestDock"><div class="composer" id="requestBox"><textarea id="request" rows="1" placeholder="요청·링크 입력 또는 이미지·파일 드래그"></textarea><div id="markdown" class="editor"><pre aria-hidden="true" id="lines"></pre><textarea wrap="off" placeholder="이 페이지에서 사용자가 할 수 있어야 하는 일을 적어 주세요." id="text" aria-label="Markdown" spellcheck="false"></textarea></div><div id="linked"></div>${picker('attachments', '파일당 최대 20MB')}</div><div class="row actions"><button id="saveOrganize">문장별 정리</button><button id="check">검증</button><button id="save">저장</button><button class="primary" id="run" title="구현하기 (Ctrl 또는 ⌘ + Enter)" hidden>이 페이지 구현·검증</button></div></div><details id="projectOptions"><summary>세부 설정</summary>${goalFields(root)}</details></section>
 <aside id="inspector"><h2>적용 설정</h2><div id="form" class="inspector"></div><div id="limits"></div><h2>실행 기록</h2><div id="history"></div></aside>
 <p id="planState" role="status" hidden></p></fieldset></details>
-<details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
+<details id="recordsPanel" hidden></details><details id="mcp" hidden><summary>MCP 연결 설정</summary><p>사용하는 AI 도구의 MCP 서버 설정에 아래 항목을 추가하세요. 연결한 도구는 이 프로젝트의 페이지, 요구사항, 검증 결과와 최근 변경 요청을 읽을 수 있습니다. 민감한 내용이 있는지 먼저 확인하세요.</p><textarea rows="9" style="width:100%" aria-label="MCP 서버 JSON" id="mcpText" readonly></textarea><button id="copyMcp">설정 복사</button></details>
 <style>
 ${registerStyle}</style>
 <div id="featureInfo"><section id="qaTarget" hidden></section><section id="qaDecision" hidden></section></div><section id="reqDetail" aria-label="선택한 요구사항" hidden></section><section id="qa" hidden>
@@ -3155,5 +3185,5 @@ ${registerStyle}</style>
 <div id="checksSlot"></div></section></div></div></main>
 <dialog id="sourceDialog"><div class="row"><b id="sourceTitle"></b><a id="sourceDownload">원본 받기</a><button id="closeSource">닫기</button></div><div id="sourceBody"></div></dialog>
 <footer id="footer"><span class="status"></span><span id="message" role="status">불러오는 중…</span><button id="changes" hidden></button><button id="accept" hidden>변경 승인</button></footer>
-<script nonce="${nonce}">(${cliButtons.toString()})('${nonce}');(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${moveBranch.toString()},${requirementTree.toString()},${mountTree.toString()},${drawVersionHistory.toString()},${diffVersions.toString()},${materialKind.toString()},${receiveFiles.toString()},${mountSkills.toString()},${reviewRail.toString()},${projectSection.toString()})</script></body></html>`
+<script nonce="${nonce}">(${cliButtons.toString()})('${nonce}');(${client.toString()})('${nonce}',${!!compose},${evidenceUI.toString()},${indicator.toString()},${requestStatus.toString()},${registerUI.toString()},${mountMap.toString()},${zoomAt.toString()},${fit.toString()},${mapInput.toString()},${drawBranches.toString()},${moveBranch.toString()},${requirementTree.toString()},${mountTree.toString()},${drawVersionHistory.toString()},${diffVersions.toString()},${materialKind.toString()},${receiveFiles.toString()},${mountSkills.toString()},${reviewRail.toString()},${projectSection.toString()},${mountReview.toString()},${mountRecords.toString()},${filterTree.toString()})</script></body></html>`
 }

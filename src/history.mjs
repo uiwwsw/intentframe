@@ -1,3 +1,4 @@
+import { publishRecord } from './records.mjs'
 import {
   existsSync,
   mkdirSync,
@@ -31,6 +32,7 @@ export function event(root, id, fields) {
   const temp = safe(root, base + '/' + key + '.tmp')
   writeFileSync(temp, JSON.stringify(record), { flag: 'wx', mode: 0o600 })
   renameSync(temp, safe(root, base + '/' + key + '.json'))
+  publishRecord(root, record)
   return record
 }
 export function history(root, id) {
@@ -45,7 +47,15 @@ export function history(root, id) {
 export function evidence(root, id, digest) {
   if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest))
     throw Error('잘못된 기록입니다.')
-  const bytes = readFileSync(safe(root, dir(id) + '/' + digest))
+  const path = safe(root, dir(id) + '/' + digest)
+  if (!existsSync(path))
+    throw Object.assign(
+      Error(
+        '원본 기록이 없습니다. 보관한 캡처라면 프로젝트 설정에서 백업을 복원하세요.',
+      ),
+      { code: 'ENOENT' },
+    )
+  const bytes = readFileSync(path)
   if (hash(bytes) !== digest) throw Error('기록 파일이 변경되었습니다.')
   return bytes
 }
