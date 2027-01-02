@@ -61,10 +61,12 @@
       </nav>
     </header>
     <main>
-      <h1>요구사항을 <span>실제 화면에서</span> 검증하세요</h1>
-      <p class="lead">
-        구현할 기능은 트리로 정리해 저장합니다. 검증 모드에서는 설명을 테스트 코드로 바꾸고, 결과를 같은 버전에 기록합니다.
-      </p>
+      <div class="intro">
+        <h1>요구사항을 <span>실제 화면에서</span> 검증하세요</h1>
+        <p class="lead">
+          피자를 10판까지만 담도록 요청해 보세요. 11번째 피자가 담기는 문제를 찾고, 수정 전후의 테스트 결과를 비교할 수 있습니다.
+        </p>
+      </div>
       <section class="studio" aria-label="요구사항 검증 데모">
         <div class="toolbar">
           <svg viewBox="0 0 24 24">
@@ -77,6 +79,13 @@
             >처음부터
           </button>
         </div>
+        <ol class="journey" aria-label="예제 진행 단계">
+          <li data-step="1">요구사항</li>
+          <li data-step="2">구현</li>
+          <li data-step="3">테스트</li>
+          <li data-step="4">실행</li>
+          <li data-step="5">결과</li>
+        </ol>
         <div class="action">
           <div id="request" aria-live="polite" aria-atomic="true"></div>
           <button id="next"></button>

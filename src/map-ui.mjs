@@ -211,7 +211,7 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
     const end = q.pos.x + (sign > 0 ? 0 : W),
       bottom = q.pos.y + H / 2
     const d = Math.max(40, Math.abs(end - x) / 2) * sign
-    const stroke = linked ? '#5868bd' : '#879196'
+    const stroke = linked ? '#536862' : '#536862'
     const line = draw(g, 'path', {
       d:
         'M' +
@@ -239,7 +239,7 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
   }
   const rect = (g, x, y, width, height, fill, stroke = 'none', rx = 6) =>
     draw(g, 'rect', { x, y, width, height, fill, stroke, rx })
-  const text = (g, x, y, label, size = 13, fill = '#242e40', weight = 550) =>
+  const text = (g, x, y, label, size = 13, fill = '#152e2a', weight = 550) =>
     draw(
       g,
       'text',
@@ -257,14 +257,14 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
     })
     const small = camera.k < 0.62,
       detail = camera.k >= 1.16
-    const accent = selected ? '#4554cc' : '#bfc8d3'
-    rect(g, 2, 5, W, H, '#dce0e8')
+    const accent = selected ? '#006b55' : '#75877f'
+    rect(g, 2, 5, W, H, '#cedbd5')
     rect(g, 0, 0, W, H, 'white', accent, 12).setAttribute(
       'stroke-width',
       selected ? 2.5 : 1,
     )
     const header = draw(g, 'g', { 'data-handle': '' })
-    rect(header, 1, 1, W - 2, 48, selected ? '#edf0ff' : '#f6f7f9', 'none', 11)
+    rect(header, 1, 1, W - 2, 48, selected ? '#def4e9' : '#f4f7f5', 'none', 11)
     text(header, 13, 29, '⠿', 19, accent)
     text(
       header,
@@ -272,7 +272,7 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
       30,
       clip(p.title, small ? 10 : 18),
       small ? 21 : 16,
-      '#202b43',
+      '#152e2a',
       700,
     )
     text(
@@ -283,7 +283,7 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
         ' / ' +
         v.items.length,
       small ? 20 : 14,
-      '#495875',
+      '#536862',
       650,
     ).setAttribute('text-anchor', 'end')
     const overlay = selected && image
@@ -295,7 +295,7 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
     if (overlay)
       draw(g, 'image', { href: image, x: ox, y: oy, width: w, height: h })
     const onWire = !overlay
-    if (onWire) rect(g, ox, oy, w, h, '#f6f8fb', '#e0e5ef', 5)
+    if (onWire) rect(g, ox, oy, w, h, '#f4f7f5', '#cedbd5', 5)
     if (small && onWire) {
       const failed = items.filter((i) => i.status === 'fail').length
       const pending = items.filter(
@@ -308,7 +308,7 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
         [passed, '통과', colors.pass],
       ]
       groups.forEach(([count, name, color], i) => {
-        text(g, 42, 120 + 62 * i, name, 25, '#44516a')
+        text(g, 42, 120 + 62 * i, name, 25, '#334c45')
         text(g, 290, 120 + 62 * i, count + '건', 26, color, 700).setAttribute(
           'text-anchor',
           'end',
@@ -323,8 +323,8 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
         14,
       )
       for (let i = 0; i < 3; i++)
-        rect(g, 27, 144 + i * 21, 228 - i * 35, 9, '#dde3ef')
-      text(g, 27, 249, '캡처하면 화면 요소가 표시됩니다', 13, '#647189')
+        rect(g, 27, 144 + i * 21, 228 - i * 35, 9, '#cedbd5')
+      text(g, 27, 249, '캡처하면 화면 요소가 표시됩니다', 13, '#536862')
     }
     const selectedKey = selected ? element : null
     const linked = (small && onWire ? [] : v.elements).map((e, i) => {
@@ -350,7 +350,7 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
       if (overlay && (mode === '시안' || !v.measured)) continue
       const [x, y, bw, bh] = box,
         hot = selectedKey === e.key
-      const fg = hot ? '#fff' : e.tag === 'button' ? '#3548ae' : '#34435b'
+      const fg = hot ? '#fff' : e.tag === 'button' ? '#006b55' : '#334c45'
       const node = draw(g, 'g', {
         'data-element': e.key,
         opacity: !matches.length && filter !== '전체' && !hot ? 0.32 : 1,
@@ -360,13 +360,13 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
       const fill = overlay
         ? 'transparent'
         : hot
-          ? '#4858d2'
+          ? '#006b55'
           : e.tag === 'button'
-            ? '#e0e5ff'
+            ? '#e2f3ec'
             : e.tag === 'img'
-              ? '#dae1ef'
+              ? '#cedbd5'
               : '#fff'
-      const stroke = hot ? '#495adf' : overlay ? 'transparent' : '#c8d2e1'
+      const stroke = hot ? '#006b55' : overlay ? 'transparent' : '#cedbd5'
       rect(node, x, y, bw, bh, fill, stroke, Math.min(5, bh / 4)).setAttribute(
         'stroke-width',
         hot ? 2 : 1,
@@ -391,7 +391,7 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
               bw +
               ' ' +
               bh,
-            stroke: '#b2bfd5',
+            stroke: '#9ccbbc',
           })
         } else {
           const size = Math.min(
@@ -443,7 +443,7 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
         'pointer-events': 'none',
         'data-definition': lead.id,
       })
-      rect(tip, 13, top, W - 26, 24, '#202b43')
+      rect(tip, 13, top, W - 26, 24, '#152e2a')
       text(
         tip,
         21,
@@ -454,7 +454,7 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
       )
     }
     const basis = v.sample ? '예시' : v.measured ? '캡처 기준' : '추정 배치'
-    text(g, 15, H - 14, clip(p.path || '/', 16), small ? 17 : 12, '#637089')
+    text(g, 15, H - 14, clip(p.path || '/', 16), small ? 17 : 12, '#536862')
     const fail = items.filter((i) => i.status === 'fail').length
     text(
       g,
@@ -462,7 +462,7 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
       H - 14,
       (fail ? '실패 ' + fail + '  ·  ' : '') + basis,
       small ? 17 : 12,
-      fail ? '#b33b28' : '#637089',
+      fail ? '#b33b28' : '#536862',
     ).setAttribute('text-anchor', 'end')
   }
   function paint() {

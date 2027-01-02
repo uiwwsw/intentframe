@@ -3,10 +3,10 @@
   display: block;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid #d3dae3;
+  border: 1px solid #cedbd5;
   border-radius: 15px;
   background: white;
-  color: #242f45;
+  color: #152e2a;
   margin: 18px 0;
   font:
     14px/1.5 -apple-system,
@@ -33,7 +33,7 @@
 .ifmap .im-bar {
   padding: 11px 15px;
   gap: 10px;
-  border-bottom: 1px solid #dbe1ea;
+  border-bottom: 1px solid #cedbd5;
 }
 .ifmap .im-bar > b {
   font-size: 16px;
@@ -44,9 +44,9 @@
   font: inherit;
   font-size: 13px;
   font-weight: 550;
-  color: #35435b;
+  color: #334c45;
   background: white;
-  border: 1px solid #d6dce7;
+  border: 1px solid #cedbd5;
   border-radius: 7px;
   min-width: 0;
   max-width: 100%;
@@ -64,14 +64,14 @@
 }
 .ifmap button:hover:enabled,
 .ifmap button[aria-pressed='true'] {
-  background: #eff1ff;
-  color: #3141b5;
-  border-color: #abb6ef;
+  background: #f4f7f5;
+  color: #006b55;
+  border-color: #9ccbbc;
 }
 .ifmap .im-primary {
-  background: #4051c7;
+  background: #006b55;
   color: white;
-  border-color: #4051c7;
+  border-color: #006b55;
 }
 .ifmap .im-board {
   display: grid;
@@ -83,8 +83,8 @@
   position: relative;
   overflow: hidden;
   background:
-    radial-gradient(#cbd3e0 0.8px, transparent 1px) 0 0/18px 18px,
-    #f5f7fb;
+    radial-gradient(#cedbd5 0.8px, transparent 1px) 0 0/18px 18px,
+    #f3f6f3;
 }
 .ifmap svg {
   display: block;
@@ -102,7 +102,7 @@
   cursor: move;
 }
 .ifmap [data-element]:hover rect {
-  stroke: #4554cc;
+  stroke: #006b55;
   stroke-width: 2px;
 }
 .ifmap .im-tools {
@@ -112,8 +112,8 @@
   transform: translateX(-50%);
   border-radius: 10px;
   background: white;
-  box-shadow: 0 3px 12px #26356916;
-  border: 1px solid #dbe1ea;
+  box-shadow: 0 3px 12px #064f4216;
+  border: 1px solid #cedbd5;
   gap: 1px;
   padding: 3px;
   flex-wrap: nowrap;
@@ -125,7 +125,7 @@
 }
 .ifmap .im-panel {
   min-width: 0;
-  border-left: 1px solid #dbe1ea;
+  border-left: 1px solid #cedbd5;
   padding: 15px;
   height: 464px;
   overflow: auto;
@@ -144,7 +144,7 @@
   font-size: 15px;
 }
 .ifmap .im-item {
-  border-top: 1px solid #e3e7ee;
+  border-top: 1px solid #cedbd5;
   padding: 13px 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -153,11 +153,11 @@
 .ifmap .im-meta,
 .ifmap .im-note {
   font-size: 12px;
-  color: #576681;
+  color: #536862;
 }
 .ifmap .im-reason {
   font-size: 13px;
-  color: #48546a;
+  color: #334c45;
 }
 .ifmap .im-text {
   font-size: 14px;
@@ -165,17 +165,17 @@
 }
 .ifmap .im-note {
   padding: 8px 16px;
-  border-top: 1px solid #dbe1ea;
+  border-top: 1px solid #cedbd5;
 }
 .ifmap .im-policy {
   margin: 0;
   border: 0;
-  border-bottom: 1px solid #dbe1ea;
+  border-bottom: 1px solid #cedbd5;
   border-radius: 0;
-  background: #f0f2ff;
+  background: #f4f7f5;
   padding: 0 16px 9px;
   overflow-wrap: anywhere;
-  color: #39478b;
+  color: #536862;
 }
 .ifmap .im-policy summary {
   display: list-item;
@@ -188,7 +188,7 @@
 }
 .ifmap .im-policy summary:before {
   content: '공통 정책';
-  background: #dfe4ff;
+  background: #e2f3ec;
   font-size: 12px;
   padding: 4px 7px;
   border-radius: 5px;
@@ -214,7 +214,7 @@
     height: auto;
     max-height: 330px;
     border-left: none;
-    border-top: 1px solid #dbe1ea;
+    border-top: 1px solid #cedbd5;
   }
   .ifmap .im-tools button {
     padding: 6px;
@@ -258,7 +258,7 @@
   flex-wrap: wrap;
 }
 .ifmap .im-context button {
-  color: #3654af;
+  color: #006b55;
   font-size: 12px;
   border: none;
   padding: 4px 0;
@@ -271,7 +271,7 @@
 }
 .ifmap .im-elements summary {
   cursor: pointer;
-  color: #4b628a;
+  color: #536862;
   font-size: 12px;
   font-weight: 520;
   padding: 4px 0;

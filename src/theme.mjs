@@ -6,7 +6,7 @@ export const theme = `
 
   body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', 'Nanum Gothic', 'San Francisco', sans-serif;
-    color: #16233c;
+    color: #152e2a;
     background: #ffffff;
   }
 
@@ -23,31 +23,31 @@ export const theme = `
     border: 1px solid #d0d0d0;
     border-radius: 4px;
     background: #ffffff;
-    color: #16233c;
+    color: #152e2a;
     cursor: pointer;
     transition: background 0.15s, color 0.15s;
   }
 
   button.primary {
-    background: #3158da;
+    background: #006b55;
     color: #ffffff;
-    border-color: #3158da;
+    border-color: #006b55;
   }
 
   button.primary:hover {
-    background: #2a4dc1;
-    border-color: #2a4dc1;
+    background: #006b55;
+    border-color: #006b55;
   }
 
   button.primary:active,
   button.primary:focus-visible {
-    background: #1e35a8;
-    border-color: #1e35a8;
+    background: #006b55;
+    border-color: #006b55;
   }
 
   button.primary:disabled {
-    background: #a8c0ff;
-    border-color: #a8c0ff;
+    background: #9ccbbc;
+    border-color: #9ccbbc;
     cursor: not-allowed;
   }
 
@@ -58,7 +58,7 @@ export const theme = `
     border: 1px solid #d0d0d0;
     border-radius: 4px;
     background: #ffffff;
-    color: #16233c;
+    color: #152e2a;
   }
 
   input:disabled,
@@ -76,7 +76,7 @@ export const theme = `
 
   progress {
     height: 4px;
-    background: #3158da;
+    background: #006b55;
     border-radius: 2px;
     overflow: hidden;
   }

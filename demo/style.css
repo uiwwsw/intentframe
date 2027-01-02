@@ -8,11 +8,16 @@
   font-display: swap;
 }
 :root {
-  --blue: #124ff4;
-  --line: #cdd3de;
-  --muted: #50596b;
+  --evergreen: #006b55;
+  --evergreen-dark: #142e29;
+  --evergreen-soft: #008666;
+  --evergreen-hover: #005644;
+  --line: #d0d8d6;
+  --muted: #5a6e6b;
   --red: #c62619;
-  color: #10131b;
+  --canvas: #f6f7f2;
+  --ink: #152e2a;
+  color: var(--ink);
   font:
     16px/1.5 'IntentFrame Demo',
     'Noto Sans KR',
@@ -26,7 +31,10 @@
   font-variant-numeric: tabular-nums;
   word-break: keep-all;
 }
-body,
+body {
+  margin: 0;
+  background: var(--canvas);
+}
 h1,
 h2,
 h3,
@@ -54,7 +62,7 @@ a:hover {
   text-underline-offset: 4px;
 }
 :focus-visible {
-  outline: 3px solid #4672ff;
+  outline: 3px solid var(--evergreen-soft);
   outline-offset: 2px;
 }
 a {
@@ -77,6 +85,7 @@ main {
 }
 header {
   border-bottom: 1px solid var(--line);
+  background: var(--canvas);
 }
 nav,
 nav strong,
@@ -116,6 +125,22 @@ nav strong {
   padding: 8px 18px;
   border-radius: 8px;
 }
+.intro {
+  display: block;
+}
+@media (min-width: 1200px) {
+  .intro {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr;
+    gap: 48px;
+    align-items: center;
+    padding-block: 30px;
+  }
+  .intro h1,
+  .intro .lead {
+    margin: 0;
+  }
+}
 h1 {
   margin: 36px 0 8px;
   font-size: clamp(32px, 3.35vw, 49px);
@@ -127,20 +152,21 @@ h1 {
 }
 h1 span {
   white-space: nowrap;
-  color: var(--blue);
+  color: var(--evergreen);
 }
 .lead {
   font-size: clamp(16px, 1.35vw, 19px);
   text-wrap: pretty;
   line-height: 1.55;
-  color: #394152;
+  color: var(--muted);
   margin-bottom: 30px;
 }
 .studio,
 #install {
-  border: 1px solid #bac2d0;
+  border: 1px solid var(--line);
   border-radius: 14px;
   overflow: hidden;
+  box-shadow: 0 2px 8px rgba(21, 46, 42, 0.08);
 }
 .studio {
   display: grid;
@@ -151,7 +177,7 @@ h1 span {
   gap: 12px;
   padding: 0 20px;
   height: 52px;
-  background: #142039;
+  background: var(--evergreen-dark);
   color: white;
   border-bottom: 1px solid var(--line);
   font-size: 19px;
@@ -160,7 +186,7 @@ h1 span {
 .toolbar small {
   font-size: 14px;
   font-weight: 500;
-  color: #c4d1ef;
+  color: rgba(255,255,255,0.7);
 }
 .toolbar button {
   margin-left: auto;
@@ -170,12 +196,83 @@ h1 span {
 .toolbar button svg {
   width: 19px;
 }
+.journey {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: white;
+  counter-reset: step;
+}
+.journey li {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 650;
+  border-bottom: 3px solid var(--line);
+  counter-increment: step;
+}
+.journey li::before {
+  content: counter(step);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--canvas);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.journey li.complete {
+  color: var(--evergreen);
+  border-color: var(--evergreen);
+}
+.journey li.complete::before {
+  background: var(--evergreen);
+  color: white;
+}
+.journey li[aria-current='step'] {
+  background: #def3eb;
+  color: var(--evergreen);
+  border-color: var(--evergreen);
+}
+.journey li[aria-current='step']::before {
+  background: var(--evergreen);
+  color: white;
+}
+.journey li.fail {
+  color: var(--red);
+  border-color: var(--red);
+  background: #fef0ef;
+}
+.journey li.fail::before {
+  background: var(--red);
+  color: white;
+}
+@media (max-width: 540px) {
+  .journey li::before {
+    display: none;
+  }
+  .journey li {
+    height: 36px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
 aside {
   padding: 18px 16px;
   border-right: 1px solid var(--line);
   min-width: 0;
   display: flex;
   flex-direction: column;
+  background: white;
 }
 h2 {
   font-size: 24px;
@@ -196,7 +293,7 @@ aside h2 {
   margin-bottom: -1px;
 }
 #tabs [aria-pressed='true'] {
-  color: var(--blue);
+  color: var(--evergreen);
   border-color: currentColor;
 }
 #panel {
@@ -230,7 +327,7 @@ summary {
 }
 .score {
   font-weight: 700;
-  border-bottom: 1px solid #dde1e9;
+  border-bottom: 1px solid var(--line);
   padding: 0 4px 16px;
 }
 progress {
@@ -240,15 +337,15 @@ progress {
   margin-top: 8px;
   border: none;
   border-radius: 5px;
-  background: #e4eafa;
-  accent-color: var(--blue);
+  background: rgba(0, 107, 85, 0.1);
+  accent-color: var(--evergreen);
 }
 progress::-webkit-progress-bar {
-  background: #e4eafa;
+  background: rgba(0, 107, 85, 0.1);
   border-radius: 5px;
 }
 progress::-webkit-progress-value {
-  background: var(--blue);
+  background: var(--evergreen);
   border-radius: 5px;
 }
 .tree {
@@ -297,12 +394,12 @@ progress::-webkit-progress-value {
   place-items: center;
   flex: none;
   border-radius: 7px;
-  color: #36465f;
+  color: var(--muted);
 }
 .toggle:hover,
 .toggle:focus-visible {
-  background: #e5eeff;
-  color: var(--blue);
+  background: rgba(0, 134, 102, 0.15);
+  color: var(--evergreen-soft);
 }
 .toggle .chevron {
   width: 18px;
@@ -325,10 +422,10 @@ progress::-webkit-progress-value {
   font-weight: 600;
 }
 .item:hover {
-  background: #f4f6fa;
+  background: rgba(0, 107, 85, 0.08);
 }
 .item[aria-pressed='true'] {
-  background: #e3edff;
+  background: rgba(0, 107, 85, 0.12);
 }
 .item small {
   margin-left: auto;
@@ -337,8 +434,8 @@ progress::-webkit-progress-value {
 .reuse-badge {
   font-size: 11px;
   font-weight: 600;
-  color: var(--blue);
-  background: #e3edff;
+  color: var(--evergreen);
+  background: rgba(0, 107, 85, 0.12);
   padding: 2px 6px;
   border-radius: 4px;
   margin-left: 6px;
@@ -351,7 +448,7 @@ progress::-webkit-progress-value {
   width: 19px;
   height: 19px;
   text-align: center;
-  background: var(--blue);
+  background: var(--evergreen);
   color: white;
   flex: none;
   border-radius: 5px;
@@ -378,19 +475,19 @@ progress::-webkit-progress-value {
   justify-content: space-between;
 }
 .proof button {
-  color: var(--blue);
+  color: var(--evergreen);
   font-size: 14px;
 }
 .proof p {
   margin: 5px 0;
-  color: #343b4c;
+  color: var(--muted);
 }
 .proof small {
   display: block;
   font-size: 13px;
 }
 .pass:not(.item) {
-  color: #114ddb;
+  color: var(--evergreen);
 }
 .fail:not(.item) {
   color: #a2400a;
@@ -587,8 +684,8 @@ dialog button {
   gap: 4px 16px;
   flex-wrap: wrap;
   padding: 14px 20px;
-  background: #f1f5ff;
-  border-bottom: 1px solid #cad6ef;
+  background: rgba(0, 107, 85, 0.08);
+  border-bottom: 1px solid var(--line);
 }
 #request {
   gap: 18px;
@@ -601,18 +698,18 @@ dialog button {
   flex: none;
 }
 #request b:not(.fail) {
-  color: var(--blue);
+  color: var(--evergreen);
 }
 #next {
   min-height: 54px;
   padding: 0 20px;
   border-radius: 8px;
   color: white;
-  background: var(--blue);
+  background: var(--evergreen);
   font-size: 17px;
 }
 #next:hover {
-  background: #083dc9;
+  background: var(--evergreen-hover);
   text-decoration: none;
 }
 .guide {
@@ -622,7 +719,7 @@ dialog button {
   margin-top: 12px;
   font-weight: 650;
   font-size: 15px;
-  color: var(--blue);
+  color: var(--evergreen);
 }
 .action small {
   width: 100%;
@@ -642,12 +739,13 @@ dialog button {
 .code {
   flex: none;
   width: 45%;
-  background: #f3f5f8;
-  border: 1px solid #dadfe7;
+  background: #1e2d2b;
+  border: 1px solid #2d433e;
   border-radius: 8px;
   justify-content: space-between;
   padding: 14px 20px;
   gap: 14px;
+  color: #e8efe9;
 }
 code {
   font:
@@ -659,6 +757,15 @@ code {
 .code button {
   flex: none;
   font-size: 14px;
+  color: #1e2d2b;
+  background: #9af0cb;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-weight: 650;
+}
+.code button:hover {
+  background: #a8f2d2;
+  text-decoration: none;
 }
 footer {
   text-align: right;
@@ -718,8 +825,8 @@ dialog::backdrop {
   margin: 6px 0 12px;
   padding: 9px 11px;
   border-radius: 8px;
-  background: #edf2ff;
-  color: #273e79;
+  background: rgba(0, 107, 85, 0.1);
+  color: var(--evergreen-dark);
 }
 #panel.vhHistory details {
   padding: 8px 0;
@@ -753,17 +860,17 @@ dialog::backdrop {
   margin: 8px 0;
   padding-left: 9px;
   border-left: 2px solid currentColor;
-  color: #3259bc;
+  color: var(--evergreen);
 }
 .vhChange div {
-  color: #223047;
+  color: var(--ink);
   white-space: pre-wrap;
 }
 .vhChange b {
   font-size: 12px;
 }
 .vh-add {
-  color: #117153;
+  color: var(--evergreen-soft);
 }
 .vh-remove {
   color: #bd3742;
@@ -1094,9 +1201,9 @@ dialog::backdrop {
   .reuse {
     margin-top: 16px;
     padding: 12px 14px;
-    border: 1px solid #cdd3de;
+    border: 1px solid var(--line);
     border-radius: 10px;
-    background: #f8faff;
+    background: rgba(0, 107, 85, 0.05);
   }
   .reuse-heading {
     display: flex;
@@ -1104,7 +1211,7 @@ dialog::backdrop {
     gap: 8px;
     font-weight: 700;
     font-size: 15px;
-    color: #124ff4;
+    color: var(--evergreen);
     margin-bottom: 8px;
   }
   .reuse-heading svg {
@@ -1114,11 +1221,11 @@ dialog::backdrop {
   }
   .reuse-notice {
     font-size: 13px;
-    color: #50596b;
+    color: var(--muted);
     margin: 0 0 10px;
   }
   .reuse-notice strong {
-    color: #124ff4;
+    color: var(--evergreen);
   }
   .reuse-steps {
     list-style: none;
@@ -1140,21 +1247,21 @@ dialog::backdrop {
     width: 100%;
   }
   .reuse-step:hover {
-    border-color: #cdd3de;
+    border-color: var(--line);
   }
   .reuse-step[aria-pressed='true'] {
-    border-color: #124ff4;
-    background: #e3edff;
-    box-shadow: 0 0 0 2px #c4d1ef;
+    border-color: var(--evergreen);
+    background: rgba(0, 107, 85, 0.12);
+    box-shadow: 0 0 0 2px rgba(0, 107, 85, 0.2);
   }
   .reuse-step-title {
     font-weight: 650;
     font-size: 13px;
-    color: #10131b;
+    color: var(--ink);
   }
   .reuse-step-desc {
     font-size: 12px;
-    color: #50596b;
+    color: var(--muted);
     line-height: 1.5;
   }
   @media (max-width: 700px) {
@@ -1191,7 +1298,7 @@ dialog::backdrop {
   }
   .code button {
     text-align: left;
-    color: var(--blue);
+    color: var(--ink);
   }
 }
 
@@ -1202,14 +1309,14 @@ dialog::backdrop {
   margin-left: 0;
 }
 #toggle {
-  border: 1px solid #8193bf;
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 6px 10px;
   white-space: nowrap;
 }
 #testPanel {
   padding: clamp(18px, 3vw, 42px);
-  background: #f6f8fc;
+  background: var(--canvas);
   flex: 1;
   min-width: 0;
 }
@@ -1240,13 +1347,13 @@ dialog::backdrop {
 }
 #testPanel summary {
   cursor: pointer;
-  color: var(--blue);
+  color: var(--evergreen);
   padding: 8px 0;
 }
 #testPanel pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: #edf1fa;
+  background: rgba(0, 107, 85, 0.1);
   padding: 12px;
   border-radius: 8px;
 }
@@ -1254,7 +1361,7 @@ dialog::backdrop {
   padding: 10px 16px;
   border-radius: 10px;
   color: white;
-  background: var(--blue);
+  background: var(--evergreen);
 }
 @media (max-width: 490px) {
   .toolbar {

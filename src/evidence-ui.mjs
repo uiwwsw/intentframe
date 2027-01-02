@@ -498,6 +498,7 @@ export function evidenceUI({
     const button = (parent, label, fn) => {
       const b = el('button', label, parent)
       b.onclick = () => task(fn)
+      return b
     }
     function file(parent, name, digest) {
       button(parent, name, async () => {
@@ -517,12 +518,15 @@ export function evidenceUI({
       })
     }
     function preview(parent, label, digest) {
-      button(parent, label, async () => {
+      const b = button(parent, label, async () => {
         const img = parent.parentNode.querySelector('img')
         img.src = 'data:image/png;base64,' + (await content(digest))
         img.alt = label
         img.hidden = false
+        for (const other of parent.querySelectorAll('[aria-pressed]'))
+          other.setAttribute('aria-pressed', String(other === b))
       })
+      b.setAttribute('aria-pressed', 'false')
     }
     const names = {
       'qa-request': '기능 요청',
@@ -774,6 +778,10 @@ export function evidenceUI({
         )
       const tools = el('div', '', row)
       tools.className = 'recordTools'
+      const files = el('div', '', row)
+      files.className = 'recordFiles'
+      files.setAttribute('role', 'group')
+      files.setAttribute('aria-label', '관련 파일')
       if (info) {
         const jump = (key, label) =>
           button(tools, label, async () => {
@@ -903,7 +911,7 @@ export function evidenceUI({
         for (const open of r.pending) el('p', '미해결 · ' + open, row)
       }
       for (const entry of [r, ...children]) {
-        if (entry.contract) file(tools, 'verification.json', entry.contract)
+        if (entry.contract) file(files, 'verification.json', entry.contract)
         if (entry.summary)
           el(
             'p',
@@ -925,7 +933,7 @@ export function evidenceUI({
       const pair = after?.pair || r.pair
       if (pair) {
         preview(tools, '시안과 결과', pair)
-        file(tools, 'comparison.png', pair)
+        file(files, 'comparison.png', pair)
       }
       if (r.message && info)
         button(tools, info.pending ? '이어서 요청' : '다시 작성', async () => {
@@ -959,16 +967,16 @@ export function evidenceUI({
           $('requestText').focus()
         })
       const updated = outline?.brief || saved?.brief
-      if (updated) file(tools, '반영한 명세.md', updated)
-      if (r.brief) file(tools, updated ? '요청 전 명세.md' : 'page.md', r.brief)
-      if (r.project) file(tools, 'intent.md', r.project)
+      if (updated) file(files, '반영한 명세.md', updated)
+      if (r.brief) file(files, updated ? '요청 전 명세.md' : 'page.md', r.brief)
+      if (r.project) file(files, 'intent.md', r.project)
       for (const plan of r.plans || []) {
-        if (plan.digest) file(tools, plan.name.split('/').pop(), plan.digest)
+        if (plan.digest) file(files, plan.name.split('/').pop(), plan.digest)
         else el('p', plan.url || plan.name + ' · 보관 크기 초과', row)
       }
       if (r.additions) {
         for (const { name, digest } of r.additions) {
-          file(tools, name, digest)
+          file(files, name, digest)
         }
       }
     }
