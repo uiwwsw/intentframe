@@ -247,6 +247,7 @@ try {
         r.changes.some((c) => c.removed && c.text === '예약 취소'),
     ),
   )
+  await loc('#togglePages').click()
   const versions = loc('#reqRail')
   await versions.getByRole('button', { name: '변경 이력' }).click()
   const selected = versions.getByLabel('볼 버전')
@@ -476,11 +477,11 @@ try {
     .first()
     .filter({ hasText: '기획 · 개발' })
     .waitFor()
-  await loc('.treeFilters select').selectOption('기획')
+  await page.getByLabel('라벨 필터', { exact: true }).selectOption('기획')
   await loc('.treeFilters input').fill('해당없음')
   await loc('#reqBody').getByText('일치하는 요구사항이 없습니다.').waitFor()
   await loc('.treeFilters input').fill('')
-  await loc('.treeFilters select').selectOption('')
+  await page.getByLabel('라벨 필터', { exact: true }).selectOption('')
   await review.locator('nav button').filter({ hasText: '디자인' }).click()
   await review.locator('summary').last().click()
   await review.locator('textarea').fill('버튼 여백 확인')
