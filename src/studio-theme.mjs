@@ -1,5 +1,5 @@
 export const studioTheme = `
-:root{--ink:#152e2a;--muted:#536862;--line:#d9e3de;--brand:#006b55;--bg:#f3f6f3;--rail:clamp(215px,19vw,285px)}
+:root{--mast:#142e29;--mint:#98e4c0;--mint-dim:#6fd1a3;--mint-soft:#e6f7ef;--ink:#152e2a;--muted:#536862;--line:#d9e3de;--brand:#006b55;--bg:#f3f6f3;--rail:clamp(215px,19vw,285px)}
 [hidden]{display:none!important}
 body{font-size:14px;line-height:1.5;letter-spacing:-.012em;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
 button,input,textarea,select{border:1px solid #cedbd5;border-radius:8px;font-size:14px;line-height:1.45;max-width:100%;min-width:0}
@@ -7,12 +7,12 @@ button{padding:8px 13px;font-weight:550;box-shadow:0 1px 2px #064f4205}
 button:not(:disabled):hover,button.active{color:#006b55;background:#f4f7f5;border-color:#9ccbbc}
 button.primary:not(:disabled):hover{color:white;background:#004e3f}
 button:disabled,fieldset:disabled{opacity:.55;cursor:default}
-:focus-visible{outline:3px solid #9ccbbc;outline-offset:2px}
+:focus-visible{outline:3px solid #008265;outline-offset:2px}
 small{color:var(--muted);font-size:13px} input{accent-color:var(--brand)}
 .row,header,footer{display:flex;align-items:center;gap:10px}
-header{padding:13px 24px;border-bottom:1px solid var(--line);min-height:68px}
-header strong{display:flex;align-items:center;font-size:18px;letter-spacing:-.7px;gap:10px;padding-right:18px}
-header strong span{background:var(--brand);border-radius:9px;color:white;font:bold 17px monospace;display:grid;place-items:center;width:32px;height:32px}
+header{background:var(--mast);min-height:56px;padding:8px 20px}
+header strong{display:flex;align-items:center;gap:10px;color:white;font-size:16px;letter-spacing:-.5px;padding-right:14px}
+header strong span{display:grid;place-items:center;width:32px;height:32px}
 #project{border-left:1px solid var(--line);padding-left:22px;max-width:26vw;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
 #headline{margin-left:auto;font-weight:600;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 #headline:before,.status{content:'';display:inline-block;border-radius:50%;width:8px;height:8px;background:#1ca77a;margin-right:7px}
@@ -174,7 +174,6 @@ input::file-selector-button{font:inherit;background:#f4f7f5;border:0;border-radi
   header{padding:10px;gap:6px;flex-wrap:wrap;min-height:0}
   header strong{font-size:14px;padding:0;gap:6px}
   header strong span{width:25px;height:25px;font-size:13px}
-  #headline{font-size:11px}
   #next{font-size:13px;padding:7px 10px;margin-left:auto}
   main{display:block}
   nav{padding:6px 12px;border-bottom:1px solid var(--line);border-right:0}
@@ -306,19 +305,15 @@ body.basic #deferRequest{display:none}
 #linked:empty,#planQueue:empty{display:none}
 @media(max-width:650px){#arrangeChoice{font-size:12px}#brief .actions #save{margin-right:0}#arrangeHint{text-align:left}}
 
-/* Studio visual refinement */
-:root{--mast:#142e29;--mint:#98e4c0;--mint-dim:#6fd1a3;--mint-soft:#e6f7ef;--ink-dim:#536862}
-header{background:var(--mast);border-bottom:none;min-height:56px;padding:8px 20px}
-header strong{color:white;font-size:16px;letter-spacing:-.5px;padding-right:14px}
-header strong span{background:transparent;color:var(--mint)}
-header strong svg{stroke:var(--mint);width:28px;height:21px;flex:none}
+/* Workspace controls */
+header strong svg{stroke:white;width:28px;height:21px;flex:none}
 header strong svg path:last-child{stroke:var(--mint)}
 #project{color:var(--mint-dim);border-left-color:rgba(152,228,192,.25);padding-left:16px;max-width:22vw}
 #framework{color:var(--mint-dim);font-size:12px;font-weight:500}
 #headline{color:var(--mint);font-size:12px;font-weight:600}
 #headline:before,.status{background:var(--mint);box-shadow:0 0 0 2px #142e29}
 #headline[data-phase=blocked]:before,#headline[data-phase=paused]:before{background:#f5b84f}
-#headline[data-phase=running]:before{background:var(--brand);box-shadow:0 0 0 4px #235047}
+#headline[data-phase=running]:before{background:var(--mint);box-shadow:0 0 0 4px #235047}
 header #modeToggle,header #next{border-radius:8px;font-size:13px;font-weight:600;padding:7px 16px;transition:background .15s,color .15s,border-color .15s,box-shadow .15s}
 header #modeToggle{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);color:#ebf6f2}
 header #modeToggle:not(:disabled):hover,header #modeToggle[aria-pressed="true"]{background:var(--mint);border-color:var(--mint);color:var(--mast);box-shadow:0 0 0 3px #98e4c040}
@@ -337,20 +332,18 @@ header #modeToggle:focus-visible{outline:3px solid var(--mint);outline-offset:2p
   header strong svg{width:22px;height:17px}
   #project{display:none}
   #framework{display:none}
-  #headline{font-size:11px}
-  #modeToggle,#next{font-size:12px;padding:6px 12px}
 }
 .wrap{max-width:1100px;padding:22px clamp(16px,2.5vw,40px) 36px}
 .toolbar{align-items:flex-start;gap:8px;margin-bottom:14px}
 #qaFile{font-size:20px;letter-spacing:-.6px;line-height:1.25;font-weight:700;color:var(--ink);margin:0}
-#urlPath{font:12px ui-monospace,monospace;color:var(--ink-dim);margin-left:8px;margin-top:4px}
+#urlPath{font:12px ui-monospace,monospace;color:var(--muted);margin-left:8px;margin-top:4px}
 #tree button{padding:10px 12px;border-radius:10px;transition:background .12s,color .12s,box-shadow .12s}
 #tree button:hover{background:var(--mint-soft)}
-#tree button.selected{background:var(--mint-soft);color:var(--mast);box-shadow:inset 3px 0 0 var(--mint);border-color:transparent}
-#tree button.selected span{color:var(--mint-dim)}
+#tree button.selected{background:var(--mint-soft);color:var(--mast);box-shadow:inset 3px 0 0 var(--brand);border-color:transparent}
+#tree button.selected span{color:var(--brand)}
 @media(max-width:720px){
   #tree button{min-width:100px;max-width:160px;padding:8px 10px}
-  #tree button.selected{box-shadow:inset 2px 0 0 var(--mint)}
+  #tree button.selected{box-shadow:inset 2px 0 0 var(--brand)}
 }
 #live{border:1px solid rgba(20,46,41,.12);border-radius:14px;box-shadow:0 4px 16px #0a1a1608,0 1px 3px #0a1a1610;background:white}
 #frames{background:rgba(20,46,41,.06);border-radius:12px;gap:1px}
@@ -358,9 +351,9 @@ figcaption{background:var(--mint-soft);border-bottom-color:rgba(20,46,41,.1);col
 #frames.solo figure>div{background:white}
 #historyPanel details{border:1px solid rgba(20,46,41,.1);border-radius:10px;background:white;margin-bottom:8px}
 #historyPanel summary{padding:10px 14px;font-size:13px;font-weight:600;color:var(--ink);border-bottom:1px solid rgba(20,46,41,.08)}
-#historyPanel summary:after{border-color:var(--ink-dim)}
+#historyPanel summary:after{border-color:var(--muted)}
 #historyPanel details[open]>summary{border-bottom-color:rgba(20,46,41,.08)}
-#historyPanel .entry{padding:10px 14px 12px;border-top:1px solid rgba(20,46,41,.06);font-size:12px;line-height:1.55}
+#historyPanel .entry{padding:10px 14px 12px;border-top:1px solid rgba(20,46,41,.06);font-size:14px;line-height:1.55}
 #historyPanel .entry:first-child{border-top:none}
 #historyPanel .entry img{max-height:45vh}
 footer{border-top:1px solid rgba(20,46,41,.1);background:white;padding:6px 18px}
@@ -371,7 +364,6 @@ footer .status{background:var(--mint);box-shadow:0 0 0 2px var(--mast)}
   .feedback .feedbackActions{gap:8px}
   .toolbar button,header #modeToggle,header #next{padding:8px 12px;font-size:13px;min-height:40px}
   #tree button{min-height:40px}
-  .composer #request,.feedback .composer textarea#requestText{min-height:100px}
 }
 @media(max-width:480px){
   header{padding:6px 10px}

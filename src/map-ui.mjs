@@ -211,7 +211,7 @@ export function mountMap(root, { zoomAt, fit, mapInput, save, picture, act }) {
     const end = q.pos.x + (sign > 0 ? 0 : W),
       bottom = q.pos.y + H / 2
     const d = Math.max(40, Math.abs(end - x) / 2) * sign
-    const stroke = linked ? '#536862' : '#536862'
+    const stroke = linked ? '#006b55' : '#75877f'
     const line = draw(g, 'path', {
       d:
         'M' +

@@ -828,6 +828,38 @@ nav {
   height: 1px;
   overflow: hidden;
 }
+/* The first request has no preview to keep in view. Keep the prompt and
+   composer together in the document flow, even when attachments wrap. */
+@media (min-width: 721px) {
+  #work.singleStart:not(.projectFile) #brief[open] #editor {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(100%, 800px);
+    margin: clamp(24px, 8vh, 96px) auto 0;
+    gap: 14px;
+  }
+  #work.singleStart:not(.projectFile) #editor #plain {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  #work.singleStart:not(.projectFile) #editor #plain label[for='request'] {
+    position: static;
+    clip-path: none;
+    width: auto;
+    height: auto;
+  }
+  #work.singleStart:not(.projectFile) #brief[open] #requestDock {
+    position: static;
+    grid-row: 2;
+    width: 100%;
+    border-radius: 16px;
+  }
+  #work.singleStart:not(.projectFile) .briefBar {
+    grid-row: 3;
+  }
+  #work.singleStart:not(.projectFile) #editor #savedBriefs {
+    grid-row: 4;
+  }
+}
 #work.singleStart #versionTools summary {
   padding: 6px 9px;
 }
@@ -1195,30 +1227,15 @@ body.basic #work.pageComposer #saveItem::after {
   }
 }
 
-/* #cliWarning:not([hidden]) precedes .nextCheck via ~ hide redundant #setupCli */
-#cliWarning:not([hidden]) ~ .nextCheck #setupCli {
-  display: none;
-}
-
-/* if both #summary and #retryChecks hidden hide container */
-#work.itemDetail #summary[hidden] ~ #retryChecks[hidden] ~ .nextCheck,
-#work.itemDetail #retryChecks[hidden] ~ #summary[hidden] ~ .nextCheck {
-  display: none;
-}
-
-/* selected inset left accent visible for #reqBody .reqSelect[aria-pressed=true] */
-#reqBody .reqSelect[aria-pressed='true'] {
-  box-shadow: inset 3px 0 0 #006b55;
-  background: #e0f4ec;
-  color: #006b55;
-}
-
-/* clean .recordFiles:empty hide */
+#cliWarning:not([hidden]) ~ .nextCheck #setupCli,
+#cliWarning:not([hidden]) ~ .nextCheck:has(#summary[hidden]):has(#retryChecks[hidden]),
 .recordFiles:empty {
   display: none;
 }
+#reqBody .reqSelect[aria-pressed='true'] {
+  box-shadow: inset 3px 0 0 var(--brand);
+}
 
-/* .recordFiles flex wrap with hairline divider, label 관련 파일 via ::before */
 .recordFiles {
   display: flex;
   flex-wrap: wrap;
@@ -1237,7 +1254,6 @@ body.basic #work.pageComposer #saveItem::after {
   margin-bottom: 4px;
 }
 
-/* file buttons smaller muted */
 .recordFiles button {
   font-size: 12px;
   padding: 4px 8px;
@@ -1251,14 +1267,12 @@ body.basic #work.pageComposer #saveItem::after {
   color: #006b55;
 }
 
-/* .recordTools button[aria-pressed=true] clear dark green active */
 .recordTools button[aria-pressed='true'] {
   background: #006b55;
   color: white;
   border-color: #006b55;
 }
 
-/* Refine tree QA and version panels, mobile min-width:0 and keyboard focus-visible */
 @media (max-width: 720px) {
   #reqRail, #tree, #qaTarget, #versionTools, #proposalDetail {
     min-width: 0;
@@ -1644,8 +1658,6 @@ body:has(#work.verifying) #implementPending,
     width: 100%;
   }
 }
-
-/* #modeToggle: header 안 버튼, aria-pressed=true에서만 파란 글씨 연파랑 배경 */
 #modeToggle {
   background: transparent;
   border: 1px solid var(--line);
