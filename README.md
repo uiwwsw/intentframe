@@ -129,7 +129,7 @@ A page can have an implementation while checks are still outstanding. Open **Tre
 
 ### Verification mode
 
-Assign multiple Planning, Design and Development labels to a feature. Search and filtering retain ancestors. Label sorting reorders siblings only. Edit labels in feature details without changing the requirement ID or invalidating its tests.
+Assign multiple Planning, Design and Development labels to a feature. Combine a search term, a label and a verification status to find failed checks. Studio opens the path to each match and counts only matching requirements. Reset the filters to restore folded branches. Label sorting reorders siblings only. Edit labels in feature details without changing the requirement ID or invalidating its tests.
 
 - **Function** runs selected browser tests. Previously passed cases are optional on the next run.
 - **Planning** shows acceptance criteria and exceptions. Features labeled Planning reuse their existing tests. New scenarios added here become required checks on the same feature.

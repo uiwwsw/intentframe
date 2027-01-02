@@ -1,5 +1,5 @@
 {
-  "description": "Harness engineering studio for coding agents. Trace PDFs, slides and designs to requirements, compare UI states and share versioned QA summaries in Git.",
+  "description": "Harness engineering studio for coding agents. Trace sources to requirements, filter by verification status and share versioned QA summaries in Git.",
   "homepage": "https://intentframe-studio.vercel.app/",
   "topics": [
     "harness-engineering",

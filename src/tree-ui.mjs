@@ -28,7 +28,12 @@ export function mountTree({
   }
   const marks = { pass: '✓', review: '–', fail: '!', unknown: '' }
   const collapsed = new Set()
-  const filter = { label: '', sort: false, query: '' }
+  const filter = { label: '', sort: false, query: '', status: '' }
+  const filterCollapsed = new Set()
+  const normalizeStatus = (i) =>
+    i.stale || i.status === 'blocked'
+      ? 'review'
+      : Object.hasOwn(marks, i.status) ? i.status : 'unknown'
   let pageId,
     active,
     originals = false,
@@ -70,7 +75,8 @@ export function mountTree({
       originals = false
       comparing = false
       pageId = page.id
-      Object.assign(filter, { label: '', query: '', sort: false })
+      filterCollapsed.clear()
+      Object.assign(filter, { label: '', query: '', sort: false, status: '' })
     }
     const qa = getQa()
     const isQaMode = !!qa
@@ -170,10 +176,16 @@ export function mountTree({
       page.outline && !advanced
         ? page.verification.items.filter((i) => i.origin === 'outline')
         : page.verification.items
+
+    const reqCounts = { pass: 0, review: 0, fail: 0, unknown: 0 }
+    for (const item of items) reqCounts[normalizeStatus(item)]++
     let roots = requirementTree({
       ...page,
       verification: { ...page.verification, items },
     })
+    const filtering =
+      page.outline && (filter.query.trim() || filter.label || filter.status)
+    const folds = filtering ? filterCollapsed : collapsed
     if (page.outline) {
       const bar = el('section', '', body)
       bar.className = 'treeFilters'
@@ -185,6 +197,7 @@ export function mountTree({
       const find = () => {
         const pos = search.selectionStart
         filter.query = search.value
+        filterCollapsed.clear()
         redraw()
         const next = rail.querySelector('.treeFilters input')
         next.focus()
@@ -194,6 +207,13 @@ export function mountTree({
         if (!e.isComposing) find()
       }
       search.oncompositionend = find
+      const sort = button(bar, filter.sort ? '라벨순' : '기본순', () => {
+        filter.sort = !filter.sort
+        redraw()
+        rail.querySelector('.treeFilters button[aria-pressed]')?.focus()
+      })
+      sort.title = '같은 단계에서 기본순과 라벨순 전환'
+      sort.setAttribute('aria-pressed', String(filter.sort))
       const select = el('select', '', bar)
       select.setAttribute('aria-label', '라벨 필터')
       for (const value of ['', '기획', '디자인', '개발', '미분류'])
@@ -201,37 +221,55 @@ export function mountTree({
       select.value = filter.label
       select.onchange = () => {
         filter.label = select.value
+        filterCollapsed.clear()
         redraw()
+        rail.querySelector('.treeFilters select:first-of-type')?.focus()
       }
-      const sort = button(bar, filter.sort ? '라벨순' : '기본순', () => {
-        filter.sort = !filter.sort
+      const statusSelect = el('select', '', bar)
+      statusSelect.setAttribute('aria-label', '검증 상태 필터')
+      el('option', '모든 상태 (' + items.length + ')', statusSelect).value = ''
+      for (const [key, count] of Object.entries(reqCounts))
+        el('option', labels[key] + ' (' + count + ')', statusSelect).value = key
+      statusSelect.value = filter.status
+      statusSelect.onchange = () => {
+        filter.status = statusSelect.value
+        filterCollapsed.clear()
         redraw()
-      })
-      sort.title = '같은 단계에서 기본순과 라벨순 전환'
-      sort.setAttribute('aria-pressed', String(filter.sort))
+        rail.querySelector('.treeFilters select:last-of-type')?.focus()
+      }
       const adapt = (row) => ({
         ...row,
         labels: row.item.labels,
         statement: row.item.text,
         expected: row.item.expected,
+        status: normalizeStatus(row.item),
         children: (row.children || []).map(adapt),
       })
-      roots = filterTree(roots.map(adapt), filter)
-      if (!roots.length) el('p', '일치하는 요구사항이 없습니다.', body)
+      let directMatches = 0
+      roots = filterTree(roots.map(adapt), {
+        ...filter,
+        onMatch: () => {
+          directMatches++
+        },
+      })
+      if (filtering) {
+        const message = directMatches
+          ? directMatches + '개 일치'
+          : '일치하는 요구사항이 없습니다.'
+        const statusEl = el('div', message, bar)
+        statusEl.setAttribute('role', 'status')
+        statusEl.className = 'filterStatus'
+        button(bar, '초기화', () => {
+          Object.assign(filter, { query: '', label: '', status: '' })
+          filterCollapsed.clear()
+          redraw()
+          rail.querySelector('.treeFilters input')?.focus()
+        })
+      }
     }
     const counts = el('div', '', body)
     counts.className = 'reqCounts'
-    const passed = items.filter((i) => i.status === 'pass' && !i.stale).length
-    const review = items.filter(
-      (i) => i.stale || ['review', 'blocked'].includes(i.status),
-    ).length
-    const failed = items.filter((i) => i.status === 'fail' && !i.stale).length
-    for (const [key, count] of [
-      ['pass', passed],
-      ['review', review],
-      ['fail', failed],
-      ['unknown', items.length - passed - review - failed],
-    ]) {
+    for (const [key, count] of Object.entries(reqCounts)) {
       if (!count) continue
       const badge = el('span', '', counts)
       mark(badge, key)
@@ -256,7 +294,7 @@ export function mountTree({
     }
     function disclose(btn, box, key, label) {
       const update = () => {
-        box.hidden = collapsed.has(key)
+        box.hidden = folds.has(key)
         btn.setAttribute('aria-expanded', String(!box.hidden))
         btn.setAttribute(
           'aria-label',
@@ -264,8 +302,8 @@ export function mountTree({
         )
       }
       btn.onclick = () => {
-        if (box.hidden) collapsed.delete(key)
-        else collapsed.add(key)
+        if (box.hidden) folds.delete(key)
+        else folds.add(key)
         update()
       }
       update()
@@ -449,7 +487,7 @@ export function mountTree({
       '기본 검사',
       roots.filter((r) => system.includes(r.item.origin)),
     )
-    if (!roots.some((r) => !system.includes(r.item.origin)))
+    if (!roots.some((r) => !system.includes(r.item.origin)) && !filtering)
       el('p', '요청을 저장하면 여기에 표시됩니다.', body)
     body.scrollTop = scroll
   }
