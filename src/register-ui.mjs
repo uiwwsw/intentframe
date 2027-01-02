@@ -542,7 +542,7 @@ export function registerUI({ $, el, api, task, render, status, discard }) {
 
 export const registerStyle = `
 #drafts{padding:0 16px 14px;overflow-wrap:anywhere}
-#drafts p{margin:6px 0;color:#435471}
+#drafts p{margin:6px 0;color:#334c45}
 #drafts label{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
 #drafts input:not([type=checkbox]){min-width:0;flex:1;padding:8px 10px;margin:4px 0}
 #drafts strong{font-size:13px;color:#974810}
@@ -552,9 +552,9 @@ export const registerStyle = `
 .regActions,.destinations{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .regActions+.regActions,.destinations{margin-top:7px}
 .regActions button,.destinations button,#requirementsProgress button,#requirementsProgress select{font-size:13px;margin:0;padding:6px 10px;min-height:32px}
-.regActions button[aria-pressed=true]{color:#254ab9;background:#eaf0ff;border-color:#9eb1ee}
+.regActions button[aria-pressed=true]{color:#006b55;background:#e2f3ec;border-color:#9ccbbc}
 .destinations{max-height:85px;overflow:auto}
-.destinations button{color:#52617c;border:0;background:#f5f7fb}
+.destinations button{color:#536862;border:0;background:#f3f6f3}
 .regScroll{max-height:38vh;overflow:auto;overscroll-behavior:contain}
 .reqItem{border-bottom:1px solid var(--line);padding:12px 0}
 .reqItem label{display:inline-flex;align-items:baseline;gap:7px;cursor:pointer;margin-right:10px}
@@ -565,9 +565,9 @@ export const registerStyle = `
 #requirementsList details{border:none;border-radius:0;margin:0}
 #requirementsList details[open]{padding-bottom:6px}
 #requirementsProgress>summary{padding:4px 0}
-#requirementsList summary{padding:3px 0;color:#52617c;font-size:13px;margin:6px 0}
-#requirementsList p{margin:6px 0;font-size:13px;color:#51607a}
+#requirementsList summary{padding:3px 0;color:#536862;font-size:13px;margin:6px 0}
+#requirementsList p{margin:6px 0;font-size:13px;color:#536862}
 #requirementsList input:not([type=checkbox]){padding:8px;width:100%;max-width:480px;margin-bottom:6px}
-#requirementsList img{max-width:100%;height:auto}#requirementsList article{padding:10px;background:#f4f6fa;margin:6px 0}
+#requirementsList img{max-width:100%;height:auto}#requirementsList article{padding:10px;background:#f4f7f5;margin:6px 0}
 #requirementsList input[type=checkbox]{width:16px;height:16px;margin:0;vertical-align:middle}
 `

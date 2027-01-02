@@ -14,7 +14,7 @@ nav {
   padding: 8px 10px;
 }
 #tree button.selected {
-  border-color: #d9e5ff;
+  border-color: #d9e3de;
 }
 #tree button:first-child {
   order: -1;
@@ -57,22 +57,22 @@ nav {
 #reqRail .reqHead div {
   display: flex;
   border-radius: 9px;
-  background: #edf0f6;
+  background: #e8eceb;
   padding: 3px;
 }
 #reqRail .reqHead div button {
   background: none;
   border: none;
   font-size: 12px;
-  color: #53627a;
+  color: #536862;
   padding: 5px 7px;
   white-space: nowrap;
   border-radius: 6px;
 }
 #reqRail .reqHead [aria-pressed='true'] {
-  color: #254dce;
+  color: #006b55;
   background: white;
-  box-shadow: 0 1px 3px #16233c1f;
+  box-shadow: 0 1px 3px #152e2a1f;
 }
 #reqBody {
   overflow: auto;
@@ -113,21 +113,21 @@ nav {
   height: 16px;
   font: bold 12px/1 system-ui;
   border-radius: 5px;
-  border: 1.5px solid #b7c1d1;
+  border: 1.5px solid #c4cbc6;
   color: white;
 }
 .reqMark.req-pass {
-  background: #3158da;
-  border-color: #3158da;
+  background: #006b55;
+  border-color: #006b55;
 }
 .reqMark.req-review {
-  background: #ffdd7b;
-  border-color: #e3ab32;
-  color: #6b4300;
+  background: #d4a62a;
+  border-color: #b89225;
+  color: #152e2a;
 }
 .reqMark.req-fail {
-  background: #d43d45;
-  border-color: #d43d45;
+  background: #bd3742;
+  border-color: #bd3742;
 }
 .reqCounts .reqMark {
   width: 13px;
@@ -161,8 +161,8 @@ nav {
 }
 #reqBody button:hover,
 #reqBody .reqSelect[aria-pressed='true'] {
-  background: #eef3ff;
-  color: #244ac6;
+  background: #e0f4ec;
+  color: #006b55;
 }
 .reqLine {
   display: flex;
@@ -200,7 +200,7 @@ nav {
   width: 8px;
   height: 8px;
   flex: none;
-  border: solid #526581;
+  border: solid #536862;
   border-width: 0 2px 2px 0;
   transform: rotate(-45deg);
   margin: 0 2px;
@@ -210,7 +210,7 @@ nav {
 }
 .reqChildren {
   margin-left: 13px;
-  border-left: 1px solid #d8dfed;
+  border-left: 1px solid #d9e3de;
   padding-left: 6px;
 }
 #stats {
@@ -218,7 +218,7 @@ nav {
 }
 #reqDetail {
   padding: 14px 18px;
-  border: 1px solid #cbd8f7;
+  border: 1px solid #d9e3de;
   border-radius: 12px;
   background: white;
   margin-bottom: 14px;
@@ -263,7 +263,7 @@ nav {
 .reqShot span {
   position: absolute;
   outline: 3px solid var(--brand);
-  background: #3158da22;
+  background: #006b5522;
   box-shadow: 0 0 0 2px white inset;
   border-radius: 6px;
 }
@@ -289,13 +289,13 @@ nav {
   }
 }
 #outline .branch[data-drop='inside'] {
-  box-shadow: 0 0 0 2px #6689f2 inset;
+  box-shadow: 0 0 0 2px #7ab8ac inset;
 }
 #outline .branch[data-drop='before'] {
-  box-shadow: 0 3px #3158da inset;
+  box-shadow: 0 3px #006b55 inset;
 }
 #outline .branch[data-drop='after'] {
-  box-shadow: 0 -3px #3158da inset;
+  box-shadow: 0 -3px #006b55 inset;
 }
 #reqRail .reqHead > b {
   flex: 1 0 auto;
@@ -334,8 +334,8 @@ nav {
   margin: 6px 0 12px;
   padding: 9px 11px;
   border-radius: 8px;
-  background: #edf2ff;
-  color: #273e79;
+  background: #e0f4ec;
+  color: #006b55;
 }
 #reqBody.vhHistory details {
   padding: 8px 0;
@@ -369,10 +369,10 @@ nav {
   margin: 8px 0;
   padding-left: 9px;
   border-left: 2px solid currentColor;
-  color: #3259bc;
+  color: #006b55;
 }
 .vhChange div {
-  color: #223047;
+  color: #152e2a;
   white-space: pre-wrap;
 }
 .vhChange b {
@@ -457,13 +457,44 @@ nav {
 }
 @media (max-width: 720px) {
   main:has(#work.itemDetail) #togglePages,
-  main:has(#work.singleStart) #togglePages {
+  main:has(#work.singleStart) #togglePages,
+  main:has(#work.pageComposer:not(.reviewing):not(.composeMore)) #togglePages {
     display: block;
     width: calc(100% - 24px);
     margin: 12px;
+    min-height: 40px;
+    padding: 8px 12px;
+    background: #e8f0ee;
+    border: 1px solid #d9e3de;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 500;
+    color: #006b55;
+    text-align: center;
+    cursor: pointer;
+  }
+  main:has(#work.itemDetail) #togglePages::before,
+  main:has(#work.singleStart) #togglePages::before,
+  main:has(#work.pageComposer:not(.reviewing):not(.composeMore)) #togglePages::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(-45deg);
+    margin-right: 8px;
+    transition: transform 0.2s ease;
+    flex: none;
+  }
+  main:has(#work.itemDetail) #togglePages[aria-expanded='true']::before,
+  main:has(#work.singleStart) #togglePages[aria-expanded='true']::before,
+  main:has(#work.pageComposer:not(.reviewing):not(.composeMore)) #togglePages[aria-expanded='true']::before {
+    transform: translateY(-2px) rotate(45deg);
   }
   body:not(.showPages) main:has(#work.itemDetail) #pageRail,
-  body:not(.showPages) main:has(#work.singleStart) #pageRail {
+  body:not(.showPages) main:has(#work.singleStart) #pageRail,
+  body:not(.showPages) main:has(#work.pageComposer:not(.reviewing):not(.composeMore)) #pageRail {
     display: none;
   }
   #togglePages[aria-expanded='true'] {
@@ -475,9 +506,9 @@ nav {
   margin: 0 auto;
 }
 #singleEdit [aria-pressed='true'] {
-  background: #e6edff;
-  color: #1747b5;
-  border-color: #adc2f7;
+  background: #e0f4ec;
+  color: #006b55;
+  border-color: #7ab8ac;
 }
 #itemTitle {
   margin: 8px 0 22px;
@@ -513,8 +544,8 @@ nav {
   margin: 8px 0 0;
   padding: 10px 14px;
   border-radius: 8px;
-  background: #eaf0ff;
-  color: #193b94;
+  background: #e2f3ec;
+  color: #064f42;
   overflow-wrap: anywhere;
 }
 
@@ -577,9 +608,9 @@ nav {
   max-height: min(50dvh, 420px);
   overflow: auto;
   background: white;
-  border: 1px solid #d7ddea;
+  border: 1px solid #d9e3de;
   border-radius: 22px;
-  box-shadow: 0 6px 28px #12234412;
+  box-shadow: 0 6px 28px #152e2a12;
 }
 
 @media (max-width: 720px) {
@@ -600,10 +631,10 @@ nav {
 }
 #work.pageComposer:not(.composeMore)
   :is(#requestDock, #itemDock, .feedback):is(:focus-within, :has(.receiving)) {
-  border-color: #91a8ed;
+  border-color: #7ab8ac;
   box-shadow:
-    0 0 0 3px #3158da0b,
-    0 8px 28px #273e7314;
+    0 0 0 3px #006b550b,
+    0 8px 28px #152e2a14;
 }
 #work.pageComposer:not(.composeMore)
   :is(#requestDock, #itemDock, .feedback)
@@ -655,8 +686,8 @@ nav {
   font-size: 0;
   gap: 0;
   border-radius: 50%;
-  background: #f1f4f9;
-  color: #374967;
+  background: #e8eceb;
+  color: #536862;
 }
 #work.pageComposer:not(.composeMore) .pick svg {
   width: 20px;
@@ -675,12 +706,12 @@ nav {
   background: transparent;
   min-width: 0;
   font-size: 13px;
-  color: #53627c;
+  color: #536862;
 }
 #work.pageComposer:not(.composeMore)
   :is(#requestDock, #itemDock, .feedback)
   button:not(.primary):hover {
-  background: #f0f4fa;
+  background: #e8f0ee;
 }
 #work.pageComposer:not(.composeMore) :is(#run, #saveItem, #fix) {
   display: inline-flex;
@@ -692,7 +723,7 @@ nav {
   border-radius: 20px;
   font-size: 13px;
   font-weight: 600;
-  background: #254fc7;
+  background: #006b55;
   color: white;
   white-space: nowrap;
 }
@@ -725,7 +756,7 @@ nav {
   font-weight: 500;
   font-size: 13px;
   gap: 6px;
-  color: #45536b;
+  color: #536862;
   cursor: pointer;
 }
 #work.pageComposer:not(.composeMore) :is(#autoArrange, #detailFeedback) {
@@ -797,6 +828,38 @@ nav {
   height: 1px;
   overflow: hidden;
 }
+/* The first request has no preview to keep in view. Keep the prompt and
+   composer together in the document flow, even when attachments wrap. */
+@media (min-width: 721px) {
+  #work.singleStart:not(.projectFile) #brief[open] #editor {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(100%, 800px);
+    margin: clamp(24px, 8vh, 96px) auto 0;
+    gap: 14px;
+  }
+  #work.singleStart:not(.projectFile) #editor #plain {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  #work.singleStart:not(.projectFile) #editor #plain label[for='request'] {
+    position: static;
+    clip-path: none;
+    width: auto;
+    height: auto;
+  }
+  #work.singleStart:not(.projectFile) #brief[open] #requestDock {
+    position: static;
+    grid-row: 2;
+    width: 100%;
+    border-radius: 16px;
+  }
+  #work.singleStart:not(.projectFile) .briefBar {
+    grid-row: 3;
+  }
+  #work.singleStart:not(.projectFile) #editor #savedBriefs {
+    grid-row: 4;
+  }
+}
 #work.singleStart #versionTools summary {
   padding: 6px 9px;
 }
@@ -819,7 +882,7 @@ nav {
   margin-bottom: 10px;
 }
 #work.pageComposer {
-  background: #f8f9fb;
+  background: #f4f7f5;
 }
 #work.pageComposer #live {
   height: clamp(230px, calc(100dvh - var(--dockH, 145px) - 300px), 70dvh);
@@ -845,12 +908,12 @@ nav {
 }
 
 #work.pageComposer:not(.composeMore) .composer.receiving {
-  background: #f0f5ff;
+  background: #e8f4ef;
   outline: 2px dashed var(--brand);
   outline-offset: -2px;
 }
 #work.pageComposer:not(.composeMore) .attachRow .pick:hover {
-  background: #e8eeff;
+  background: #d9e8e4;
   color: var(--brand);
 }
 #work.pageComposer {
@@ -865,7 +928,7 @@ nav {
 }
 #work.singleStart #editor .briefBar button:hover {
   color: var(--brand);
-  background: #edf1fa;
+  background: #e2f3ec;
 }
 @media (max-width: 720px) {
   #work.singleStart .toolbar {
@@ -922,7 +985,7 @@ nav {
   background: white;
   z-index: 3;
   padding: 12px;
-  box-shadow: 0 -6px 12px #19234008;
+  box-shadow: 0 -6px 12px #064f4208;
   border-top: 1px solid var(--line);
   margin: 0;
 }
@@ -933,7 +996,7 @@ nav {
 #work.reviewing #outline :is(.branchCheck, .pageCheck) {
   width: 18px;
   height: 18px;
-  accent-color: #3158da;
+  accent-color: #006b55;
   cursor: pointer;
   flex: none;
   padding: 0;
@@ -962,8 +1025,8 @@ nav {
   min-width: 0;
 }
 #work.reviewing #outline .branch label input:disabled {
-  background: #f4f6fa;
-  color: #52637b;
+  background: #f4f7f5;
+  color: #536862;
 }
 #work.reviewing
   #outline
@@ -982,7 +1045,7 @@ nav {
   .branch:has(> .branchCheck:not(:checked))
   > label
   input {
-  color: #64718b;
+  color: #536862;
   text-decoration: line-through;
 }
 body.basic
@@ -1079,7 +1142,7 @@ body.basic #work.pageComposer #saveItem::after {
 #qaTarget {
   padding: 10px 12px;
   border-left: 3px solid var(--brand);
-  background: #f0f5ff;
+  background: #f4f7f5;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -1110,7 +1173,7 @@ body.basic #work.pageComposer #saveItem::after {
   gap: 9px;
   align-items: start;
   border: 0;
-  border-bottom: 1px solid #e6ebf2;
+  border-bottom: 1px solid #cedbd5;
   border-radius: 0;
   width: 100%;
   margin: 0;
@@ -1118,19 +1181,19 @@ body.basic #work.pageComposer #saveItem::after {
   font-size: 13px;
   line-height: 1.55;
   background: transparent;
-  color: #243450;
+  color: #152e2a;
   text-align: left;
   overflow-wrap: anywhere;
 }
 #work.itemDetail #qaTarget > div button.qaChild:hover {
-  background: #f2f6ff;
+  background: #e8f4ef;
 }
 #qaTarget .qaChild span:first-child {
   font-weight: 650;
   color: #835300;
 }
 #qaTarget .qaChild[data-status='pass'] span:first-child {
-  color: #2053d3;
+  color: #006b55;
 }
 #qaTarget .qaChild[data-status='fail'] span:first-child {
   color: #b62933;
@@ -1153,7 +1216,7 @@ body.basic #work.pageComposer #saveItem::after {
   margin: 4px 0 8px;
 }
 #work.itemDetail #qaTarget .qaChild[aria-expanded='true'] {
-  background: #eef3ff;
+  background: #e0f4ec;
 }
 #work.itemDetail #qaTarget .qaChild span:last-child {
   font-weight: 500;
@@ -1161,6 +1224,68 @@ body.basic #work.pageComposer #saveItem::after {
 @media (max-width: 720px) {
   #work.itemDetail #qaTarget {
     font-size: 13px;
+  }
+}
+
+#cliWarning:not([hidden]) ~ .nextCheck #setupCli,
+#cliWarning:not([hidden]) ~ .nextCheck:has(#summary[hidden]):has(#retryChecks[hidden]),
+.recordFiles:empty {
+  display: none;
+}
+#reqBody .reqSelect[aria-pressed='true'] {
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+
+.recordFiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid #e8eceb;
+  border-bottom: 1px solid #e8eceb;
+  margin: 8px 0;
+}
+.recordFiles::before {
+  content: '관련 파일';
+  flex: 0 0 100%;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.recordFiles button {
+  font-size: 12px;
+  padding: 4px 8px;
+  background: #f4f7f5;
+  border: 1px solid #d9e3de;
+  border-radius: 6px;
+  color: #536862;
+}
+.recordFiles button:hover {
+  background: #e8eceb;
+  color: #006b55;
+}
+
+.recordTools button[aria-pressed='true'] {
+  background: #006b55;
+  color: white;
+  border-color: #006b55;
+}
+
+@media (max-width: 720px) {
+  #reqRail, #tree, #qaTarget, #versionTools, #proposalDetail {
+    min-width: 0;
+  }
+  #reqBody button:focus-visible,
+  #tree button:focus-visible,
+  #reqRail button:focus-visible,
+  .recordFiles button:focus-visible,
+  .recordTools button:focus-visible,
+  #togglePages:focus-visible,
+  #work.pageComposer:not(.composeMore) :is(#requestDock, #itemDock, .feedback) button:focus-visible {
+    outline: 2px solid #006b55;
+    outline-offset: 2px;
   }
 }
 
@@ -1226,7 +1351,7 @@ body.basic #work.pageComposer #saveItem::after {
   padding: 12px 5px;
   font-size: 13px;
   font-weight: 650;
-  color: #46546c;
+  color: #334c45;
   overflow-wrap: anywhere;
 }
 #proposalTree .branchRow {
@@ -1251,7 +1376,7 @@ body.basic #work.pageComposer #saveItem::after {
   font-size: 14px;
 }
 #proposalTree button:hover {
-  background: #edf2ff;
+  background: #e0f4ec;
 }
 #proposalTree .branchCheck {
   grid-column: 2;
@@ -1287,7 +1412,7 @@ body.basic #work.pageComposer #saveItem::after {
   flex-shrink: 0;
 }
 .doneMark {
-  border: 1.5px solid #aeb9cb;
+  border: 1.5px solid #9ccbbc;
   border-radius: 4px;
   display: inline-grid;
   place-items: center;
@@ -1442,8 +1567,8 @@ body.basic #work.pageComposer #saveItem::after {
 #featureEntry:not(:empty) {
   padding: 9px 11px;
   margin: 8px 0;
-  background: #eaf1ff;
-  color: #294b87;
+  background: #e2f3ec;
+  color: #064f42;
   font-size: 13px;
   border-radius: 9px;
 }
@@ -1503,13 +1628,13 @@ body:has(#work.verifying) #implementPending,
   background: white;
   padding: 12px 16px;
   border-radius: 8px;
-  border: 1px solid #e6ebf2;
+  border: 1px solid #cedbd5;
   margin: 8px 0;
-  box-shadow: 0 1px 2px #12234408;
+  box-shadow: 0 1px 2px #064f4208;
 }
 #work.itemDetail.verifying #qaTarget > div button.qaChild:hover {
-  background: #f8faff;
-  border-color: #d9e5ff;
+  background: #e8f4ef;
+  border-color: #d9e3de;
 }
 
 /* #testActions: 가로 flex, 제목 왼쪽, 버튼 우측, gap, 모바일 600이하 줄바꿈 */
@@ -1533,8 +1658,6 @@ body:has(#work.verifying) #implementPending,
     width: 100%;
   }
 }
-
-/* #modeToggle: header 안 버튼, aria-pressed=true에서만 파란 글씨 연파랑 배경 */
 #modeToggle {
   background: transparent;
   border: 1px solid var(--line);
@@ -1545,12 +1668,12 @@ body:has(#work.verifying) #implementPending,
   cursor: pointer;
 }
 #modeToggle:hover {
-  background: #f0f4fa;
+  background: #e8f0ee;
 }
 #modeToggle[aria-pressed='true'] {
-  color: #254dce;
-  background: #e6edff;
-  border-color: #adc2f7;
+  color: #006b55;
+  background: #e0f4ec;
+  border-color: #7ab8ac;
 }
 
 #historyWarning {
@@ -1603,11 +1726,11 @@ body:has(#work.verifying) #implementPending,
   margin: 16px 0 0;
 }
 #work.projectFile #requestBox {
-  border-color: #d2dbed;
+  border-color: #cedbd5;
 }
 #work.projectFile #requestBox:focus-within {
-  border-color: #5164d5;
-  box-shadow: 0 0 0 3px #5164d514;
+  border-color: #006b55;
+  box-shadow: 0 0 0 3px #006b5514;
 }
 #projectOptions > summary {
   cursor: pointer;
@@ -1624,7 +1747,7 @@ body:has(#work.verifying) #implementPending,
   line-height: 1.7;
 }
 #work.projectFile #save {
-  background: #4338ca;
+  background: #006b55;
   color: white;
   border-color: transparent;
 }
@@ -1641,7 +1764,7 @@ body:has(#work.verifying) #implementPending,
   min-width: 0;
   max-width: 100%;
   padding: 5px 7px;
-  border: 1px solid #d3deea;
+  border: 1px solid #cedbd5;
   border-radius: 7px;
   background: white;
   color: #234;
@@ -1651,17 +1774,17 @@ body:has(#work.verifying) #implementPending,
 #qaTarget .reviewPanel button,
 #recordsPanel button {
   padding: 6px 9px;
-  border: 1px solid #d3deea;
+  border: 1px solid #cedbd5;
   border-radius: 7px;
   background: white;
   font-size: 12px;
-  color: #243951;
+  color: #152e2a;
 }
 #qaTarget .reviewPanel button[aria-pressed='true'],
 #reqBody .treeFilters button[aria-pressed='true'] {
-  background: #eaf2ff;
-  border-color: #89a8f6;
-  color: #1344b2;
+  background: #e2f3ec;
+  border-color: #9ccbbc;
+  color: #006b55;
 }
 .treeFilters {
   display: grid;
@@ -1688,7 +1811,7 @@ body:has(#work.verifying) #implementPending,
 }
 #reqBody .treeFilters .filterStatus {
   font-size: 12px;
-  color: #51637d;
+  color: #536862;
   grid-column: 1 / 3;
 }
 .reviewPanel nav button {
@@ -1700,7 +1823,7 @@ body:has(#work.verifying) #implementPending,
   display: block;
   font-size: 11px;
   font-weight: 500;
-  color: #51637d;
+  color: #536862;
 }
 .reviewPanel,
 .reviewPanel details,
@@ -1714,7 +1837,7 @@ body:has(#work.verifying) #implementPending,
 .reviewPanel summary,
 #recordsPanel summary {
   cursor: pointer;
-  color: #405472;
+  color: #334c45;
 }
 .reviewPanel textarea {
   width: 100%;

@@ -1,0 +1,39 @@
+name: Studio layout
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/studio-layout.yml'
+      - 'src/*.css'
+      - 'src/*theme.mjs'
+      - 'src/ui.mjs'
+      - 'src/projects.mjs'
+      - 'scripts/studio-check.mjs'
+permissions:
+  contents: read
+jobs:
+  studio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Install Korean fonts for Chrome
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-nanum
+      - name: Test Studio with local fixtures
+        env:
+          SCRATCH_DIR: ${{ runner.temp }}
+        run: node scripts/studio-check.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-layout
+          path: ${{ runner.temp }}/*.png
+          retention-days: 3

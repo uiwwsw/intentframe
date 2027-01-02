@@ -262,56 +262,74 @@ function render() {
   const request = $('#request')
   const hint = $('.action small')
   request.replaceChildren()
-  function action(step, text, label, help) {
-    el('b', step, request)
+  function action(step, title, text, label, help, failed = false) {
+    updateJourney(step, failed)
+    el('b', step + '/5　' + title, request)
     el('span', text, request)
     next.textContent = label
     hint.textContent = help
   }
   const result = results().find((i) => i.id === 'limit')
-  if (active.number === 2)
+  if (active.number === 2) {
     action(
-      '1/5　기능 추가',
+      1,
+      '기능 추가',
       revision(3).request,
       '요구사항에 추가',
       '예시 요청을 트리에 저장하면 요구사항이 v2에서 v3으로 바뀝니다. 데모에서는 AI를 호출하지 않습니다.',
     )
-  else if (build === 3)
+  } else if (build === 3) {
     action(
-      '5/5　검증 통과',
+      5,
+      '검증 통과',
       result.reason,
       '변경 이력 보기',
       '변경 이력에서 요구사항 v3에 저장된 수정 전후의 검사 결과를 비교하세요.',
     )
-  else if (!verifying)
+  } else if (!verifying) {
     action(
-      '2/5　구현 확인',
+      2,
+      '구현 확인',
       '10판 제한을 트리에 저장했습니다.',
       '검증 모드 열기',
       '기존 구현에서 새 기능의 동작을 검사합니다. 직접 피자를 담아 볼 수도 있습니다.',
     )
-  else if (!extra)
+  } else if (!extra) {
     action(
-      '3/5　테스트 추가',
+      3,
+      '테스트 추가',
       boundary,
       '테스트 추가',
       '이 예시를 테스트 코드로 저장합니다. 요구사항은 v3으로 유지됩니다.',
     )
-  else if (!result.boundaryResult)
+  } else if (!result.boundaryResult) {
     action(
-      '4/5　실행 대기',
+      4,
+      '실행 대기',
       '10판 제한 테스트 2개를 저장했습니다.',
       '테스트하기',
       '별도 장바구니에서 두 조건을 함께 검사합니다.',
     )
-  else
+  } else {
     action(
-      '4/5　실패',
+      4,
+      '실패',
       result.reason,
       '실패한 테스트에 맞게 수정',
       '준비된 수정본에서 같은 테스트를 다시 실행합니다. 요구사항은 v3으로 유지됩니다.',
+      true,
     )
+  }
   view('tree')
+}
+function updateJourney(currentStep, failed) {
+  const steps = document.querySelectorAll('.journey li')
+  steps.forEach((li, i) => {
+    const n = i + 1
+    li.classList.toggle('complete', n < currentStep)
+    li.classList.toggle('fail', n === currentStep && failed)
+    li.setAttribute('aria-current', n === currentStep ? 'step' : 'false')
+  })
 }
 $('#toggle').onclick = () => {
   verifying = !verifying

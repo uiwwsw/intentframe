@@ -3144,7 +3144,7 @@ function client(
 }
 export function html(nonce, compose = false, root) {
   return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>IntentFrame Studio</title><style>${theme}${historyTheme}${studioTheme}${mapCSS}${goalStyle}${treeCSS}#goal[hidden]{display:none}#prototype{color:#82410e;background:#fff2da;padding:12px;border-radius:8px;line-height:1.6}</style><body>
-<header><strong><span aria-hidden="true">[ ]</span>IntentFrame Studio</strong><b id="project"></b><small id="framework"></small><span id="headline" role="status"></span><button id="modeToggle" hidden aria-pressed="false">검증 모드</button><button class="primary" id="next" hidden></button>
+<header><strong><span aria-hidden="true"><svg viewBox="0 0 40 32" width="32" height="24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H3v24h6m22 0h6V4h-6"/><path d="M10 15l7 7 13-13"/></svg></span>IntentFrame Studio</strong><b id="project"></b><small id="framework"></small><span id="headline" role="status"></span><button id="modeToggle" hidden aria-pressed="false">검증 모드</button><button class="primary" id="next" hidden></button>
 <section id="cliRuntime" hidden aria-label="현재 CLI 실행"><b id="cliName"></b><span id="cliClock" role="timer"></span><span id="cliQuiet" role="status"></span><button type="button" id="stopCli">실행 중단</button></section></header>
 <main>
 <button id="togglePages" aria-expanded="false" aria-controls="pageRail">페이지와 요구사항</button><nav id="pageRail"><div class="row"><b>페이지</b><button id="add" aria-label="페이지 추가">＋</button></div><div id="tree"></div><section id="reqRail" aria-label="페이지 요구사항" hidden></section>

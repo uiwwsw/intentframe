@@ -1,11 +1,10 @@
 export const historyTheme = `
-  /* Korean local Studio QA theme with indigo #3d37cf accents */
   :root {
-    --history-accent: #3d37cf;
+    --history-accent: #006b55;
     --history-border: #e0e0e0;
     --history-bg: #ffffff;
     --history-text: #1a1a1a;
-    --history-muted: #6b7280;
+    --history-muted: #536862;
     --history-pin: #ef4444;
   }
 
@@ -115,7 +114,7 @@ export const historyTheme = `
   }
 
   .feedback button.primary:hover {
-    background: #2a26b8;
+    background: #006b55;
   }
 
   .feedback button.primary:disabled {

@@ -118,6 +118,7 @@ try {
       [],
     )
     await shot('intro')
+    await expectText('.journey [aria-current=step]', /^요구사항$/)
     await expectText('.score', /5\/5/)
     assert.ok(
       await page.evaluate(() =>
@@ -198,6 +199,8 @@ try {
     await expectText('#testPanel', /실패.*11판/s)
     await expectText('.score', /5\/6/)
     await shot('failure')
+    const failStep = page.locator('.journey li.fail[aria-current=step]')
+    assert.equal(await failStep.count(), 1)
     await click('#toggle')
     await expectText('#build', /v2/)
     for (let i = 0; i < 10; i++) await click('.stepper button:last-child')
@@ -217,6 +220,9 @@ try {
     await expectText('#request', /5\/5.*10판/s)
     await expectText('.action small', /변경 이력/)
     await shot('fixed')
+    const fixedStep = page.locator('.journey li[aria-current=step]')
+    assert.equal(await fixedStep.count(), 1)
+    assert.equal(await fixedStep.innerText(), '결과')
     await expectText('output', /^10$/)
     assert.ok(await page.locator('.stepper button:last-child').isDisabled())
     assert.ok(await page.locator('[data-add="pepperoni"]').isDisabled())
